@@ -5,7 +5,10 @@
 
 use config::A500Config;
 use machine_loop::A500Machine;
-use save_state::machine::{DeviceKind, MachineSetup};
+use save_state::machine::{DeviceKind, MachineSetup, PreparedDisk};
+
+#[path = "../../save_state/tests/support/sector_disk.rs"]
+mod sector_disk;
 use std::fs;
 use std::path::Path;
 
@@ -23,12 +26,19 @@ fn demo_media() -> (Vec<u8>, Vec<u8>) {
 }
 
 fn setup(rom: Vec<u8>, disk: Vec<u8>) -> MachineSetup {
+    let config = A500Config::default();
+    let tracks = sector_disk::tracks(config.video_standard(), &disk);
     MachineSetup {
-        config: A500Config::default(),
+        config,
         ports: [DeviceKind::Mouse, DeviceKind::Joystick],
         drives: [true, true, false, false],
         rom,
-        disks: [Some(disk), None, None, None],
+        disks: [
+            Some(PreparedDisk::from_tracks(tracks, None).unwrap()),
+            None,
+            None,
+            None,
+        ],
     }
 }
 

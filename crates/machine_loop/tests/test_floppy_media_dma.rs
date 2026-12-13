@@ -12,48 +12,99 @@ mod patterns;
 mod track_transfers;
 use config::VideoStandard;
 use fixture::*;
-use machine_loop::{A500Machine, A500State};
+use machine_loop::{emulator_loop::MAX_FRAME_SLICE_CCK, A500Machine, A500State};
 
 #[test]
-fn repeated_headless_slices_stop_before_appending_a_gate_beyond_capacity() {
-    let mut machine = mounted(VideoStandard::Pal, 0, common::nominal_disk());
-    machine.floppy.enable_floppy_recording_observer();
-    machine.run();
-    let initial = machine.floppy.recording_storage().unwrap();
-    // Alternate the captured SIDE wire with the write gate held active. Each
-    // slice after the first closes one nonempty gate on the physical drive.
-    let clock = |machine: &mut A500Machine, n: usize| {
+fn headless_slices_advance_every_clock_and_deliver_every_gate_once() {
+    let standard = VideoStandard::Pal;
+    let empty = floppy::FloppyDisk::from_tracks(vec![floppy::Track::silent(); 160]).unwrap();
+    let mut observed = mounted(standard, 0, empty);
+    observed.cpu.state.set_stopped(true);
+    observed.run();
+    let mut unobserved = observed.clone();
+    observed.floppy.enable_floppy_recording_observer();
+    let gate_inputs = |machine: &mut A500Machine, tick| {
         machine.floppy.capture_inputs(floppy::FloppyInputs {
-            control: if n % 2 == 0 { 0x77 } else { 0x73 },
-            write_enable_high: false,
-            write_data_high: true,
+            control: if tick % 2 == 1 { 0x77 } else { 0x73 },
+            write_enable_high: tick == 25,
+            write_data_high: false,
         });
-        machine.run_slice(1);
     };
-    for n in 0..=initial.gate_capacity {
-        clock(&mut machine, n);
-    }
-    let full = machine.floppy.recording_storage().unwrap();
-    assert_eq!(full.gates, initial.gate_capacity);
-    assert_eq!(full.sample_bytes, full.gates);
-    assert!(full.sample_bytes < full.sample_capacity);
-    let error = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        clock(&mut machine, initial.gate_capacity + 1);
-    }));
-    let error = error.expect_err("the next headless slice must report recording queue overflow");
-    assert!(error
-        .downcast_ref::<String>()
-        .unwrap()
-        .contains("Floppy recording queue overflow"));
-    assert_eq!(machine.floppy.recording_storage(), Some(full));
+    let origin = observed.cck;
+    let run_burst = |machine: &mut A500Machine, start| {
+        for tick in 1..=25 {
+            gate_inputs(machine, tick);
+            assert_eq!(machine.run_slice(1), 0);
+            assert_eq!(machine.cck, origin + u64::from(start + tick));
+        }
+        assert!(machine.running);
+    };
+    run_burst(&mut observed, 0);
+    run_burst(&mut unobserved, 0);
+    let first = observed.floppy.take_floppy_recordings();
+    assert!(unobserved.floppy.take_floppy_recordings().is_empty());
+
+    let second_start = 2 * MAX_FRAME_SLICE_CCK as u32 + 25;
+    observed.step_cycles(u64::from(second_start - 25));
+    unobserved.step_cycles(u64::from(second_start - 25));
+    run_burst(&mut observed, second_start);
+    run_burst(&mut unobserved, second_start);
+    assert_eq!(observed.save_state(), unobserved.save_state());
+    let second = observed.floppy.take_floppy_recordings();
+    assert!(observed.floppy.take_floppy_recordings().is_empty());
+    assert!(unobserved.floppy.take_floppy_recordings().is_empty());
+
+    let inspect = |gate: &mut floppy::MagneticRecording<'_>| {
+        let tick = gate.first_tick();
+        let clock_hz = gate.clock_hz();
+        let track = gate.track();
+        (
+            gate.drive(),
+            gate.surface(),
+            tick,
+            gate.count(),
+            gate.sample(0),
+            (1..=24)
+                .chain(second_start + 1..=second_start + 24)
+                .filter(|&angle| track.pulse_at(angle, clock_hz))
+                .collect::<Vec<_>>(),
+        )
+    };
+    let first_tick = |tick| (1..=24).filter(move |angle| angle % 2 == tick % 2);
+    let expected_first: Vec<_> = (1..=24)
+        .map(|tick| {
+            let side = usize::from(tick % 2 == 0);
+            let pulses: Vec<_> = first_tick(tick)
+                .take_while(|&angle| angle <= tick)
+                .collect();
+            (0, side, tick, 1, (false, true), pulses)
+        })
+        .collect();
+    let expected_second: Vec<_> = (1..=24)
+        .map(|tick| {
+            let side = usize::from(tick % 2 == 0);
+            let pulses: Vec<_> = first_tick(tick)
+                .chain(
+                    first_tick(tick)
+                        .take_while(|&angle| angle <= tick)
+                        .map(|angle| second_start + angle),
+                )
+                .collect();
+            (0, side, second_start + tick, 1, (false, true), pulses)
+        })
+        .collect();
+    assert_eq!(first.map(inspect), expected_first);
+    assert_eq!(second.map(inspect), expected_second);
 }
 
 #[test]
 fn final_header_word_depends_on_pending_disk_words() {
-    let ready = mounted(VideoStandard::Pal, 1, common::nominal_disk());
+    let standard = VideoStandard::Pal;
+    let ready = mounted(standard, 1, common::nominal_disk());
     for (phase, pending, expected_pointer) in [(0, 1, 0x2008), (140, 0, 0x2006)] {
         let mut m = ready.clone();
-        m.agnus.hpos = phase;
+        // The preceding header word ends at bit 96 from INDEX.
+        m.agnus.hpos = sector_dma_phase(standard, phase, 96);
         for address in (0x2000..=0x2008).step_by(2) {
             m.physical_memory.write_chip_word_debug(address, 0xdead);
         }
@@ -199,7 +250,7 @@ fn cia_step_during_a_read_silences_pulses_until_the_new_cylinder_settles() {
     const CIAB_PRB: u32 = config::cia_reg::cia_b::REGISTER_PRB;
 
     // The unselected side of cylinder 0 and later surfaces are silent.
-    let blank = floppy::Track::from_nominal_cells(&[0; TRACK_BYTES]).unwrap();
+    let blank = floppy::Track::silent();
     let mut tracks = vec![blank; 160];
     for (surface, byte) in [(0, 0xff), (2, 0x88)] {
         tracks[surface] =
@@ -303,6 +354,204 @@ fn cia_step_during_a_read_silences_pulses_until_the_new_cylinder_settles() {
         }
     }
     assert!(!m.paula.dma_active);
+}
+
+#[test]
+fn raw_track_byte_ready_follows_declared_timing_in_pal_and_ntsc() {
+    const SYNC: u16 = 0x5125;
+    let payload: Vec<u8> = [0x49, 0x51].repeat(16);
+    for (standard, turn, intervals) in [
+        (VideoStandard::Pal, 709_379_u64, [1759, 1745, 1711]),
+        (VideoStandard::Ntsc, 715_909_u64, [1776, 1761, 1727]),
+    ] {
+        for (bits, expected_interval) in [99_995_u32, 100_807, 102_807].into_iter().zip(intervals) {
+            let mut data = vec![0_u8; bits.div_ceil(8) as usize];
+            pack_bytes(
+                &mut data,
+                19,
+                SYNC.to_be_bytes()
+                    .into_iter()
+                    .chain(payload.iter().copied()),
+            );
+            let raw = floppy::Track::from_packed_revolution(bits, data).unwrap();
+            let mut tracks = vec![floppy::Track::silent(); 160];
+            tracks[0] = raw;
+            let mut m = mounted(
+                standard,
+                0,
+                floppy::FloppyDisk::from_tracks(tracks).unwrap(),
+            );
+            assert!(!m.floppy.pins.index_high);
+            assert!(m.paula.set_dsksync(SYNC));
+            assert!(m.paula.set_adkcon(0x8500)); // Set WORDSYNC and FAST.
+            let at = |position: u64| (position * turn).div_ceil(u64::from(bits)) + 4;
+            let index_cck = m.cck;
+            m.step_cycles(at(35));
+            m.paula.read_dskbytr();
+            assert_ne!(
+                m.paula.intreqr() & 0x1000,
+                0,
+                "sync at {standard:?}, {bits} bits"
+            );
+            let observed = sample_byte_ready(&mut m, index_cck + at(291));
+            let expected: Vec<_> = payload
+                .iter()
+                .copied()
+                .enumerate()
+                .map(|(index, byte)| (index_cck + at(43 + 8 * index as u64), byte))
+                .collect();
+            assert_eq!(observed, expected, "{standard:?}, {bits} bits");
+            assert_eq!(observed[31].0 - observed[0].0, expected_interval);
+            assert!(!m.paula.dma_active);
+        }
+    }
+}
+
+fn pack_bytes(track: &mut [u8], start: usize, source: impl IntoIterator<Item = u8>) {
+    for (offset, byte) in source.into_iter().enumerate() {
+        for bit in 0..8 {
+            let position = start + 8 * offset + bit;
+            track[position / 8] |= ((byte >> (7 - bit)) & 1) << (7 - position % 8);
+        }
+    }
+}
+
+fn sample_byte_ready(m: &mut A500Machine, through_cck: u64) -> Vec<(u64, u8)> {
+    let mut observed = Vec::new();
+    while m.cck < through_cck {
+        m.step_cck();
+        let value = m.paula.read_dskbytr();
+        if value & 0x8000 != 0 {
+            observed.push((m.cck, value as u8));
+        }
+    }
+    observed
+}
+
+#[test]
+fn sector_track_byte_ready_repeats_every_fifty_six_clocks_in_pal_and_ntsc() {
+    let fixture = include_bytes!("../../floppy/tests/fixtures/zero_sector_surface_0.bin");
+    for (standard, splice, expected_bytes) in [
+        (VideoStandard::Pal, 3, 12_668),
+        (VideoStandard::Ntsc, 2, 12_784),
+    ] {
+        let mut tracks = vec![floppy::Track::silent(); 160];
+        tracks[0] = common::sector_track(standard, fixture);
+        assert_eq!(tracks[0].magnetic_storage_bytes(), (expected_bytes, 0));
+        let mut m = mounted(
+            standard,
+            0,
+            floppy::FloppyDisk::from_tracks(tracks).unwrap(),
+        );
+        assert!(!m.floppy.pins.index_high);
+        assert!(m.paula.set_dsksync(0x4489));
+        assert!(m.paula.set_adkcon(0x8500));
+        let at = |byte: u64| splice + byte * 56 + 4;
+        let index_cck = m.cck;
+        // The 64-byte header is followed by the zero payload, encoded as $AA.
+        m.step_cycles(at(64));
+        m.paula.read_dskbytr();
+        assert_ne!(m.paula.intreqr() & 0x1000, 0);
+        let observed = sample_byte_ready(&mut m, index_cck + at(96));
+        assert_eq!(
+            observed,
+            (65..=96)
+                .map(|byte| (index_cck + at(byte), 0xaa))
+                .collect::<Vec<_>>(),
+            "{standard:?}"
+        );
+        assert!(!m.paula.dma_active);
+    }
+}
+
+#[test]
+fn aligned_fast_dma_writes_128_words_and_reads_them_back_before_collection() {
+    const WORDS: u16 = 128;
+    const PERIODS: u64 = 2048;
+    const SYNC: u16 = 0x5125;
+    for (standard, splice, expected_bytes, drive_offset) in [
+        (VideoStandard::Pal, 3, 12_668, 0_u32),
+        (VideoStandard::Ntsc, 2, 12_784, 6),
+    ] {
+        // The first reserved disk slot delivers the first sample 213 CCKs
+        // after this fixture starts at INDEX. Phase the NTSC drive so that
+        // this sample falls on its own seven-CCK grid as well.
+        let first_angle = 213 + u64::from(drive_offset);
+        let sync_last_bit = (first_angle - splice) / 7 - 1;
+        let mut data = vec![0; expected_bytes];
+        pack_bytes(&mut data, sync_last_bit as usize - 16, SYNC.to_be_bytes());
+        let clock_hz = standard.color_clock_hz();
+        let track = floppy::Track::from_seven_cck_cells(clock_hz, data).unwrap();
+        let mut tracks = vec![floppy::Track::silent(); 160];
+        tracks[0] = track;
+        let mut m = mounted(
+            standard,
+            0,
+            floppy::FloppyDisk::from_tracks(tracks).unwrap(),
+        );
+        advance_drive_clock(&mut m, drive_offset);
+        let index_cck = m.cck - u64::from(drive_offset);
+        m.floppy.enable_floppy_recording_observer();
+        for word in 0..u32::from(WORDS) {
+            m.physical_memory
+                .write_chip_word_debug(0x2000 + 2 * word, 0xaaaa);
+        }
+        start_dma(&mut m, 0x2000, 0xc000 | WORDS, SYNC);
+        let first = index_cck + first_angle;
+        let mut pulses = Vec::new();
+        let mut dma_complete = None;
+        m.step_cycles(first - m.cck - 1);
+        assert!(m.floppy.pins.write_enable_high);
+        for offset in 0..PERIODS * 7 {
+            m.step_cck();
+            assert!(
+                !m.floppy.pins.write_enable_high,
+                "{standard:?}, sample {offset}"
+            );
+            if !m.floppy.pins.write_data_high {
+                pulses.push(offset);
+            }
+            if !m.paula.dma_active && dma_complete.is_none() {
+                assert_ne!(m.paula.intreqr() & 2, 0);
+                dma_complete = Some(m.cck);
+            }
+        }
+        m.step_cck();
+        assert_eq!(m.cck - first, 14_336);
+        assert!(m.floppy.pins.write_enable_high);
+        assert_eq!(m.agnus.dskpt, 0x2100);
+        assert!(dma_complete.unwrap() < m.cck);
+        assert_eq!(pulses, (0..14_336).step_by(14).collect::<Vec<_>>());
+
+        assert!(m.paula.set_dsklen(0)); // Return the separator to read mode.
+        assert!(m.paula.set_intreq(0x1000));
+        let next_index = index_cck + u64::from(clock_hz / 5);
+        m.step_cycles(next_index - m.cck - 1);
+        assert!(m.floppy.pins.index_high);
+        m.step_cck();
+        assert!(!m.floppy.pins.index_high);
+        let sync_sample = next_index + first_angle - 7 + 4;
+        m.step_cycles(sync_sample - m.cck);
+        assert_ne!(m.paula.intreqr() & 0x1000, 0);
+        m.paula.read_dskbytr();
+        let observed = sample_byte_ready(&mut m, sync_sample + 256 * 56);
+        assert_eq!(
+            observed,
+            (1..=256)
+                .map(|byte| (sync_sample + byte * 56, 0xaa))
+                .collect::<Vec<_>>(),
+            "{standard:?}"
+        );
+
+        let closed = m.floppy.take_floppy_recordings().into_snapshots();
+        assert_eq!(closed.len(), 1);
+        assert_eq!(
+            (closed[0].first_tick(), closed[0].count()),
+            (first_angle as u32, 14_336)
+        );
+        assert!(!closed[0].normalized());
+        assert!(closed[0].track().exceptional_positions().is_empty());
+    }
 }
 
 #[test]
@@ -418,11 +667,11 @@ fn cold_warm_and_guest_reset_cancel_seek_and_dma_and_retain_the_recording_and_an
     assert_eq!(before["disk_change_flip_flop"], false);
     assert_ne!(before["spindle_fraction"], 0);
     assert_ne!(before["cell_phase"], 0);
-    assert!(before["track_data"][46]["Recorded"]
+    assert!(before["track_data"][46]["SevenCck"]["exceptions"]
         .as_array()
         .unwrap()
         .iter()
-        .any(|block| block.get("Recorded").is_some()));
+        .any(|byte| byte != 0));
     let mut cold = reference.clone();
     cold.reset();
     cold.cpu.state.set_stopped(true);
@@ -512,11 +761,11 @@ fn resetting_mid_seek_preserves_the_recording_and_fractional_angle_and_cancels_p
     assert!(before["head_travel"].is_array());
     assert_ne!(before["spindle_fraction"], 0);
     assert_ne!(before["cell_phase"], 0);
-    assert!(before["track_data"][0]["Recorded"]
+    assert!(before["track_data"][0]["SevenCck"]["exceptions"]
         .as_array()
         .unwrap()
         .iter()
-        .any(|block| block.get("Recorded").is_some()));
+        .any(|byte| byte != 0));
     controller.reset();
     for _ in 0..12_000 {
         controller.sample_input_pins();
@@ -548,26 +797,30 @@ fn full_snapshots_keep_all_track_wire_tags_and_resume_the_exact_pulses_and_dma()
     let standard = VideoStandard::Pal;
     let hz = standard.color_clock_hz();
     let bytes = include_bytes!("../../floppy/tests/fixtures/zero_sector_surface_0.bin");
-    for tag in ["Encoded", "Recorded", "ExtendedNominal", "ExtendedRaw"] {
-        let track = match tag {
-            "ExtendedNominal" => floppy::Track::from_packed_revolution(100_000, bytes.to_vec()),
-            "ExtendedRaw" => {
+    for (declared, written) in [
+        (0, false),
+        (0, true),
+        (100_000, false),
+        (100_006, false),
+        (100_006, true),
+    ] {
+        let track = match declared {
+            0 => common::sector_track(standard, bytes),
+            100_000 => floppy::Track::from_packed_revolution(declared, bytes.to_vec()).unwrap(),
+            _ => {
                 let mut packed = bytes.to_vec();
                 packed.push(0xb3); // Six data bits and two low padding bits.
-                floppy::Track::from_packed_revolution(100_006, packed)
+                floppy::Track::from_packed_revolution(declared, packed).unwrap()
             }
-            _ => floppy::Track::from_nominal_cells(bytes),
-        }
-        .unwrap();
-        let silent = floppy::Track::from_nominal_cells(&[0; 12_500]).unwrap();
-        let mut tracks = vec![silent; 160];
+        };
+        let mut tracks = vec![floppy::Track::silent(); 160];
         tracks[0] = track;
         let mut original = mounted(
             standard,
             0,
             floppy::FloppyDisk::from_tracks(tracks).unwrap(),
         );
-        if matches!(tag, "Recorded" | "ExtendedRaw") {
+        if written {
             assert!(!original.floppy.pins.index_high);
             assert!(!original.floppy.tracks(0).as_ref().unwrap()[0].pulse_at(2, hz));
             // Advance from INDEX with the motherboard parked. Deliver the
@@ -588,20 +841,38 @@ fn full_snapshots_keep_all_track_wire_tags_and_resume_the_exact_pulses_and_dma()
             align_to_index(&mut original, standard);
         }
 
-        let wire = serde_json::to_value(&original.floppy.tracks(0).as_ref().unwrap()[0]).unwrap();
-        let contents = &wire[tag];
-        match tag {
-            "ExtendedRaw" => {
-                assert_eq!(contents["bits"], 100_006);
-                assert_eq!(contents["data"][0], 0xaa);
-                assert_eq!(contents["data"][12_500], 0xb3);
-                assert_eq!(contents["overrides"][0], 32);
+        let tracks = original.floppy.tracks(0).as_ref().unwrap();
+        assert_eq!(serde_json::to_value(&tracks[1]).unwrap(), "Silent");
+        let wire = serde_json::to_value(&tracks[0]).unwrap();
+        if declared != 0 && !written {
+            let raw = &wire["Uniform"];
+            assert_eq!(raw["bits"], declared);
+            assert_eq!(raw["data"][0], 0xaa);
+            if declared == 100_006 {
+                assert_eq!(raw["data"][12_500], 0xb3);
             }
-            "Recorded" => assert_eq!(contents[0]["Recorded"][0][0], 1 | (1 << 2)),
-            _ => assert_eq!(contents[0]["Encoded"][0], 0xaa),
+        } else {
+            let grid = &wire["SevenCck"];
+            assert_eq!(grid["clock_hz"], hz);
+            assert_eq!(grid["data"][0], 0xaa);
+            assert_eq!(grid["data"].as_array().unwrap().len(), 12_668);
+            if written {
+                assert_eq!(grid["exceptions"][0], 0x20);
+            } else {
+                assert!(grid["exceptions"].is_null());
+            }
+            if declared == 100_006 {
+                assert_eq!(grid["data"][12_500], 0xb2);
+            }
         }
 
-        original.agnus.hpos = 120;
+        // The second sync ends at bit 64 and DMA counts that as word one.
+        // Match the Agnus phase of word 12 for the received 13-word sequence.
+        original.agnus.hpos = if declared == 0 || written {
+            sector_dma_phase(standard, 120, 64 + 11 * 16)
+        } else {
+            120
+        };
         start_dma(&mut original, 0x2000, 0x8000 | 13, 0x4489);
         for _ in 0..1_200 {
             original.step_cck();
@@ -609,7 +880,10 @@ fn full_snapshots_keep_all_track_wire_tags_and_resume_the_exact_pulses_and_dma()
                 break;
             }
         }
-        assert_eq!(original.agnus.dskpt, 0x2006, "{tag}");
+        assert_eq!(
+            original.agnus.dskpt, 0x2006,
+            "{declared} raw bits, written={written}"
+        );
         assert!(original.paula.dma_active);
         let mut receiving = A500Machine::new(config::A500Config::default());
         let serialized = serde_json::to_vec(&original.save_state()).unwrap();
@@ -631,6 +905,6 @@ fn full_snapshots_keep_all_track_wire_tags_and_resume_the_exact_pulses_and_dma()
                 break;
             }
         }
-        assert!(seen_index, "{tag}");
+        assert!(seen_index, "{declared} raw bits, written={written}");
     }
 }

@@ -24,10 +24,27 @@ impl EmulatorApp {
         cc: &eframe::CreationContext<'_>,
         directory: std::path::PathBuf,
         cck: u64,
-    ) -> Self {
-        let mut app = Self::with_startup(Startup::for_vigilante_checkpoint(directory, cck));
+    ) -> Result<Self, String> {
+        use exchange::machine_config::{DeviceKind, MachineConfig, VideoStandard};
+        use exchange::media::MachineSetup;
+
+        let read =
+            |name| std::fs::read(directory.join(name)).map_err(|error| format!("{name}: {error}"));
+        let config = MachineConfig {
+            video: VideoStandard::Pal,
+            ..MachineConfig::default()
+        };
+        let disk = crate::disk_storage::prepare_disk(&read("mounted.adf")?, config.video, None)?;
+        let boot = MachineSetup {
+            config,
+            ports: [DeviceKind::Mouse, DeviceKind::Joystick],
+            drives: [true, false, false, false],
+            rom: read("kickstart.rom")?,
+            disks: [Some(disk), None, None, None],
+        };
+        let mut app = Self::with_startup(Startup::for_vigilante_checkpoint(directory, cck, boot));
         app.initialize_appearance(&cc.egui_ctx);
-        app
+        Ok(app)
     }
 
     /// Builds the native app with a monotonic clock for named start-state deletions.

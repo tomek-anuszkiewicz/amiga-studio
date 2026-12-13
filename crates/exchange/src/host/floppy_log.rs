@@ -1,6 +1,6 @@
-//! Append desktop floppy error reports on a dedicated host I/O thread.
+//! Append desktop floppy reports and timing warnings on a host I/O thread.
 
-use crate::commands::{FrontendEvent, HostEvent, StorageFailure};
+use crate::commands::{FloppyLogEntry, FrontendEvent, HostEvent, StorageFailure};
 use crate::shared::queues::{EventSender, Wake};
 use async_channel::{Receiver, Sender};
 use std::io::{self, Write};
@@ -21,7 +21,7 @@ impl EventSender {
 }
 
 pub struct Writer {
-    pub(crate) queue: Sender<StorageFailure>,
+    pub(crate) queue: Sender<FloppyLogEntry>,
     pub(crate) task: LogTask,
 }
 
@@ -71,7 +71,7 @@ struct PendingWriter {
     directory: Option<PathBuf>,
     events: EventSender,
     wake: Wake,
-    pending: Receiver<StorageFailure>,
+    pending: Receiver<FloppyLogEntry>,
 }
 
 impl PendingWriter {
@@ -95,11 +95,15 @@ impl PendingWriter {
     }
 
     fn run(self) {
-        while let Ok(failure) = self.pending.recv_blocking() {
-            if let Err(cause) = append(self.directory.as_deref(), &failure) {
+        while let Ok(entry) = self.pending.recv_blocking() {
+            if let Err(cause) = append(self.directory.as_deref(), &entry) {
+                let (drive, medium) = match entry {
+                    FloppyLogEntry::Failure(failure) => (failure.drive, failure.medium),
+                    FloppyLogEntry::ClockWarning { drive, .. } => (Some(drive), None),
+                };
                 let problem = StorageFailure {
-                    drive: failure.drive,
-                    medium: failure.medium,
+                    drive,
+                    medium,
                     ..StorageFailure::unpublished("Write floppy error log", cause)
                 };
                 self.events.send_storage_failure(problem, &self.wake);
@@ -108,7 +112,7 @@ impl PendingWriter {
     }
 }
 
-fn append(directory: Option<&Path>, failure: &StorageFailure) -> Result<(), String> {
+fn append(directory: Option<&Path>, record: &FloppyLogEntry) -> Result<(), String> {
     let directory = directory.ok_or("The per-user application data directory is unavailable")?;
     let path = directory.join("floppy-errors.log");
     let write = || -> io::Result<()> {
@@ -117,20 +121,33 @@ fn append(directory: Option<&Path>, failure: &StorageFailure) -> Result<(), Stri
             .create(true)
             .append(true)
             .open(&path)?;
-        let drive = failure
-            .drive
-            .map_or(String::new(), |drive| format!(" | DF{drive}"));
-        let disk = failure
-            .medium
-            .as_ref()
-            .map_or(String::new(), |disk| format!(" | {}", disk.escape_debug()));
-        let entry = format!(
-            "{}{drive}{disk} | {} | {}\n",
-            failure.operation.escape_debug(),
-            failure.cause.escape_debug(),
-            failure.outcome.label()
-        );
+        let entry = match record {
+            FloppyLogEntry::Failure(failure) => format_failure(failure),
+            FloppyLogEntry::ClockWarning { drive, message } => {
+                format!("Warning | DF{drive} | {}\n", message.escape_debug())
+            }
+        };
         file.write_all(entry.as_bytes())
     };
     write().map_err(|error| format!("{}: {error}", path.display()))
 }
+
+fn format_failure(failure: &StorageFailure) -> String {
+    let drive = failure
+        .drive
+        .map_or(String::new(), |drive| format!(" | DF{drive}"));
+    let disk = failure
+        .medium
+        .as_ref()
+        .map_or(String::new(), |disk| format!(" | {}", disk.escape_debug()));
+    format!(
+        "{}{drive}{disk} | {} | {}\n",
+        failure.operation.escape_debug(),
+        failure.cause.escape_debug(),
+        failure.outcome.label()
+    )
+}
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+#[path = "../../tests/support/test_floppy_log.rs"]
+mod test_floppy_log;

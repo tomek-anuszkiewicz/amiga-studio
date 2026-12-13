@@ -36,8 +36,10 @@ pub enum CommandWork {
     GameOverlap(bool),
     AwaitingReply,
     DeferredReply(crate::commands::HostReply),
-    DiskWriteFinished(crate::shared::storage::DiskWriteFinished),
-    MediaPrepared(crate::shared::storage::MediaReadResult),
+    DiskWriteFinished(crate::commands::DiskWriteFinished),
+    MediaPrepared(crate::commands::MediaPrepared),
+    #[cfg(not(target_arch = "wasm32"))]
+    RestoreRomPrepared(crate::commands::RestoreRomPrepared),
 }
 
 #[derive(Debug)]
@@ -45,8 +47,6 @@ pub struct Mailboxes {
     pub(crate) commands: VecDeque<CommandWork>,
     pub(crate) queued_commands: usize,
     pub(crate) pending_completions: bool,
-    pub(crate) adf_errors: std::collections::BTreeMap<u64, Vec<String>>,
-    pub(crate) media_pending: Option<(u64, u64)>,
     pub(crate) events: VecDeque<HostEvent>,
     pub(crate) gameplay_enabled: bool,
     #[cfg(not(target_arch = "wasm32"))]
@@ -109,8 +109,6 @@ impl SharedHost {
             mailboxes: Mutex::new(Mailboxes {
                 queued_commands: 0,
                 pending_completions: false,
-                adf_errors: Default::default(),
-                media_pending: None,
                 commands: VecDeque::with_capacity(HOST_QUEUE_CAPACITY),
                 events: VecDeque::with_capacity(HOST_QUEUE_CAPACITY),
                 gameplay_enabled: false,
@@ -167,7 +165,7 @@ pub struct RecordingDelivery(Arc<Mutex<RecordingDeliveryState>>);
 #[derive(Debug, Default)]
 struct RecordingDeliveryState {
     released: bool,
-    held: Vec<crate::shared::storage::ClosedTrack>,
+    held: Vec<crate::commands::CompletedTrack>,
 }
 
 #[cfg(all(not(target_arch = "wasm32"), feature = "native-test-observation"))]
@@ -182,7 +180,7 @@ impl RecordingDelivery {
         }
     }
 
-    pub(crate) fn take_released(&self) -> Vec<crate::shared::storage::ClosedTrack> {
+    pub(crate) fn take_released(&self) -> Vec<crate::commands::CompletedTrack> {
         let Ok(mut state) = self.0.lock() else {
             return Vec::new();
         };
@@ -195,8 +193,8 @@ impl RecordingDelivery {
 
     pub(crate) fn hold(
         &self,
-        tracks: Vec<crate::shared::storage::ClosedTrack>,
-    ) -> Vec<crate::shared::storage::ClosedTrack> {
+        tracks: Vec<crate::commands::CompletedTrack>,
+    ) -> Vec<crate::commands::CompletedTrack> {
         let Ok(mut state) = self.0.lock() else {
             return tracks;
         };

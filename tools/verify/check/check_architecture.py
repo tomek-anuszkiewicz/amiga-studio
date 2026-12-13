@@ -34,6 +34,10 @@ MIXED_LOAD_FPS_EXAMPLE_PATHS = {
     "mixed_load_fps": "tests/fps/mixed_load_fps/benchmark/native/mixed_load_fps.rs",
     "mixed_load_fps_wasm": "tests/fps/mixed_load_fps/benchmark/browser/mixed_load_fps_wasm.rs",
 }
+FLOPPY_FPS_EXAMPLE_PATHS = {
+    "floppy_fps": "tests/fps/floppy_fps/benchmark/native/windowless.rs",
+    "floppy_fps_wasm": "tests/fps/floppy_fps/benchmark/browser/floppy_fps_wasm.rs",
+}
 GUI_FPS_SOURCE_PATHS = (
     "tests/fps/runners/gui/session.rs",
     "tests/fps/runners/gui/browser.rs",
@@ -44,9 +48,9 @@ GUI_FPS_SOURCE_PATHS = (
     "tests/fps/floppy_fps/window.rs",
 )
 FPS_TEST_PATHS = {
-    "gui": "tests/fps/runners/gui/tests/test_game_fps.rs",
-    "machine_loop": "tests/fps/mixed_load_fps/tests/test_mixed_load_fps_loader.rs",
-    "save_state": "tests/fps/floppy_fps/tests/test_sample.rs",
+    ("gui", "test_game_fps"): "tests/fps/runners/gui/tests/test_game_fps.rs",
+    ("machine_loop", "test_mixed_load_fps_loader"): "tests/fps/mixed_load_fps/tests/test_mixed_load_fps_loader.rs",
+    ("machine_loop", "test_sample"): "tests/fps/floppy_fps/tests/test_sample.rs",
 }
 FPS_TEST_MODULE_PATHS = (
     "tests/fps/runners/gui/tests/test_focus.rs",
@@ -64,27 +68,26 @@ APPROVED_CRATE_DEPENDENCIES = {
     "cpu": {"normal": {"physical_memory", "config"}},
     "debugger": {
         "normal": {"config", "cpu", "disassembler", "machine_loop", "physical_memory", "save_state"},
-        "dev": {"floppy_image"},
     },
     "denise": {"normal": {"config", "frame_builder"}},
     "disassembler": {},
-    "exchange": {"normal": {"config", "cpu", "debugger", "floppy_image", "keyboard", "machine_loop",
+    "exchange": {"normal": {"config", "cpu", "debugger", "keyboard", "machine_loop",
                             "physical_memory", "rtc", "save_state"}},
     "floppy": {"normal": {"config"}},
-    "floppy_image": {"normal": {"config", "floppy"}},
+    "floppy_image": {"normal": {"config"}, "dev": {"machine_loop"}},
     "frame_builder": {"normal": {"config"}},
     "game_ports": {"normal": {"config"}},
-    "gui": {"normal": {"exchange"}, "dev": {"exchange"}},
+    "gui": {"normal": {"exchange", "floppy_image"}, "dev": {"exchange"}},
     "keyboard": {},
     "machine_loop": {"normal": {
         "agnus", "cia", "config", "cpu", "denise", "floppy", "game_ports",
         "keyboard", "memory_bus", "paula", "physical_memory", "rtc",
-    }},
+    }, "dev": {"floppy_image"}},
     "memory_bus": {"normal": {"agnus", "cia", "config", "denise", "paula", "physical_memory", "rtc"}},
     "paula": {"normal": {"config"}},
     "physical_memory": {"normal": {"config", "rtc"}},
     "rtc": {"normal": {"config"}},
-    "save_state": {"normal": {"floppy_image", "machine_loop"}, "dev": {"config"}},
+    "save_state": {"normal": {"machine_loop"}, "dev": {"config"}},
     "cpu_tests": {"dev": {
         "agnus", "cia", "cpu", "denise", "disassembler", "memory_bus", "paula", "physical_memory", "rtc",
     }},
@@ -318,8 +321,10 @@ class ArchitectureChecks(unittest.TestCase):
 
     def external_test_files(self, crate):
         files = sorted(path for path in (crate / "tests").glob("*.rs") if path.is_file())
-        if crate.name in FPS_TEST_PATHS:
-            path = self.root / FPS_TEST_PATHS[crate.name]
+        for (owner, _), relative in FPS_TEST_PATHS.items():
+            if owner != crate.name:
+                continue
+            path = self.root / relative
             if path.is_file():
                 files.append(path)
         return files
@@ -680,8 +685,10 @@ class ArchitectureChecks(unittest.TestCase):
 
     def test_required_fps_cargo_targets(self):
         expected = [("machine_loop", "example", name, path)
-                    for name, path in MIXED_LOAD_FPS_EXAMPLE_PATHS.items()]
-        expected.extend((crate, "test", Path(path).stem, path) for crate, path in FPS_TEST_PATHS.items())
+                    for examples in (MIXED_LOAD_FPS_EXAMPLE_PATHS, FLOPPY_FPS_EXAMPLE_PATHS)
+                    for name, path in examples.items()]
+        expected.extend((crate, "test", name, path)
+                        for (crate, name), path in FPS_TEST_PATHS.items())
         violations = []
         for crate, kind, name, relative in expected:
             crate_dir = self.root / "crates" / crate

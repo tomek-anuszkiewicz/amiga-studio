@@ -6,12 +6,13 @@ mod disk_dma;
 #[path = "common/library_save.rs"]
 mod library_save;
 use egui_kittest::kittest::NodeT;
-use exchange::commands::{DiskFile, HostCommand, StudioCommand};
+use exchange::commands::{HostCommand, StudioCommand};
 use exchange::inspection::CpuInspection;
 use exchange::machine_config::{A500Preset, DeviceKind, MachineConfig, VideoStandard};
 use exchange::media::{MachineSetup, SourceImage};
 use exchange::save_metadata::SaveAssociation;
 use exchange::test_support::{NativeFixture, TestMediaSources, TestSave};
+use gui::disk_storage::{disk_file, disk_image, prepare_disk};
 use gui::game_library::{GameDisk, GameLibrary, GameManifest, LibraryGame};
 use gui::player::PlayerScreen;
 use gui::{EmulatorApp, ViewMode};
@@ -254,8 +255,8 @@ fn launch_save_reopen_relocate_and_restore_current_media() {
         );
         assert!(catalog.state().file_error.is_none());
     }
-    for (save, bytes) in saves.iter().zip(original_files) {
-        assert_eq!(std::fs::read(&save.path).unwrap(), bytes);
+    for (save, bytes) in saves.iter().zip(&original_files) {
+        assert_eq!(&std::fs::read(&save.path).unwrap(), bytes);
     }
     std::fs::remove_file(moved.join("saves").join(invalid_preview.0)).unwrap();
     let save_path = saves[0].path.clone();
@@ -336,8 +337,15 @@ fn launch_save_reopen_relocate_and_restore_current_media() {
     let restored = common::snapshot(&mut reopened);
     assert_eq!(restored.active_preset(), A500Preset::Standard1Mb);
     assert!(restored.drive(0).inserted());
-    assert_eq!(restored.drive(0).tracks_match_adf(&disk), Some(true));
-    assert_eq!(restored.drive(0).tracks_match_adf(&old_disk), Some(false));
+    let video = reopened
+        .player
+        .active_configuration
+        .as_ref()
+        .unwrap()
+        .launch
+        .video;
+    assert!(common::drive_matches_adf(&restored, 0, &disk, video));
+    assert!(!common::drive_matches_adf(&restored, 0, &old_disk, video));
     assert_eq!(std::fs::read(&old_copy).unwrap(), old_disk);
     assert_eq!(
         reopened.host.status.ports,
@@ -385,13 +393,18 @@ fn launch_save_reopen_relocate_and_restore_current_media() {
     );
     assert_eq!(rejected.drives, before_reset.drives);
     assert_eq!(h.state().player.mounted, state.header.association.mounted);
-    let unchanged = common::observe_save(h.state_mut());
-    assert_eq!(unchanged.header.association, state.header.association);
-    assert_eq!(*unchanged.state, restored);
+    assert_eq!(common::snapshot(h.state_mut()), restored);
+    for (save, bytes) in saves.iter().zip(&original_files) {
+        assert_eq!(&std::fs::read(&save.path).unwrap(), bytes);
+    }
     h.get_by_label("OK").click_accesskit();
     common::settle_harness(&mut h);
 
     std::fs::write(&renamed_disk, &disk).unwrap();
+    // Saving validates the current disk source, so check the saved association after restoring it.
+    let unchanged = common::observe_save(h.state_mut());
+    assert_eq!(unchanged.header.association, state.header.association);
+    assert_eq!(*unchanged.state, restored);
     h.get_by_label("Reset").click_accesskit();
     common::wait_harness(&mut h, |app| {
         app.host.status.generation > before_reset.generation
@@ -439,10 +452,10 @@ fn invalid_launch_and_mount_keep_previous_machine_and_confirmed_labels() {
         &mut app,
         HostCommand::MountDisk {
             read_only: true,
-            file: None,
+            file: Some(disk_image(vec![0; 10], None)),
             name: None,
             drive: 0,
-            bytes: Some(vec![0; 10]),
+            prepared: None,
             disk_id: Some("bad".into())
         }
     )
@@ -764,12 +777,11 @@ fn plain_eject_leaves_the_drive_empty_before_a_recording_reaches_storage() {
     std::fs::write(root.join("kick.rom"), kickstart).unwrap();
 
     let delivery = RecordingDelivery::default();
-    let mut app = EmulatorApp::with_startup(exchange::Startup {
-        view: ViewMode::ScreenOnly,
-        floppy_log_directory: Some(Some(profile.path().to_owned())),
-        recording_delivery: Some(delivery.clone()),
-        ..Default::default()
-    });
+    let mut startup = exchange::Startup::default();
+    startup.view = ViewMode::ScreenOnly;
+    startup.floppy_log_directory = Some(Some(profile.path().to_owned()));
+    startup.recording_delivery = Some(delivery.clone());
+    let mut app = EmulatorApp::with_startup(startup);
     app.player.catalog.configurations[0].launch.rom = "kick.rom".into();
     app.player.native.library_root = Some(root);
     app.start_library_game(game.clone(), None);
@@ -863,11 +875,10 @@ fn native_player_queues_complete_adfs_and_reports_read_and_format_failures() {
     write_game_manifest(game);
 
     let trace = AdfTrace::default();
-    let mut app = EmulatorApp::with_startup(exchange::Startup {
-        view: ViewMode::ScreenOnly,
-        adf_trace: Some(trace.clone()),
-        ..Default::default()
-    });
+    let mut startup = exchange::Startup::default();
+    startup.view = ViewMode::ScreenOnly;
+    startup.adf_trace = Some(trace.clone());
+    let mut app = EmulatorApp::with_startup(startup);
     app.player.native.library_root = Some(root);
     app.player.catalog.configurations[0].launch.rom = "kick.rom".into();
     app.start_library_game(game.clone(), None);
@@ -895,7 +906,7 @@ fn native_player_queues_complete_adfs_and_reports_read_and_format_failures() {
             .collect::<Vec<_>>();
         let [(request, generation, drive, disk, bytes)] = images.as_slice() else {
             panic!(
-                "Expected one complete ADF at worker ingress, got {}",
+                "Expected one complete ADF at host preparation, got {}",
                 images.len()
             );
         };
@@ -975,9 +986,10 @@ fn native_player_queues_complete_adfs_and_reports_read_and_format_failures() {
         error.starts_with("Could not open DF0 (Extended.adf): ") && error.contains(&missing),
         "{error}"
     );
+    let rejected = trace.take();
     assert!(
-        trace.take().is_empty(),
-        "A failed read reached the worker as an image command"
+        matches!(rejected.as_slice(), [AdfObservation::Reply { request: rejected_id, accepted: false }] if rejected_id == request),
+        "Expected only a rejected reply for DF0 request {request}, got {rejected:?}"
     );
     assert_failed_mount(&h);
     dismiss(&mut h);
@@ -1047,9 +1059,16 @@ fn assert_player_disk_layout(
         assert!(drive.connected());
         assert_eq!(drive.inserted(), expected.is_some());
         if let Some((id, _, fill)) = expected {
-            assert_eq!(
-                drive.tracks_match_adf(&vec![fill; ADF_BYTES]),
-                Some(true),
+            let video = h
+                .state()
+                .player
+                .active_configuration
+                .as_ref()
+                .unwrap()
+                .launch
+                .video;
+            assert!(
+                common::drive_matches_adf(&snapshot.state, index, &vec![fill; ADF_BYTES], video),
                 "Full tracks for {id}"
             );
         }
@@ -1132,7 +1151,6 @@ fn unassigned_imports_stay_empty_on_boot_and_reset_and_remain_available() {
 #[test]
 fn player_disk_selection_and_ejection_publish_only_acknowledged_mounts() {
     use egui_kittest::{kittest::Queryable, Harness};
-    use exchange::commands::HostObservation;
 
     let (root, mut library) = library();
     let game = &mut library.games[0];
@@ -1175,14 +1193,10 @@ fn player_disk_selection_and_ejection_publish_only_acknowledged_mounts() {
         (true, Some(false)),
         "DF0 matched an ADF with a different byte on the final track"
     );
-    let reply = common::idle_command(
-        h.state_mut(),
-        HostCommand::Observe(HostObservation::Drive {
-            drive: 0,
-            expected_adf: Some(second_adf[..ADF_BYTES - 1].to_vec()),
-        }),
+    assert_eq!(
+        prepare_disk(&second_adf[..ADF_BYTES - 1], VideoStandard::Pal, None).unwrap_err(),
+        format!("Unsupported ADF length: {} bytes", ADF_BYTES - 1)
     );
-    assert_eq!(reply.value.unwrap_err(), "Invalid ADF size");
     common::settle_harness(&mut h);
     open_player_drive(&mut h, "DF0:");
     h.get_by_label("Eject / Empty").click();
@@ -1205,7 +1219,7 @@ fn player_disk_selection_and_ejection_publish_only_acknowledged_mounts() {
     assert_eq!(h.state().player.mounted[0].as_deref(), Some("disk-one"));
     let offline_disk = &h.state().player.disks[1];
     assert_eq!(offline_disk.id, "disk-two");
-    assert_eq!(offline_disk.file, Some(DiskFile::native(source.clone())));
+    assert_eq!(offline_disk.file, Some(disk_file(source.clone())));
     assert!(!source.try_exists().unwrap());
     open_player_drive(&mut h, "DF0:");
     h.get_by_label("2 - Disk 2.adf").click();
@@ -1481,7 +1495,7 @@ fn watched_rename_relinks_the_active_game_disk_and_updates_the_caption() {
     }
     assert_eq!(h.state().player.mounted[0].as_deref(), Some("disk-one"));
     let disk = moved.join("disks/Disk 1.adf");
-    assert_eq!(h.state().player.disks[0].file, Some(DiskFile::native(disk)));
+    assert_eq!(h.state().player.disks[0].file, Some(disk_file(disk)));
 
     // Enabling writes validates the mounted path and would fail at the old location.
     common::command(
@@ -1567,12 +1581,14 @@ fn observe_drive(
 ) -> (bool, Option<bool>) {
     use exchange::commands::{HostObservation, HostValue};
 
+    let video = app.player.active_configuration.as_ref().map_or_else(
+        || MachineConfig::default().video,
+        |configuration| configuration.launch.video,
+    );
+    let expected = expected_adf.map(|bytes| prepare_disk(&bytes, video, None).unwrap());
     let reply = common::idle_command(
         app,
-        HostCommand::Observe(HostObservation::Drive {
-            drive,
-            expected_adf,
-        }),
+        HostCommand::Observe(HostObservation::Drive { drive, expected }),
     );
     let Ok(HostValue::Drive {
         inserted,
@@ -1678,7 +1694,7 @@ fn start_diagnostic_fixture(app: &mut EmulatorApp, disks: DiskLayout<'_>) {
                 .unwrap()
                 .join(format!("{id}.adf"));
             std::fs::write(&path, vec![fill; ADF_BYTES]).unwrap();
-            DiskFile::native(path)
+            disk_file(path)
         })
     });
     let mounted = disks.map(|disk| disk.map(|(id, _, _)| id.into()));
@@ -1694,7 +1710,7 @@ fn start_diagnostic_fixture(app: &mut EmulatorApp, disks: DiskLayout<'_>) {
             },
             rom_name: Some("kick.rom".into()),
             disk_names,
-            disk_files: files.clone(),
+            disk_files: files,
         },
     );
     result.value.unwrap();
@@ -1932,10 +1948,14 @@ fn caption_identifies_the_acknowledged_session_across_browse_rename_and_replacem
             bytes: std::fs::read(root.join("kick.rom")).unwrap(),
         }),
         disks: [
-            Some(SourceImage {
-                name: None,
-                bytes: std::fs::read(root.join(RENAMED).join("disks/Disk 1.adf")).unwrap(),
-            }),
+            Some(
+                prepare_disk(
+                    &std::fs::read(root.join(RENAMED).join("disks/Disk 1.adf")).unwrap(),
+                    MachineConfig::default().video,
+                    None,
+                )
+                .unwrap(),
+            ),
             None,
             None,
             None,
@@ -1951,11 +1971,10 @@ fn caption_identifies_the_acknowledged_session_across_browse_rename_and_replacem
     std::fs::write(&disk, [0; 1]).unwrap();
     h.get_by_label("Start game").click_accesskit();
     settle_caption(&mut h, &[]);
-    assert!(h
-        .state()
-        .file_error
-        .as_deref()
-        .is_some_and(|error| error.contains("unsupported ADF")));
+    assert_eq!(
+        h.state().file_error.as_deref(),
+        Some("Startup disk Disk 1.adf for DF0 is unavailable: Unsupported ADF length: 1 bytes")
+    );
     assert_eq!(h.state().host.status.generation, first_generation);
     assert_eq!(common::snapshot(h.state_mut()), first_snapshot);
     h.get_by_label("OK").click_accesskit();
@@ -2417,7 +2436,7 @@ fn unavailable_invalid_or_disconnected_startup_disk_rejects_player_reset_without
         common::wait_harness(&mut h, |app| app.host.status.running);
         let startup_disk = &h.state().player.disks[1];
         assert_eq!(startup_disk.id, "disk-two");
-        assert_eq!(startup_disk.file, Some(DiskFile::native(source.clone())));
+        assert_eq!(startup_disk.file, Some(disk_file(source.clone())));
         if invalid {
             assert_eq!(std::fs::read(&source).unwrap(), invalid_adf);
         } else {
@@ -2494,7 +2513,7 @@ fn normal_boot_with_a_missing_or_invalid_required_adf_keeps_the_current_machine(
         (None, "unavailable"),
         (
             Some(b"readable but invalid ADF".as_slice()),
-            "unsupported ADF",
+            "Unsupported ADF length: 24 bytes",
         ),
     ] {
         if let Some(bytes) = bytes {
@@ -2884,10 +2903,14 @@ fn quicksave_restores_studio_edits(
                 bytes: firmware,
             }),
             disks: [
-                Some(SourceImage {
-                    name: Some("Disk 1.adf".into()),
-                    bytes: vec![0x11; ADF_BYTES],
-                }),
+                Some(
+                    prepare_disk(
+                        &vec![0x11; ADF_BYTES],
+                        MachineConfig::default().video,
+                        Some("Disk 1.adf".into()),
+                    )
+                    .unwrap(),
+                ),
                 None,
                 None,
                 None,
@@ -3294,16 +3317,12 @@ fn screenshot_uses_every_displayed_pixel_at_a_clipped_scale_during_run_and_reset
         let fixture = NativeFixture::default()
             .program(0x1000, &[0x60, 0xfe])
             .picture_pixels(width, height, pixels);
-        let mut app = EmulatorApp::with_startup(
-            exchange::Startup {
-                config: MachineConfig {
-                    video: standard,
-                    ..Default::default()
-                },
-                ..Default::default()
-            }
-            .with_native_fixture(fixture),
-        );
+        let mut startup = exchange::Startup::default();
+        startup.config = MachineConfig {
+            video: standard,
+            ..Default::default()
+        };
+        let mut app = EmulatorApp::with_startup(startup.with_native_fixture(fixture));
         app.set_view_mode(ViewMode::ScreenOnly);
         // Attach the fixture game while the real host presents the prepared machine image.
         app.player.native.active_game = Some(game.clone());
@@ -4727,7 +4746,7 @@ fn game_rename_waits_for_all_pending_save_deletions() {
                 drive: 0,
                 read_only: true,
                 file: None,
-                bytes: None,
+                prepared: None,
                 name: None,
                 disk_id: None,
             },

@@ -1,4 +1,4 @@
-//! Host-side queue consumers, input and platform storage adapters.
+//! Host-side queue consumers, input and Kickstart access.
 
 #[cfg(target_arch = "wasm32")]
 pub mod browser;
@@ -12,8 +12,6 @@ mod gamepads;
 #[cfg(not(target_arch = "wasm32"))]
 pub use gamepads::collect_native_gamepad;
 mod input;
-#[cfg(not(target_arch = "wasm32"))]
-pub mod library;
 pub mod media;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod native_gamepads;

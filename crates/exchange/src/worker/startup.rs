@@ -5,7 +5,10 @@ use crate::shared::startup::Startup;
 
 impl Startup {
     pub(in crate::worker) fn build(self) -> Result<MachineOwner, String> {
-        #[cfg(all(test, not(target_arch = "wasm32")))]
+        #[cfg(all(
+            not(target_arch = "wasm32"),
+            any(test, feature = "native-test-observation")
+        ))]
         if let Some(owner) = self.prepared {
             return owner
                 .downcast::<MachineOwner>()
@@ -15,7 +18,10 @@ impl Startup {
 
         #[cfg(all(windows, feature = "native-app-tests"))]
         if let Some((directory, cck)) = self.vigilante_checkpoint {
-            return MachineOwner::for_vigilante_checkpoint(directory, cck);
+            let boot = self
+                .boot
+                .ok_or("Vigilante checkpoint needs prepared media")?;
+            return MachineOwner::for_vigilante_checkpoint(directory, cck, boot);
         }
         #[cfg(all(not(target_arch = "wasm32"), feature = "native-test-observation"))]
         if let Some(fixture) = self.native_fixture {
@@ -28,8 +34,12 @@ impl Startup {
             }
             return Ok(owner);
         }
+        let clock_mismatches = self.boot.as_ref().map_or_else(
+            Default::default,
+            crate::media::MachineSetup::disk_clock_mismatches,
+        );
         let (mut machine, sources) = if let Some(boot) = self.boot {
-            let prepared = boot.into_core().prepare()?;
+            let prepared = boot.into_core()?.prepare()?;
             (prepared.machine, prepared.sources)
         } else {
             (
@@ -45,6 +55,8 @@ impl Startup {
             self.view,
         );
         owner.set_startup_sources(sources);
+        owner.set_startup_bindings(self.disk_bindings)?;
+        owner.warn_about_disk_clocks(clock_mismatches);
         Ok(owner)
     }
 }

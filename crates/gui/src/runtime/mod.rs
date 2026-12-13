@@ -58,6 +58,7 @@ pub struct AppHost {
     pub runtime: Option<Lifecycle>,
     pub frontend: Option<Frontend>,
     startup: Option<Startup>,
+    pub(crate) disk_host: crate::disk_storage::GuiDiskHost,
     utc_now: fn() -> i64,
     accepted_initial_status: bool,
     #[cfg(not(target_arch = "wasm32"))]
@@ -78,6 +79,7 @@ pub struct AppHost {
     pub(crate) error: Option<HostRuntimeError>,
     pub(crate) storage_reports: StorageFailures,
     pub(crate) storage_panel_open: bool,
+    pub(crate) disk_clock_warnings: VecDeque<String>,
 }
 
 #[derive(Debug)]
@@ -155,6 +157,7 @@ impl AppHost {
             runtime: None,
             frontend: None,
             startup: Some(startup),
+            disk_host: Default::default(),
             utc_now,
             accepted_initial_status: false,
             #[cfg(not(target_arch = "wasm32"))]
@@ -175,7 +178,17 @@ impl AppHost {
             error: None,
             storage_reports: Default::default(),
             storage_panel_open: false,
+            disk_clock_warnings: VecDeque::new(),
         }
+    }
+
+    fn accept_disk_clock_warning(&mut self, drive: usize, message: String) {
+        let warning = format!("DF{drive}: {message}");
+        #[cfg(not(target_arch = "wasm32"))]
+        eprintln!("{warning}");
+        #[cfg(target_arch = "wasm32")]
+        platform::report_disk_clock_warning(&warning);
+        self.disk_clock_warnings.push_back(warning);
     }
 
     fn accept_storage_failure(&mut self, failure: StorageFailure) {
@@ -310,7 +323,7 @@ impl AppHost {
         #[cfg(target_arch = "wasm32")]
         let wake = platform::connect_keyboard(wake, context);
         let (frontend, worker) = exchange::queues(wake);
-        match exchange::start(worker, startup) {
+        match exchange::host_runtime::start_with_media(worker, startup, self.disk_host.clone()) {
             Ok(runtime) => {
                 self.frontend = Some(frontend);
                 self.runtime = Some(runtime);
@@ -417,9 +430,13 @@ impl AppHost {
                         self.shutdown_received = true;
                     }
                 }
+                Ok(Some(FrontendEvent::MediaClockWarning { drive, message })) => {
+                    self.accept_disk_clock_warning(drive, message);
+                }
                 Ok(Some(FrontendEvent::StorageFailure(failure))) => {
                     self.accept_storage_failure(failure)
                 }
+                Ok(Some(_)) => continue,
                 Ok(None) => break,
                 Err(error) => {
                     self.fail(error);
@@ -524,7 +541,8 @@ impl crate::EmulatorApp {
                 && self.player.native.library_editor.is_some()
                 && !self.editing_start_state_name()
                 && !self.editing_save_description()
-                && self.file_error.is_none();
+                && self.file_error.is_none()
+                && self.host.disk_clock_warnings.is_empty();
             if !paste.active {
                 paste.pending = None;
             }

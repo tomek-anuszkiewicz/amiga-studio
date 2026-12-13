@@ -1,13 +1,11 @@
 //! Owned commands and coherent results crossing the host machine-owner boundary.
 
-use crate::machine_config::{DeviceKind, FLOPPY_DRIVE_COUNT};
-pub use crate::media::DiskFile;
-#[cfg(not(target_arch = "wasm32"))]
-pub use crate::media::LibraryDiskLocation;
-use crate::media::{MachineSetup, SourceImage, StartupDisk};
+use crate::machine_config::{DeviceKind, VideoStandard, FLOPPY_DRIVE_COUNT};
+use crate::media::{
+    DiskBinding, DiskBindingId, DiskSource, MachineSetup, PreparedDisk, SourceImage, StartupDisk,
+};
 use crate::rtc_battery::RtcBattery;
 use crate::save_metadata::{SaveAssociation, SaveDocumentReply, SaveDocumentRequest};
-pub use crate::shared::storage::ClosedTrack;
 
 #[cfg(not(target_arch = "wasm32"))]
 mod studio;
@@ -18,12 +16,186 @@ pub use studio::{
 
 pub const HOST_QUEUE_CAPACITY: usize = 64;
 
+/// A request from the worker to prepare one disk for the receiving clock.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ReadMedia {
+    pub request: u64,
+    pub generation: u64,
+    /// Uses FLOPPY_DRIVE_COUNT for a Library relocation without a mounted drive.
+    pub drive: usize,
+    pub disk_id: String,
+    pub video: VideoStandard,
+    pub read_only: bool,
+    pub kind: MediaReadKind,
+    pub error_context: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum MediaReadKind {
+    Open {
+        source: DiskSource,
+    },
+    #[cfg(not(target_arch = "wasm32"))]
+    Library {
+        game_id: String,
+    },
+    Restore {
+        game_id: Option<String>,
+        locator: Option<String>,
+        saved_id: Option<String>,
+        current_id: Option<String>,
+        setup_id: Option<String>,
+        candidates: Vec<(String, DiskSource)>,
+        expected_base: Option<String>,
+        from_ram: bool,
+    },
+    Refresh {
+        binding: DiskBindingId,
+    },
+    Capture {
+        binding: DiskBindingId,
+    },
+    #[cfg(not(target_arch = "wasm32"))]
+    Relocate {
+        binding: DiskBindingId,
+        source: DiskSource,
+    },
+    /// Validate a relocated Library source that has no live drive binding.
+    #[cfg(not(target_arch = "wasm32"))]
+    ValidateRelocation {
+        source: DiskSource,
+    },
+}
+
+/// The host's answer for one source in an outstanding operation.
+#[derive(Debug)]
+pub struct MediaPrepared {
+    pub request: u64,
+    pub generation: u64,
+    pub drive: usize,
+    pub disk_id: String,
+    pub video: VideoStandard,
+    pub disk: Option<PreparedDisk>,
+    pub binding: Option<DiskBinding>,
+    pub selected_id: Option<String>,
+    pub error: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MountAccepted {
+    pub mount_id: u64,
+    pub binding: DiskBindingId,
+    pub drive: usize,
+    pub disk_id: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct MountRetired {
+    pub mount_id: u64,
+    pub binding: DiskBindingId,
+}
+
+#[derive(Debug)]
+pub struct DiskWriteFinished {
+    pub mount_id: u64,
+    pub binding: Option<DiskBindingId>,
+    pub drive: usize,
+    pub sequence: u64,
+    pub writable: Option<bool>,
+    pub result: Result<(), StorageFailure>,
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+#[derive(Debug, Clone)]
+pub struct ReadRestoreRom {
+    pub request: u64,
+    pub generation: u64,
+    pub sha256: String,
+    pub name: Option<String>,
+    pub candidates: Vec<crate::media::RomFile>,
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+#[derive(Debug)]
+pub struct RestoreRomPrepared {
+    pub request: u64,
+    pub generation: u64,
+    pub rom: Result<SourceImage, String>,
+}
+
+/// The exact magnetic contents of one track when a recording closes.
+#[derive(Debug)]
+pub struct CompletedTrack {
+    pub(crate) mount_id: u64,
+    pub(crate) binding: Option<DiskBindingId>,
+    pub(crate) sequence: u64,
+    pub(crate) drive: usize,
+    pub(crate) disk_id: String,
+    pub(crate) name: String,
+    pub(crate) surface: usize,
+    pub(crate) clock_hz: u32,
+    pub(crate) turn_cck: u32,
+    pub(crate) bit_count: u32,
+    pub(crate) packed_bits: Vec<u8>,
+    pub(crate) exceptional_positions: Vec<u32>,
+}
+
+impl CompletedTrack {
+    pub fn mount_id(&self) -> u64 {
+        self.mount_id
+    }
+
+    pub fn binding(&self) -> Option<DiskBindingId> {
+        self.binding
+    }
+
+    pub fn sequence(&self) -> u64 {
+        self.sequence
+    }
+
+    pub fn drive(&self) -> usize {
+        self.drive
+    }
+
+    pub fn disk_id(&self) -> &str {
+        &self.disk_id
+    }
+
+    pub fn name(&self) -> &str {
+        &self.name
+    }
+
+    pub fn surface(&self) -> usize {
+        self.surface
+    }
+
+    pub fn clock_hz(&self) -> u32 {
+        self.clock_hz
+    }
+
+    pub fn turn_cck(&self) -> u32 {
+        self.turn_cck
+    }
+
+    pub fn bit_count(&self) -> u32 {
+        self.bit_count
+    }
+
+    pub fn packed_bits(&self) -> &[u8] {
+        &self.packed_bits
+    }
+
+    pub fn exceptional_positions(&self) -> &[u32] {
+        &self.exceptional_positions
+    }
+}
+
 #[derive(Debug)]
 pub struct GameStartup {
     pub read_only: [bool; FLOPPY_DRIVE_COUNT],
     pub game_id: String,
     pub disks: [Option<StartupDisk>; FLOPPY_DRIVE_COUNT],
-    pub disk_files: [Option<DiskFile>; FLOPPY_DRIVE_COUNT],
+    pub disk_files: [Option<DiskSource>; FLOPPY_DRIVE_COUNT],
 }
 
 #[derive(Debug, Default)]
@@ -33,8 +205,8 @@ pub struct RestoreMedia {
     pub rom_files: Vec<crate::media::RomFile>,
     #[cfg(target_arch = "wasm32")]
     pub saved_bases: Option<std::collections::BTreeMap<String, String>>,
-    pub disks: Vec<(String, SourceImage)>,
-    pub disk_files: Vec<(String, DiskFile)>,
+    pub disks: Vec<(String, PreparedDisk)>,
+    pub disk_files: Vec<(String, DiskSource)>,
     pub manual_assignments: [Option<String>; FLOPPY_DRIVE_COUNT],
 }
 
@@ -64,21 +236,21 @@ pub enum HostCommand {
         association: SaveAssociation,
         rom_name: Option<String>,
         disk_names: [Option<String>; FLOPPY_DRIVE_COUNT],
-        disk_files: [Option<DiskFile>; FLOPPY_DRIVE_COUNT],
+        disk_files: [Option<DiskSource>; FLOPPY_DRIVE_COUNT],
         read_only: [bool; FLOPPY_DRIVE_COUNT],
     },
     MountDisk {
         read_only: bool,
         drive: usize,
-        bytes: Option<Vec<u8>>,
+        prepared: Option<PreparedDisk>,
         disk_id: Option<String>,
         name: Option<String>,
-        file: Option<DiskFile>,
+        file: Option<DiskSource>,
     },
     #[cfg(not(target_arch = "wasm32"))]
     MountLibraryDisk {
         drive: usize,
-        game: LibraryDiskLocation,
+        game_id: String,
         disk_id: String,
         name: Option<String>,
     },
@@ -89,7 +261,7 @@ pub enum HostCommand {
     #[cfg(not(target_arch = "wasm32"))]
     RelocateLibraryDisks {
         game_id: String,
-        disk_files: Vec<(String, DiskFile)>,
+        disk_files: Vec<(String, DiskSource)>,
     },
     ReconfigurePorts([DeviceKind; 2]),
     SaveSnapshot,
@@ -119,6 +291,10 @@ pub enum HostCommand {
     SupplyUtc(i64),
     LoadRtcBattery(RtcBattery),
     Shutdown,
+    MediaPrepared(MediaPrepared),
+    DiskWriteFinished(DiskWriteFinished),
+    #[cfg(not(target_arch = "wasm32"))]
+    RestoreRomPrepared(RestoreRomPrepared),
 }
 
 impl HostCommand {
@@ -128,6 +304,25 @@ impl HostCommand {
             #[cfg(not(target_arch = "wasm32"))]
             Self::MountLibraryDisk { drive, .. } => Some(*drive),
             _ => None,
+        }
+    }
+
+    #[cfg(any(
+        all(not(target_arch = "wasm32"), feature = "native-test-observation"),
+        all(target_arch = "wasm32", feature = "browser-test-observation")
+    ))]
+    pub(crate) fn observes_disk_ingress(&self) -> bool {
+        match self {
+            Self::MountDisk {
+                disk_id,
+                prepared,
+                file,
+                ..
+            } => disk_id.is_some() || prepared.is_some() || file.is_some(),
+            #[cfg(not(target_arch = "wasm32"))]
+            Self::MountLibraryDisk { .. } => true,
+            Self::Launch { .. } | Self::ResetPlayer(Some(_)) => true,
+            command => command.restores_picture(),
         }
     }
 
@@ -215,12 +410,11 @@ pub enum HostObservation {
     },
     Drive {
         drive: usize,
-        expected_adf: Option<Vec<u8>>,
+        expected: Option<PreparedDisk>,
     },
     #[cfg(all(not(target_arch = "wasm32"), feature = "native-app-tests"))]
     DiskSettlement {
         drive: usize,
-        media_word_offsets: [Option<usize>; 2],
     },
     #[cfg(feature = "fps-benchmark")]
     Fps(crate::fps::FpsObservation),
@@ -323,7 +517,6 @@ pub enum HostValue {
         mount_id: Option<u64>,
         recordings: u64,
         pending: bool,
-        media_words: [Option<u32>; 2],
     },
     #[cfg(feature = "fps-benchmark")]
     Fps(crate::fps::FpsValue),
@@ -345,10 +538,8 @@ pub struct HostReply {
 /// Ordered output from the owner, separate from immutable picture payloads.
 #[derive(Debug)]
 pub(crate) enum HostEvent {
-    ReadMedia(crate::shared::storage::MediaReadJob),
     RunningSample(HostStatus),
     Frontend(FrontendEvent),
-    ClosedTrack(ClosedTrack),
 }
 
 /// Messages routed to the user interface after host storage has been serviced.
@@ -358,6 +549,17 @@ pub enum FrontendEvent {
     StatusChanged(HostStatus),
     StorageFailure(StorageFailure),
     Shutdown(HostStatus),
+    ReadMedia(ReadMedia),
+    CompletedTrack(CompletedTrack),
+    MountAccepted(MountAccepted),
+    MountRetired(MountRetired),
+    BindingRejected(DiskBindingId),
+    MediaClockWarning {
+        drive: usize,
+        message: String,
+    },
+    #[cfg(not(target_arch = "wasm32"))]
+    ReadRestoreRom(ReadRestoreRom),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -369,6 +571,13 @@ pub struct DriveStatus {
     pub write_access: bool,
     pub write_failed: bool,
     pub activity_sequence: u64,
+}
+
+/// A native floppy log record produced by the worker.
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) enum FloppyLogEntry {
+    Failure(StorageFailure),
+    ClockWarning { drive: usize, message: String },
 }
 
 /// What the storage owner established about the requested publication.

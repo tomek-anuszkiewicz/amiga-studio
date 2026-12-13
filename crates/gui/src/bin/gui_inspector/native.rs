@@ -43,17 +43,16 @@ fn preview_startup(code: &[u8], view: ViewMode) -> Startup {
     rom[..4].copy_from_slice(&0x0008_0000_u32.to_be_bytes());
     rom[4..8].copy_from_slice(&(KICKSTART_BASE + 8).to_be_bytes());
     rom[8..8 + code.len()].copy_from_slice(code);
-    Startup {
-        view,
-        boot: Some(MachineSetup {
-            config: Default::default(),
-            ports: [DeviceKind::Mouse, DeviceKind::Joystick],
-            drives: [true, false, false, false],
-            rom,
-            disks: std::array::from_fn(|_| None),
-        }),
-        ..Default::default()
-    }
+    let mut startup = Startup::default();
+    startup.view = view;
+    startup.boot = Some(MachineSetup {
+        config: Default::default(),
+        ports: [DeviceKind::Mouse, DeviceKind::Joystick],
+        drives: [true, false, false, false],
+        rom,
+        disks: std::array::from_fn(|_| None),
+    });
+    startup
 }
 
 fn capture_app(scenario: &str) -> EmulatorApp {

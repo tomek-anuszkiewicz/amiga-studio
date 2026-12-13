@@ -3,18 +3,16 @@
 use super::{PlayerEffect, PlayerScreen, PlayerState, SessionDisk};
 use crate::browser_package::PackagedGame;
 use crate::host_commands::{
-    DiskFile, GameStartup, HostCommand, HostValue, RestoreMedia, SaveSnapshot, StorageFailure,
-    StorageOutcome,
+    GameStartup, HostCommand, HostValue, RestoreMedia, SaveSnapshot, StorageFailure, StorageOutcome,
 };
 use crate::player_config::{ConfigurationCatalog, ControlConfiguration, JoystickMapping};
 use crate::runtime::HostEffect;
 use crate::EmulatorApp;
 use exchange::host_runtime::{
     package_overlapping, package_save, package_task, poll_package_task, register_package,
-    register_packaged_disk,
 };
 use exchange::machine_config::MachineConfig;
-use exchange::media::{MachineSetup, SourceImage, StartupDisk};
+use exchange::media::{DiskSource, MachineSetup, SourceImage, StartupDisk};
 use exchange::save_metadata::{SaveAssociation, SaveDocumentReply, SaveDocumentRequest};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap};
@@ -54,6 +52,7 @@ struct DatabaseReply {
 #[derive(Debug, Default)]
 pub struct PackagedPlayer {
     game: Option<PackagedGame>,
+    disk_sources: Vec<DiskSource>,
     task: Option<(u32, &'static str, String)>,
     pub(crate) rows: Vec<ProgressRow>,
     pub(crate) preview: Option<String>,
@@ -80,9 +79,19 @@ impl EmulatorApp {
     pub(crate) fn initialize_package(&mut self) -> Result<(), String> {
         let game = crate::browser_package::compiled_game()?;
         register_package(&game.id);
-        for disk in &game.disks {
-            register_packaged_disk(&disk.id, &disk.filename, &disk.bytes);
-        }
+        self.player.browser.disk_sources = game
+            .disks
+            .iter()
+            .enumerate()
+            .map(|(index, disk)| {
+                crate::disk_storage::register_packaged_disk(
+                    index as u32 + 1,
+                    &disk.id,
+                    &disk.filename,
+                    &disk.bytes,
+                )
+            })
+            .collect();
         self.player.catalog = ConfigurationCatalog {
             configurations: vec![game.configuration.clone()],
             selected: game.configuration.id.clone(),
@@ -266,7 +275,7 @@ impl EmulatorApp {
                 id: disk.id.clone(),
                 label: disk.filename.clone(),
                 bytes: None,
-                file: Some(DiskFile::browser(index as u32 + 1)),
+                file: self.player.browser.disk_sources.get(index).copied(),
                 read_only: !disk.allow_writing,
             })
             .collect();
@@ -297,7 +306,7 @@ impl EmulatorApp {
                     saved_bases,
                     disk_files: disks
                         .iter()
-                        .filter_map(|disk| Some((disk.id.clone(), disk.file.clone()?)))
+                        .filter_map(|disk| Some((disk.id.clone(), disk.file?)))
                         .collect(),
                     ..Default::default()
                 },
@@ -316,7 +325,7 @@ impl EmulatorApp {
                 },
                 association: association.clone(),
                 rom_name: Some(configuration.launch.rom.clone()),
-                disk_files: selected.map(|disk| disk.and_then(|disk| disk.file.clone())),
+                disk_files: selected.map(|disk| disk.and_then(|disk| disk.file)),
                 disk_names: selected.map(|disk| disk.map(|disk| disk.label.clone())),
                 read_only: selected.map(|disk| disk.is_none_or(|disk| disk.read_only)),
             }
@@ -408,10 +417,10 @@ impl EmulatorApp {
                 disk.map(|disk| StartupDisk {
                     id: disk.id.clone(),
                     name: Some(disk.label.clone()),
-                    bytes: None,
+                    prepared: None,
                 })
             }),
-            disk_files: selected.map(|disk| disk.and_then(|disk| disk.file.clone())),
+            disk_files: selected.map(|disk| disk.and_then(|disk| disk.file)),
             read_only: selected.map(|disk| disk.is_none_or(|disk| disk.read_only)),
         }))
     }

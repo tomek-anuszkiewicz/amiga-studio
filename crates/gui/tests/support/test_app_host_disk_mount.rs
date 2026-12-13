@@ -111,3 +111,26 @@ fn replacement_looks_up_the_current_manifest_after_selection_and_ejection() {
     );
     assert_eq!(harness.state().host.status.drives[0], mounted);
 }
+
+#[test]
+fn disk_clock_warning_is_shown_and_can_be_dismissed() {
+    let mut host = super::AppHost::new(exchange::Startup::default(), || 0);
+    let warning = "The disk was prepared for NTSC. This machine is running in PAL.";
+    host.accept_disk_clock_warning(0, warning.into());
+
+    let mut harness = Harness::builder().build_ui_state(
+        |ui, host: &mut super::AppHost| {
+            crate::layout::render_disk_clock_warning(ui.ctx(), &mut host.disk_clock_warnings);
+        },
+        host,
+    );
+    let message = format!("DF0: {warning}");
+    assert!(harness.query_by_label("Disk timing warning").is_some());
+    assert!(harness.query_by_label(&message).is_some());
+    harness.get_by_label("OK").click_accesskit();
+    harness.step();
+    assert!(harness.state().disk_clock_warnings.is_empty());
+    // The click frame still contains the modal it drew before handling dismissal.
+    harness.step();
+    assert!(harness.query_by_label(&message).is_none());
+}

@@ -1,6 +1,11 @@
 #![allow(dead_code)]
 
-use super::drive::{FloppyDisk, FloppyInputs, ScheduledFloppy, Track};
+use super::drive::{FloppyDisk, FloppyInputs, ScheduledFloppy, Track, TRACKS_PER_DISK};
+
+const SECTOR_FIXTURES: [&[u8]; 2] = [
+    include_bytes!("../fixtures/zero_sector_surface_0.bin"),
+    include_bytes!("../fixtures/zero_sector_surface_1.bin"),
+];
 
 pub fn capture(floppy: &mut ScheduledFloppy, update: impl FnOnce(&mut FloppyInputs)) {
     let pins = floppy.pins;
@@ -31,19 +36,35 @@ pub fn spin_to_index(controller: &mut ScheduledFloppy, standard: config::VideoSt
 }
 
 pub fn nominal_disk() -> Result<FloppyDisk, String> {
-    let tracks = [
-        Track::from_nominal_cells(include_bytes!("../fixtures/zero_sector_surface_0.bin"))?,
-        Track::from_nominal_cells(include_bytes!("../fixtures/zero_sector_surface_1.bin"))?,
-    ];
-    let tracks = (0..160)
-        .map(|surface| tracks[surface % 2].clone())
-        .collect();
-    FloppyDisk::from_tracks(tracks)
+    let [lower, upper] =
+        SECTOR_FIXTURES.map(|packed| Track::from_packed_revolution(100_000, packed.to_vec()));
+    alternating_surfaces(lower?, upper?)
+}
+
+pub fn pal_sector_disk() -> Result<FloppyDisk, String> {
+    let clock = config::VideoStandard::Pal.color_clock_hz();
+    let [lower, upper] = SECTOR_FIXTURES.map(|fixture| {
+        // The fixtures end in an MFM gap. Extend it to the PAL cell count.
+        let mut packed = fixture.to_vec();
+        packed.resize(12_668, 0xaa);
+        packed[12_667] &= 0xe0;
+        Track::from_seven_cck_cells(clock, packed)
+    });
+    alternating_surfaces(lower?, upper?)
+}
+
+fn alternating_surfaces(lower: Track, upper: Track) -> Result<FloppyDisk, String> {
+    let tracks = [lower, upper];
+    FloppyDisk::from_tracks(
+        (0..TRACKS_PER_DISK)
+            .map(|surface| tracks[surface % tracks.len()].clone())
+            .collect(),
+    )
 }
 
 pub fn disk_with_tracks(tracks: impl IntoIterator<Item = Track>) -> Result<FloppyDisk, String> {
     let mut tracks: Vec<_> = tracks.into_iter().collect();
-    let silent = Track::from_nominal_cells(&[0; 12_500])?;
+    let silent = Track::silent();
     tracks.resize(160, silent);
     FloppyDisk::from_tracks(tracks)
 }

@@ -6,7 +6,7 @@ use crate::game_library::{
 use crate::library_catalog::CatalogWrite;
 use crate::EmulatorApp;
 use exchange::machine_config::FLOPPY_DRIVE_COUNT;
-use exchange::media::validate_adf;
+use floppy_image::validate_adf;
 use std::path::Path;
 
 #[derive(Debug)]
@@ -182,7 +182,7 @@ fn validate_media(
     }
     for disk in &game.manifest.disks {
         let path = disk.asset_path(&game.directory)?;
-        let bytes = exchange::read_native_adf(&path)
+        let bytes = crate::disk_storage::read_native_adf(&path)
             .map_err(|error| format!("{}: {error}", disk.filename))?;
         validate_adf(&bytes)
             .map_err(|error| format!("{} is an unsupported ADF: {error}", disk.filename))?;

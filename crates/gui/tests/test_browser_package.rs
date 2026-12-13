@@ -5,11 +5,12 @@
 
 mod common;
 
-use exchange::commands::{DiskFile, HostCommand, RestoreMedia};
+use exchange::commands::{HostCommand, RestoreMedia};
 use exchange::machine_config::{DeviceKind, MachineConfig};
 use exchange::media::{MachineSetup, SourceImage};
 use exchange::save_metadata::SaveAssociation;
 use exchange::test_support::TestSave;
+use gui::disk_storage::{disk_file, prepare_disk};
 use gui::game_library::GameLibrary;
 use gui::library_edit::GameDraft;
 use gui::player_config::{ConfigurationCatalog, JoystickMapping, NamedConfiguration};
@@ -182,7 +183,7 @@ impl Fixture {
                     }],
                     disk_files: vec![(
                         "board".into(),
-                        DiskFile::native(self.game.join("disks/board.adf")),
+                        disk_file(self.game.join("disks/board.adf")),
                     )],
                     ..Default::default()
                 },
@@ -209,12 +210,18 @@ fn write_json(path: &Path, value: &Value) {
 }
 
 fn setup(rom: Vec<u8>, disk: Vec<u8>) -> MachineSetup {
+    let config = MachineConfig::default();
     MachineSetup {
-        config: MachineConfig::default(),
+        config,
         ports: [DeviceKind::Mouse, DeviceKind::Joystick],
         drives: [true, true, false, false],
         rom,
-        disks: [Some(disk), None, None, None],
+        disks: [
+            Some(prepare_disk(&disk, config.video, None).unwrap()),
+            None,
+            None,
+            None,
+        ],
     }
 }
 
@@ -477,7 +484,7 @@ fn a_named_start_with_a_duplicate_disk_is_copied_but_rejected_on_load() {
     manifest["start_states"] = json!([{"id": START_ID, "name": "At the board"}]);
     fixture.manifest(manifest);
     let mut setup = setup(fixture.rom.clone(), fixture.disk.clone());
-    setup.disks[1] = Some(fixture.disk.clone());
+    setup.disks[1] = Some(prepare_disk(&fixture.disk, setup.config.video, None).unwrap());
     let association = SaveAssociation {
         game_id: Some("test-game".into()),
         mounted: [Some("board".into()), Some("board".into()), None, None],
@@ -519,7 +526,10 @@ fn invalid_manifests_fail_packaging_and_invalid_start_states_fail_on_load() {
     fixture.assert_start_copied_and_rejected_on_load(&bytes, "belongs to a different game");
 
     let bytes = fixture.start_state("test-game", "another disk", fixture.rom.clone());
-    fixture.assert_start_copied_and_rejected_on_load(&bytes, "Library disk another disk");
+    fixture.assert_start_copied_and_rejected_on_load(
+        &bytes,
+        "Disk source another disk for DF0 is unavailable: The Library disk is unavailable",
+    );
     let mut wrong_rom = fixture.rom.clone();
     wrong_rom[0x1000] ^= 0x80;
     let bytes = fixture.start_state("test-game", "board", wrong_rom);

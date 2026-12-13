@@ -1,6 +1,6 @@
 //! Browser page input, storage and lifecycle callbacks.
 
-use super::disk_dispatch::{dispatch_media_reads, dispatch_tracks};
+use super::disk_dispatch::{dispatch_media, MediaHost};
 use crate::input::HostInputEvent;
 use crate::shared::queues::{CommandSender, HostInputSender, QueueHandle, Wake, WorkerPorts};
 use std::sync::atomic::Ordering;
@@ -20,6 +20,7 @@ extern "C" {
     pub(crate) fn retry_disk_dispatch();
     pub(crate) fn host_task_delay() -> js_sys::Promise;
     pub fn register_package(id: &str);
+    pub fn package_disk_storage() -> JsValue;
     pub fn register_packaged_disk(id: &str, name: &str, bytes: &[u8]);
     #[wasm_bindgen(js_name = package_task)]
     fn start_package_task(action: &str, slot: &str, argument: &str, metadata: &str) -> u32;
@@ -51,15 +52,12 @@ struct BrowserLifecycle {
 
 #[cfg(target_arch = "wasm32")]
 impl BrowserLifecycle {
-    fn notify(&self, storage: &mut crate::host::media::DiskWriteService) {
-        crate::host::media::release_inactive_reservations();
-        dispatch_media_reads(&self.shared);
-        dispatch_tracks(&self.shared, storage);
+    fn notify(&self, media: &mut impl MediaHost) {
+        dispatch_media(&self.shared, media);
         self.wake.request_repaint();
     }
 
     fn finish(&self, success: bool, message: String) {
-        crate::host::media::release_inactive_reservations();
         if !success {
             self.shared.failure.record(message);
         }
@@ -75,16 +73,25 @@ pub struct PageCallbacks {
     pub(crate) overlap: JsValue,
 }
 
-pub fn callbacks(ports: &WorkerPorts, context: Wake, commands: CommandSender) -> PageCallbacks {
+pub fn callbacks(
+    ports: &WorkerPorts,
+    context: Wake,
+    commands: CommandSender,
+    media: impl MediaHost,
+) -> PageCallbacks {
     const BIT_MOUSE_LEFT: u32 = 1;
     const BIT_MOUSE_RIGHT: u32 = 1 << 1;
     let (sender, lifecycle) = browser_handles(ports, context);
     let overlap =
         Closure::<dyn FnMut(bool) -> bool>::new(move |active| commands.try_game_overlap(active));
     let notifier = lifecycle.clone();
-    let mut storage = crate::host::media::DiskWriteService::default();
-    let notify = Closure::<dyn FnMut()>::new(move || {
-        notifier.notify(&mut storage);
+    let mut media = media;
+    let notify = Closure::<dyn FnMut(bool)>::new(move |finished| {
+        if finished {
+            media.stopped();
+        } else {
+            notifier.notify(&mut media);
+        }
     });
     let input = Closure::<dyn FnMut(String, String, i32, i32, u32, u64) -> bool>::new(
         move |kind: String, code: String, dx, dy, bits, generation| {

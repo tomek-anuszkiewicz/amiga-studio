@@ -6,7 +6,7 @@ category: "Design"
 subsystem: "general"
 status: "active"
 created: 2026-08-31
-updated: 2026-12-13
+updated: 2026-12-14
 related: ["[GUI.md](Application/GUI.md)", "[Machine Loop.md](Machine%20Loop.md)", "[Floppy.md](Floppy.md)", "[SaveState.md](Application/SaveState.md)", "[MemoryBus.md](MemoryBus.md)", "[Cross-Chip Signals and Action Dispatch Catalog.md](Cross-Chip%20Signals%20and%20Action%20Dispatch%20Catalog.md)", "[Custom Chip Register Ownership and Access Matrix.md](Custom%20Chip%20Register%20Ownership%20and%20Access%20Matrix.md)"]
 ---
 
@@ -95,11 +95,11 @@ in a background task. For a packaged browser disk, the page reads the
 committed image from IndexedDB. It uses the embedded image only after a
 successful lookup finds no record.
 
-The host returns the complete image bytes and source binding, which
-identifies the storage associated with the mount. If the command still
-applies, the worker uses `floppy_image` to validate the image and prepare
-magnetic tracks. It installs the tracks in the emulated drive, keeps the
-source bytes for save and restore, and replies with the result. If the
+The GUI host layer uses `floppy_image` to validate the image and prepare
+packed magnetic tracks for the receiving machine's video standard. An
+Exchange command carries the tracks, timing and disk identity. If the command
+still applies, the worker installs the tracks and replies with the result.
+The GUI retains the image bytes and the storage binding for the mount. If the
 replacement cannot be opened or validated, the drive stays empty and
 write-protected. [Disk image and mount rules](Floppy.md#durable-disk-images),
 [host media dispatch](../../../crates/exchange/src/host/disk_dispatch.rs)
@@ -117,11 +117,12 @@ write can span multiple fields and stay open while paused.
 [Drive recording](Floppy.md#spindle-heads-and-magnetic-recording),
 [worker collection](../../../crates/exchange/src/worker/machine/disks/writes.rs)
 
-The host handles recording events independently of picture delivery and GUI
-draws. It checks the original mount's authorization and applies each
-complete track to the current disk image in closure order for that source.
-Native storage stages the complete image and atomically replaces the bound
-file. Browser storage checks the expected revision and publishes the image
+The GUI host layer handles recording events independently of picture
+delivery and draws. It checks the original mount's authorization and uses
+`floppy_image` to apply each complete track to the current disk image in
+closure order for that source. Native storage stages the complete image and
+atomically replaces the bound file. Browser storage checks the expected
+revision and publishes the image
 in one IndexedDB transaction. The completion returns to the worker. A stale
 mount cannot change its replacement, and an independent Pause can finish
 while storage is pending. Protection changes and normal shutdown wait for
@@ -132,8 +133,10 @@ the outstanding work they depend on. [Disk publication and mount access](Floppy.
 The host supplies Kickstart ROM bytes and handles files or browser storage.
 For a save, the machine loop produces a data-only snapshot. The
 `save_state` crate serializes the JSON document and encodes the PNG preview.
-The live real-time clock (RTC) and its independently persisted battery offset
-stay outside the snapshot. [Save format and restoration](Application/SaveState.md),
+When restoring durable progress, the GUI opens the current disk images and
+prepares tracks for the saved video standard. The worker validates the complete
+set before restoring the drive state. The live real-time clock (RTC) and its
+independently persisted battery offset stay outside the snapshot. [Save format and restoration](Application/SaveState.md),
 [RTC](RTC.md)
 
 ## Machine ownership
@@ -245,11 +248,14 @@ chapters, source and tests that carry each hardware contract.
 [Agnus](Agnus.md), [Denise](Denise.md), [frame buffer](Frame%20Buffer.md),
 [Paula](Paula.md), [game ports](Game%20Ports.md)
 
-The disk-image codec owns ordinary and Extended ADF validation and
-conversion through the floppy track API. Exchange uses it for image
-validation and write-back. Save State uses it to prepare tracks while
-retaining ownership of the save document and its source references.
-Debugger tests use the same codec for fixtures. [Floppy image formats](Floppy.md)
+The `floppy_image` crate validates ordinary and Extended ADFs and converts
+between image bytes and magnetic data in memory. The GUI is its sole
+production workspace caller. The codec uses `config` for the video standard.
+Its integration tests use `machine_loop` for access to the emulated drive.
+The Floppy FPS Engine examples in `machine_loop` use the codec as a
+development dependency. Exchange carries prepared media and completed
+recordings through its protocol. The worker keeps the live drive and mounted
+surfaces private. [Floppy image formats](Floppy.md)
 
 Follow the CPU specification for instruction file groupings and the internal
 migration rules when changing an interface or generated format.

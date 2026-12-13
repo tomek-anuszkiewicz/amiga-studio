@@ -34,42 +34,20 @@ impl Mailboxes {
         Some(active)
     }
 
-    pub(crate) fn push_disk_write(&mut self, outcome: crate::shared::storage::DiskWriteFinished) {
-        self.pending_completions = true;
-        self.commands
-            .push_back(CommandWork::DiskWriteFinished(outcome));
-    }
-
-    pub(crate) fn finish_media_read(
+    pub(crate) fn push_media_completion(
         &mut self,
-        request: u64,
-        generation: u64,
-        prepared: Result<crate::shared::storage::PreparedMedia, String>,
-        mut errors: Vec<String>,
-    ) {
-        if self.media_pending != Some((request, generation)) || self.input_generation != generation
-        {
-            return;
-        }
-        self.media_pending = None;
-        let prepared = match prepared {
-            Ok(prepared) => Some(prepared),
-            Err(cause) => {
-                errors.push(cause);
-                None
-            }
+        command: HostCommand,
+    ) -> Result<(), HostCommand> {
+        let work = match command {
+            HostCommand::MediaPrepared(reply) => CommandWork::MediaPrepared(reply),
+            HostCommand::DiskWriteFinished(outcome) => CommandWork::DiskWriteFinished(outcome),
+            #[cfg(not(target_arch = "wasm32"))]
+            HostCommand::RestoreRomPrepared(reply) => CommandWork::RestoreRomPrepared(reply),
+            command => return Err(command),
         };
-        if !errors.is_empty() {
-            self.adf_errors.insert(request, errors);
-        }
         self.pending_completions = true;
-        self.commands.push_back(CommandWork::MediaPrepared(
-            crate::shared::storage::MediaReadResult {
-                request,
-                generation,
-                prepared,
-            },
-        ));
+        self.commands.push_back(work);
+        Ok(())
     }
 
     pub(crate) fn supersedes_media(&self, request: &HostRequest) -> bool {

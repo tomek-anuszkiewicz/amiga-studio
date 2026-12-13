@@ -1,74 +1,20 @@
-//! Rejected disk images leave the currently mounted source and machine intact.
+//! Prepared media validation at the drive boundary.
 
-#[path = "../../floppy_image/tests/support/extended_adf.rs"]
-mod extended_adf;
+#[path = "support/prepared_disk.rs"]
+mod prepared_disk;
 
-use extended_adf::{image, malformed_images};
-use floppy_image::FORMATTED_DISK_BYTES;
-use machine_loop::A500Machine;
-use save_state::{machine::mount_with_name, MediaSources};
-
-#[test]
-fn an_old_signature_cannot_mount_as_an_ordinary_disk() {
-    let mut padded = vec![0; FORMATTED_DISK_BYTES];
-    padded[..8].copy_from_slice(b"UAE--ADF");
-    let mut machine = A500Machine::new(config::A500Config::default());
-    let mut sources = MediaSources::default();
-    assert!(mount_with_name(
-        &mut machine,
-        &mut sources,
-        0,
-        Some(&padded),
-        Some("old.adf")
-    )
-    .is_err());
-    assert!(!machine.floppy.drive(0).disk_inserted);
-
-    let valid = image(&[(1, 8, vec![0x18, 0x71])]);
-    mount_with_name(
-        &mut machine,
-        &mut sources,
-        0,
-        Some(&valid),
-        Some("valid.adf"),
-    )
-    .unwrap();
-    let original = machine.save_state();
-    for (bad, reason) in malformed_images(&valid) {
-        let failure = mount_with_name(&mut machine, &mut sources, 0, Some(&bad), Some("bad.adf"));
-        assert!(failure.unwrap_err().contains(reason), "{reason}");
-        assert_eq!(machine.save_state(), original);
-        let source = sources.disks[0].as_ref().unwrap();
-        assert_eq!(source.name.as_deref(), Some("valid.adf"));
-        assert_eq!(source.bytes, valid);
-    }
-}
+use machine_loop::floppy::Track;
+use prepared_disk::marked_tracks;
+use save_state::machine::PreparedDisk;
 
 #[test]
-fn mounting_checks_descriptors_beyond_the_drives_surfaces() {
-    let mut entries = vec![(1, 0, vec![0x2a, 0xc5]); 166];
-    entries[0] = (0, 0, vec![0x22; 11 * 512]);
-    entries[1] = (1, 21, vec![0x4b, 0x35, 0xd6, 0xa4]);
-    entries[2] = (0, 45_056, vec![0x86; 11 * 512]);
-    entries[164] = (1, 16, vec![0xa5, 0xc3]);
-    let original = image(&entries);
-    let mut bad = original.clone();
-    bad[12 + 165 * 12 + 3] = 2;
-    let mut machine = A500Machine::new(config::A500Config::default());
-    let mut sources = MediaSources::default();
-    mount_with_name(
-        &mut machine,
-        &mut sources,
-        0,
-        Some(&original),
-        Some("current.adf"),
-    )
-    .unwrap();
-    let mounted = machine.save_state();
-    let rejected = mount_with_name(&mut machine, &mut sources, 0, Some(&bad), Some("bad.adf"));
-    assert!(rejected.unwrap_err().contains("unsupported track type"));
-    assert_eq!(machine.save_state(), mounted);
-    let source = sources.disks[0].as_ref().unwrap();
-    assert_eq!(source.name.as_deref(), Some("current.adf"));
-    assert_eq!(source.bytes, original);
+fn preparation_rejects_a_track_count_outside_the_drive_geometry() -> Result<(), String> {
+    let mut tracks = marked_tracks(0x86)?;
+    tracks.resize(166, Track::silent());
+    let rejected = PreparedDisk::from_tracks(tracks, Some("surplus tracks".into()));
+    assert_eq!(
+        rejected.unwrap_err(),
+        "Expected 160 floppy surfaces, got 166"
+    );
+    Ok(())
 }

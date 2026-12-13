@@ -80,18 +80,16 @@ fn library_navigation_pauses_the_generation_reported_by_a_rejected_restore() {
     rom[..4].copy_from_slice(&0x70000_u32.to_be_bytes());
     rom[4..8].copy_from_slice(&0xfc0100_u32.to_be_bytes());
     rom[0x100..0x102].copy_from_slice(&[0x60, 0xfe]);
-    let startup = Startup {
-        view: ViewMode::ScreenOnly,
-        execution_gate: Some(gate.clone()),
-        boot: Some(MachineSetup {
-            config: Default::default(),
-            ports: [DeviceKind::Mouse, DeviceKind::Joystick],
-            rom,
-            drives: [true, false, false, false],
-            disks: Default::default(),
-        }),
-        ..Default::default()
-    };
+    let mut startup = Startup::default();
+    startup.view = ViewMode::ScreenOnly;
+    startup.execution_gate = Some(gate.clone());
+    startup.boot = Some(MachineSetup {
+        config: Default::default(),
+        ports: [DeviceKind::Mouse, DeviceKind::Joystick],
+        rom,
+        drives: [true, false, false, false],
+        disks: Default::default(),
+    });
     let mut app = EmulatorApp::with_startup(startup);
     app.player.screen = PlayerScreen::Session;
     app.host.queue(HostCommand::Run);

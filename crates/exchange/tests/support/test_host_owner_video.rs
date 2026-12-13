@@ -8,7 +8,6 @@ use crate::video::{FrameInfo, VideoExchange};
 use crate::worker::MachineOwner;
 use config::VideoStandard;
 use host_session::session;
-use machine_loop::denise::frame_builder::FRAME_BUFFER_CAPACITY;
 
 fn start_accelerated_playback(
     standard: VideoStandard,
@@ -300,10 +299,6 @@ impl MachineOwner {
             rgb,
             "CPU"
         ));
-    }
-
-    pub(crate) fn new_video_exchange() -> VideoExchange {
-        VideoExchange::new(vec![0; FRAME_BUFFER_CAPACITY])
     }
 
     pub(crate) fn read_audio_samples(

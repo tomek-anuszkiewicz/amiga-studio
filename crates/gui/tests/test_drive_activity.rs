@@ -187,13 +187,10 @@ fn guest_and_stepped_keyboard_resets_cancel_the_light_without_a_host_generation_
 
 #[test]
 fn selected_empty_drive_and_deselection_remain_idle_through_restore() {
-    let startup = Startup {
-        view: ViewMode::ScreenOnly,
-        ..Default::default()
-    }
-    .with_native_fixture(
+    let mut startup = Startup::default().with_native_fixture(
         NativeFixture::default().drive_activity(DriveActivityFixture::PendingDeselection),
     );
+    startup.view = ViewMode::ScreenOnly;
     let mut app = EmulatorApp::with_startup(startup);
     let ctx = Context::default();
     common::settle(&mut app, &ctx);

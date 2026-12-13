@@ -7,6 +7,7 @@ use binary_fixture::LoadBinaryFixture;
 use config::{custom_reg, A500Config, VideoStandard};
 use debugger::DebuggerSession;
 use machine_loop::emulator_loop::MAX_FRAME_SLICE_CCK;
+use machine_loop::floppy::{FloppyDisk, FloppyInputs, Track};
 
 fn session(standard: VideoStandard) -> DebuggerSession {
     let mut session = DebuggerSession::from_config(A500Config::standard_1mb(standard));
@@ -20,6 +21,97 @@ fn run(session: &mut DebuggerSession, studio_attached: bool, budget: usize) {
     } else {
         session.machine.run_slice(budget);
     }
+}
+
+#[test]
+fn studio_steps_each_clock_and_delivers_immutable_recordings_in_order() {
+    let standard = VideoStandard::Pal;
+    let clock_hz = standard.color_clock_hz();
+    let mut start = session(standard);
+    let mut tracks = vec![Track::silent(); 160];
+    tracks[0] = Track::from_seven_cck_cells(clock_hz, vec![0; 12_668]).unwrap();
+    let floppy = &mut start.machine.floppy;
+    floppy
+        .drive_mut(0)
+        .insert_disk(FloppyDisk::from_tracks(tracks).unwrap());
+    for control in [0x7f, 0x77] {
+        floppy.capture_inputs(FloppyInputs {
+            control,
+            write_enable_high: true,
+            write_data_high: true,
+        });
+        floppy.step_cck();
+    }
+    for _ in 0..clock_hz.div_ceil(2) {
+        floppy.step_cck();
+    }
+    assert!(floppy.drive(0).is_ready());
+    let index = (0..=clock_hz / 5).any(|_| {
+        let was_high = floppy.pins.index_high;
+        floppy.step_cck();
+        was_high && !floppy.pins.index_high
+    });
+    assert!(index);
+    // Park before the first nominal boundary so the writes land at angles 10 and 17.
+    for _ in 0..9 {
+        floppy.step_cck();
+    }
+    floppy.rebase_cck(start.machine.cck);
+
+    let mut direct = start.machine.clone();
+    start.machine.floppy.enable_floppy_recording_observer();
+    let origin = start.machine.cck;
+    // Exercise both playback and an explicit paused Step CCK while letting the
+    // first closed write wait for collection until the second write has closed.
+    start.control().run();
+    for tick in 1..=10 {
+        let write = matches!(tick, 1 | 8);
+        let inputs = FloppyInputs {
+            control: 0x77,
+            write_enable_high: !write,
+            write_data_high: !write,
+        };
+        start.machine.floppy.capture_inputs(inputs);
+        direct.floppy.capture_inputs(inputs);
+        let before = start.machine.instructions;
+        let retired = direct.step_cck();
+        if matches!(tick, 3 | 10) {
+            start.machine.stop();
+            start.control().step_cck();
+            assert!(!start.machine.running);
+            start.control().run();
+        } else {
+            assert_eq!(start.control().run_slice(1), usize::from(retired));
+        }
+        assert!(start.machine.running);
+        assert_eq!(start.machine.cck, origin + tick);
+        assert_eq!(start.studio.debugger.current_cck, origin + tick);
+        assert_eq!(start.machine.instructions, before + u64::from(retired));
+        assert_eq!(
+            start.studio.instructions_executed,
+            start.machine.instructions
+        );
+        assert_eq!(start.machine.floppy.pins, direct.floppy.pins);
+    }
+    let read = |gate: &mut machine_loop::floppy::MagneticRecording<'_>| {
+        let track = gate.track();
+        (
+            gate.drive(),
+            gate.surface(),
+            gate.first_tick(),
+            gate.count(),
+            gate.sample(0),
+            track.pulse_at(10, clock_hz),
+            track.pulse_at(17, clock_hz),
+        )
+    };
+    let expected = [
+        (0, 0, 10, 1, (false, true), true, false),
+        (0, 0, 17, 1, (false, true), true, true),
+    ];
+    assert_eq!(start.take_floppy_recordings().map(read), expected);
+    assert!(start.take_floppy_recordings().is_empty());
+    assert_eq!(start.machine.floppy.tracks(0), direct.floppy.tracks(0));
 }
 
 #[test]

@@ -12,8 +12,9 @@ use egui_kittest::{
     Harness,
 };
 use exchange::commands::{HostCommand, StudioCommand};
-use exchange::media::{DiskFile, SourceImage};
+use exchange::media::SourceImage;
 use exchange::test_support::{NativeFixture, TestSave};
+use gui::disk_storage::disk_file;
 use gui::file_actions::{FileDialogMode, FilePicker};
 use gui::game_library::{GameLibrary, GameManifest};
 use gui::player::PlayerScreen;
@@ -264,9 +265,18 @@ fn assert_session(harness: &mut Harness<'_, EmulatorApp>, title: &str, disk: &st
     assert!(app.player.disks.iter().any(|entry| entry.id == disk));
     let state = common::snapshot(app);
     assert!(state.drive(0).inserted());
-    assert_eq!(
-        state.drive(0).tracks_match_adf(&vec![marker; 901_120]),
-        Some(true),
+    assert!(
+        common::drive_matches_adf(
+            &state,
+            0,
+            &vec![marker; 901_120],
+            app.player
+                .active_configuration
+                .as_ref()
+                .unwrap()
+                .launch
+                .video,
+        ),
         "DF0 did not contain the selected library disk"
     );
 }
@@ -1004,7 +1014,7 @@ fn empty_saved_profile_guides_library_boot_and_preserves_the_running_game() {
         .iter()
         .find(|disk| disk.id == first_disk_id)
         .unwrap();
-    assert_eq!(disk.file, Some(DiskFile::native(managed_disk.clone())));
+    assert_eq!(disk.file, Some(disk_file(managed_disk.clone())));
     assert_eq!(fs::read(&managed_disk).unwrap(), vec![0x11; 901_120]);
     assert_eq!(fs::read(&first_disk).unwrap(), vec![0x11; 901_120]);
     assert_eq!(fs::read(&second_disk).unwrap(), vec![0x22; 901_120]);

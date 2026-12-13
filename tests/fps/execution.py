@@ -237,8 +237,8 @@ def redact_diagnostics(value, pattern):
 @dataclass(frozen=True)
 class WebTarget:
     module: str
-    html: str | None = None
-    example: str | None = None
+    html: str
+    example: str
 
 
 WEB_MIXED_LOAD_FPS = WebTarget(
@@ -246,7 +246,7 @@ WEB_MIXED_LOAD_FPS = WebTarget(
     "tests/fps/mixed_load_fps/benchmark/browser/mixed_load_fps.html",
     "mixed_load_fps_wasm",
 )
-WEB_FLOPPY = WebTarget("save_state", "tests/fps/floppy_fps/benchmark/browser/floppy.html", "floppy_fps_wasm")
+WEB_FLOPPY = WebTarget("machine_loop", "tests/fps/floppy_fps/benchmark/browser/floppy.html", "floppy_fps_wasm")
 
 
 class Artifacts:
@@ -268,7 +268,7 @@ class Artifacts:
         return result
 
     def web(self, target):
-        dist = self.directory / target.module
+        dist = self.directory / target.example
         return self.get(target, lambda: (dist, web_build(dist, target)))
 
 

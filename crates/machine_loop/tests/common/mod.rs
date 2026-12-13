@@ -3,24 +3,24 @@
 //! Provides a lightweight, ergonomic harness for constructing synthetic
 //! whole-machine integration tests spanning CPU, Agnus, Denise, Paula, and CIAs.
 
-use machine_loop::A500Machine;
+use machine_loop::{config::VideoStandard, floppy::Track, A500Machine};
 
 pub mod cia;
 pub mod continuation;
 
 #[allow(dead_code)]
 pub fn nominal_disk() -> machine_loop::floppy::FloppyDisk {
-    use machine_loop::floppy::{FloppyDisk, Track};
+    use machine_loop::floppy::FloppyDisk;
 
     // Packed surface data kept from the zero-filled DD ADF used by these cases.
-    let lower = Track::from_nominal_cells(include_bytes!(
-        "../../../floppy/tests/fixtures/zero_sector_surface_0.bin"
-    ))
-    .unwrap();
-    let upper = Track::from_nominal_cells(include_bytes!(
-        "../../../floppy/tests/fixtures/zero_sector_surface_1.bin"
-    ))
-    .unwrap();
+    let lower = sector_track(
+        VideoStandard::Pal,
+        include_bytes!("../../../floppy/tests/fixtures/zero_sector_surface_0.bin"),
+    );
+    let upper = sector_track(
+        VideoStandard::Pal,
+        include_bytes!("../../../floppy/tests/fixtures/zero_sector_surface_1.bin"),
+    );
     let tracks = (0..160)
         .map(|surface| {
             if surface % 2 == 0 {
@@ -31,6 +31,19 @@ pub fn nominal_disk() -> machine_loop::floppy::FloppyDisk {
         })
         .collect();
     FloppyDisk::from_tracks(tracks).unwrap()
+}
+
+#[allow(dead_code)]
+pub fn sector_track(standard: VideoStandard, fixture: &[u8]) -> Track {
+    let mut bytes = fixture.to_vec();
+    match standard {
+        VideoStandard::Pal => {
+            bytes.resize(12_667, 0xaa);
+            bytes.push(0xa0); // Three meaningful spacer bits in the last byte.
+        }
+        VideoStandard::Ntsc => bytes.resize(12_784, 0xaa),
+    }
+    Track::from_seven_cck_cells(standard.color_clock_hz(), bytes).unwrap()
 }
 
 /// Fluent test harness wrapping an initialized `A500Machine` in low-memory Chip RAM mode

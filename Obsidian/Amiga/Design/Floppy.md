@@ -6,7 +6,7 @@ category: "Design"
 subsystem: "floppy"
 status: "active"
 created: 2026-09-06
-updated: 2026-12-10
+updated: 2026-12-12
 related: ["[CIA.md](CIA.md)", "[Paula.md](Paula.md)", "[Agnus.md](Agnus.md)", "[DMA.md](DMA.md)", "[MemoryBus.md](MemoryBus.md)", "[Machine Loop.md](Machine%20Loop.md)"]
 tracked_paths:
   - "crates/floppy"
@@ -151,11 +151,27 @@ The disk-image adapter rejects the older UAE--ADF signature and unsupported
 track representations. The [Extended ADF format reference](https://github.com/dirkwhoffmann/vAmiga/issues/440)
 describes the format.
 
-On a sector-backed track, each sector has four preamble bytes, two $4489 sync words, odd/even header and
-label data, masked XOR checksums and odd/even payload. Clock bits carry the
-preceding data bit across boundaries. Eleven 1,088-byte sectors and a 532-byte
-gap form a circular 12,500-byte track. At 300 RPM the drive reads 500,000 raw cells per second.
-The HRM FAST setting specifies two microseconds per cell.
+On a sector-backed track, each sector has four preamble bytes, two $4489 sync
+words, odd/even header and label data, masked XOR checksums and odd/even payload.
+Clock bits carry the preceding data bit across boundaries. The codec packs the
+eleven 1,088-byte sectors and the MFM gap with the first bit in the high bit of
+the first byte. Sector zero's preamble comes first.
+
+At 300 RPM a turn takes 709,379 CCKs in PAL or 715,909 CCKs in NTSC. Each
+complete cell on a sector-backed track takes seven CCKs at full speed. The
+codec fits as many complete cells as the turn allows and fills the positions
+after the sectors with the MFM gap. The drive puts the remaining clocks at
+the splice between the end gap and the first preamble. The first complete
+cell begins after the first part of the splice, and the final cell ends
+before the remaining part. The PAL final byte uses only its three high bits.
+
+| Standard | Cells per turn | First and last trailing boundary after INDEX | Packed bytes per surface | Packed bytes for 160 surfaces |
+| --- | ---: | --- | ---: | ---: |
+| PAL | 101,339 | 10 and 709,376 CCKs | 12,668 | 2,026,880 |
+| NTSC | 102,272 | 9 and 715,906 CCKs | 12,784 | 2,045,440 |
+
+The seven-CCK period follows the modeled FAST write clock.
+[Disk cell timing and evidence](Platform%20Quirks%20and%20Invariants%20Catalog.md#disk-cell-timing-for-synthesized-tracks)
 
 ## Spindle, heads and magnetic recording
 
@@ -192,15 +208,20 @@ step checks the first entry and reuses the connector levels. Writes still
 sample every CCK under an open gate. A full turn at speed takes
 one fifth of the configured PAL or NTSC color-clock frequency in CCK.
 The head starts at cylinder zero. The spindle angle starts at the INDEX
-origin, where sector zero begins on an ordinary ADF track. Each spindle
-revolution opens the INDEX window when the angle returns to that origin,
-including on raw tracks without sectors. The aperture covers 2,000 of the
-100,000 cells, giving 4 ms low at full speed within the generic 1 to 8 ms
-interface range. INDEX and the recorded transitions follow the same
-angle during acceleration, coast and seeks. A raw track distributes its declared
-bits evenly around the same turn. The trailing boundary of the last bit falls
-at INDEX and bit zero follows it. The unused low bits in a final partial byte
-have no angular positions. READ DATA pulses last one CCK.
+origin, in the splice on an ordinary ADF track. Each revolution opens the
+INDEX window when the angle returns to the origin, including on raw tracks
+without sectors. The aperture covers one fiftieth of a turn, giving 4 ms low
+at full speed within the generic 1 to 8 ms interface range. INDEX and the
+recorded transitions follow the same angle during acceleration, coast and seeks.
+
+An untouched raw track distributes its declared bits evenly around the turn.
+On a raw track with M bits, bit k ends at fraction k/M of the turn, counting
+from one. The drive emits a pulse for a one on the first CCK at or after
+that boundary. The last bit ends at INDEX and bit zero follows it. The
+unused low bits in the last partial byte have no angular positions. The
+timing rule applies even when the declared count equals the sector-backed
+cell count. An unformatted or missing surface starts with no transitions
+and occupies no track payload. READ DATA pulses last one CCK.
 [Drive interface timing](https://markfixesstuff.com/wp-content/uploads/2026/11/Commodore-Amiga-2000-Service-Manual-Main-Unit-1989.pdf#page=84)
 
 A selected STEP acknowledges CHANGE when media is present, including at a
@@ -222,18 +243,36 @@ for 100 us before writing and for 1.3 ms after writing.
 An asserted write gate overwrites the angular interval swept by a selected,
 settled head on writable media. Each active-low write pulse records a
 transition and the intervening positions are erased. The drive retains the
-position of each pulse to one CCK at nominal speed. This distinguishes
-Paula's write clock from the spacing of an ADF's prepared cells. The
-recorded interval may cross INDEX or end within a byte. All other positions
-retain their previous transitions. The drive asserts active-low write
-protection on CIA-A PA3 and leaves the raw track intact when the medium is
-protected.
+position of each pulse to one CCK at nominal speed. The interval may cross
+INDEX or end within a byte. Pulses outside the swept interval survive, even
+when they would map to the same image bit as a new pulse. The drive asserts
+active-low write protection on CIA-A PA3 and leaves protected media intact.
+
+On the first accepted write to a populated raw surface, the drive keeps the
+prefix that fits on the local seven-CCK grid and discards bits beyond it.
+If the prefix ends before the new grid ends, the drive appends MFM-encoded
+data zeroes, with clock and data pairs aligned from INDEX. When the prefix
+ends in a clock bit, the next bit is zero data. When it ends in a data bit,
+that bit determines the next clock bit. Even a raw track with exactly the
+local bit count adopts the grid. A silent surface stays silent outside
+the write. A sector-backed track uses the local grid when it is prepared
+for the receiving video standard. If the track was prepared for the other
+clock, the GUI warns and the mount proceeds. Before installation the drive
+adapts the track to its local turn, keeping the pulse positions that fit
+within that turn as exact clock offsets.
+
+The drive keeps the spindle angle, fractional rotation, speed, head and
+next INDEX edge while it changes the track's timing. It then applies the
+accepted pulse or erasure at the actual angular position. An equal-value
+sample also qualifies. Opening the gate without an accepted sample leaves
+the track in its original form. The change concerns only the written
+surface and needs no recording observer.
 
 The recording observer closes a write when the physical gate goes inactive,
 the head addresses a different track, or the drive otherwise ceases to be
 eligible to write. Reset closes all open writes. Ejection and loss of write
 access also close the affected write. The controller captures the old track
-before its context changes. Paula's DMA can finish before the serializer
+before a host command replaces its medium. Paula's DMA can finish before the serializer
 drains. DMA completion, a gap between pulses or a motor-off command alone
 can occur while the write continues. A head change and a subsequent reset
 can each close a write on every selected drive in one CCK.
@@ -244,32 +283,40 @@ full turn, including the untouched arc. An erased impulse is absent at its
 former position. The snapshot identifies the original mount, disk, drive and
 track. A later write to the same track has its own version. The worker sends
 the waiting snapshots in closure order at field end, even when it skips the
-picture. If execution stops before the next field, the worker sends the
-waiting snapshots at the stop before advancing any further CCKs. If a
-command closes a write while execution is stopped, the worker sends the
-snapshot while stopped. An open write may span fields or a Pause and
+picture. A stop also sends waiting snapshots before any further
+CCKs. If a command closes a write while execution is stopped, the worker
+sends the snapshot while stopped. An open write may span fields or a Pause and
 contributes a snapshot only when it closes with a changed track.
 
-An observing session allocates fixed space for completed gates at startup.
-The host can run for 96,000 CCKs between collections, enough for a full
-PAL or NTSC field including playback's initial alignment. Each drive can
-carry one open turn into that interval and add at most one sample per CCK.
-Each new nonempty gate needs a descriptor and at least one sample. Four
-samples fit in a byte, but even a one-sample gate occupies a whole byte.
-The buffers therefore hold one descriptor and one packed full turn per
-drive, plus one descriptor and one byte per drive per clock in the interval.
+An observing session reserves space outside emulated clocks for two runs
+of up to 72,000 CCK each and an open turn carried in on each drive. Each
+drive can start one nonempty recording per CCK. A head change followed
+by reset can close one old and one new recording per drive in the same
+clock. An open recording retains the first former value at each visited
+position, including erasures, equal values and revisits across INDEX.
+The mounted track holds the latest written values.
 
-Collection returns closed gates in order with the old and new values at each
-visited position, including erasures and unchanged values, and the track as it
-was when each gate closed. It clears both buffers
-for reuse and leaves open gates active. When playback adopts an observing
-session, it detaches already completed gates before running the first frame.
-Those observations remain first in collection order and the full buffer
-capacity is available for new gates. Longer runs can continue while space
-remains.
-If the next gate cannot fit, the observer panics before appending either its
-descriptor or its samples. The receiving session reuses its buffers across
-loads. A session with observation disabled allocates neither buffer.
+A closure appends the visited interval and its former values to the
+reserved storage. An append that exceeds the reservation stops emulation
+with an error. When a caller collects the closed recordings outside the
+emulated clock loop, the observer works backward from the mounted surface,
+undoing the open write and then each closed write. It retains the values at
+each closure so the consumer can read the exact versions in closure order.
+Exchange requests collection at field end or an earlier stop. In ordinary
+playback, a field extended by the guest keeps its closed recordings attached
+until one of those events. Tests and other direct callers collect explicitly.
+Collection keeps open recordings in place. If playback adopts an observing
+session, previously detached observations arrive first.
+
+Each writable drive also reserves buffers for the surfaces its head
+can reach over the two-field interval used for sizing. SIDE can switch
+immediately. A move to another cylinder takes at least the head travel
+time. Reset can cancel pending travel and clear settling after arrival.
+A first write draws on the reserve if the surface needs local packed cells
+or an off-grid pulse buffer. Explicit collection and host media changes
+refill used buffers and release retired raw storage outside emulated clocks.
+The drive uses these physical buffers when observation is disabled, without
+reserving any observer storage.
 
 For a writable ordinary ADF, the disk-image adapter decodes sectors from the
 complete circular track. It checks track and sector numbers and both sector
@@ -286,11 +333,15 @@ transitions onto its bit grid. Each pulse maps to the nearest trailing bit
 boundary, with an exact tie assigned to the later boundary. If two pulses
 map to the same bit, including across the edge of a written interval, the
 host reports the track and bit and retains the latest committed image.
-A populated raw entry keeps its declared length. A changed normal or
-unformatted entry uses the nominal 100,000-bit grid. The adapter updates the
-addressed track in the current image and extends its allocation when needed.
-Other entries keep their descriptors, contents and padding. When the snapshot
-has no representable change, the image stays intact.
+For a normalized changed track, the codec writes a type 1 descriptor
+with the writer's local grid count. On the next mount a type 1 descriptor
+uses uniform raw spacing over the receiving drive's turn. The codec
+reuses sufficient allocations and grows smaller ones to an even byte
+length, shifting following payloads. In a partially used last byte it
+replaces only the meaningful high bits. It preserves unused low bits
+that had storage already and gives newly allocated padding zeroes.
+Other descriptors, image data and padding keep their prior contents.
+When the snapshot has no representable change, the image stays intact.
 
 ## Durable disk images
 
@@ -322,10 +373,11 @@ the host can release its reservation while recordings are outstanding.
 
 A replacement may complete while an attempt for the old disk is pending.
 The worker confirms ejection before the host looks up or reads the replacement.
-The host supplies the complete ADF and its disk identity through Exchange. The
-worker uses `floppy_image` to validate the bytes and prepare magnetic tracks.
-It retains the original image bytes as the source for save and restore. If
-lookup, access or format validation fails, the drive stays empty and protected. An already
+The GUI host layer validates the ADF with `floppy_image` and prepares
+packed tracks for the receiving machine's video standard. Exchange carries
+the tracks and their timing with the disk identity. The GUI retains the
+source bytes needed for saves, restore and write-back. If lookup, access or
+format validation fails, the drive stays empty and protected. An already
 committed write remains on the original
 target. Pending work may publish there only while the original authorization
 and binding are valid. A stale event or completion retains the old drive and
@@ -377,8 +429,9 @@ access protects the affected mount if it is still active.
 
 A full internal machine snapshot holds raw tracks and their pulse phases and
 gaps. Durable player progress instead uses the latest committed image at load.
-The host reads the complete current images. The worker prepares each saved
-drive before installation. It restores mechanics, clock domain, sampled
+The GUI host layer opens each requested current image and prepares tracks
+for the saved video standard. The worker validates the complete set before
+installation. It restores mechanics, clock domain, sampled
 connector levels and queued deliveries without stepping
 the machine or signaling an insertion. The native in-memory quicksave outside
 a Library game also overlays samples already written during an open gate.

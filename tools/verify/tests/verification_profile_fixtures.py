@@ -123,6 +123,7 @@ def commit_inventory(*, ordinary=False, run_directory=None):
         ('Preflight', 'Code Quality', [python, f'{checks}/audit_code_quality.py']),
         ('Build checks', 'Clippy Invariants', [python, f'{checks}/check_clippy_policy.py']),
         ('Build checks', WEB_BUILD_GROUP, WEB_BUILD_COMMAND),
+        ('Build checks', 'Floppy media public API', [python, f'{checks}/check_floppy_image_api.py']),
         *rust_tests,
         ('Verification', 'All standard harness tests',
          ['cargo', 'nextest', 'run', '--profile', 'default', '--retries', '0',

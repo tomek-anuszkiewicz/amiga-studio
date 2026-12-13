@@ -8,6 +8,18 @@ license.workspace = true
 path = "src/machine_loop.rs"
 
 [[example]]
+name = "floppy_fps"
+path = "../../tests/fps/floppy_fps/benchmark/native/windowless.rs"
+
+[[example]]
+name = "floppy_fps_wasm"
+path = "../../tests/fps/floppy_fps/benchmark/browser/floppy_fps_wasm.rs"
+
+[[test]]
+name = "test_sample"
+path = "../../tests/fps/floppy_fps/tests/test_sample.rs"
+
+[[example]]
 name = "mixed_load_fps"
 path = "../../tests/fps/mixed_load_fps/benchmark/native/mixed_load_fps.rs"
 
@@ -40,6 +52,8 @@ rtc = { workspace = true }
 serde = { workspace = true, features = ["derive"] }
 
 [dev-dependencies]
+floppy_image = { workspace = true }
+sha2 = { workspace = true }
 serde_json = { workspace = true }
 
 [target.'cfg(target_arch = "wasm32")'.dev-dependencies]

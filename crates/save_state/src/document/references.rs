@@ -2,8 +2,8 @@
 
 use super::encoding::Optional;
 use super::SaveStateError;
-use crate::machine::SourceImage;
-use floppy_image::{prepare_with_format, validate_adf, DiskImageFormat};
+use crate::machine::{DiskSource, PreparedDisk, SourceImage};
+use machine_loop::config::VideoStandard;
 use machine_loop::floppy::{Track, TRACKS_PER_DISK};
 use machine_loop::physical_memory::{validate_kickstart_size, KickstartBytes, KICKSTART_ROM_SIZE};
 use serde::{Deserialize, Serialize};
@@ -144,32 +144,29 @@ impl DiskReference {
     pub(super) fn capture(
         drive: usize,
         track_count: usize,
-        source: Option<&SourceImage>,
+        source: Option<&DiskSource>,
     ) -> Result<Self, SaveStateError> {
-        let asset = format!("ADF for DF{drive}");
+        let asset = format!("Disk for DF{drive}");
         if track_count != TRACKS_PER_DISK {
             return Err(SaveStateError::CorruptedData(format!(
                 "Incorrect track count for DF{drive}"
             )));
         }
         let source = source.ok_or_else(|| unavailable(&asset))?;
-        validate_adf(&source.bytes)
-            .map_err(|error| SaveStateError::MediaUnavailable(format!("{asset}: {error}")))?;
         Ok(Self {
-            locator: Optional(source.name.clone()),
+            locator: Optional(source.locator.clone()),
         })
     }
 
     pub(super) fn restore(
         &self,
         drive: usize,
-        source: Option<&SourceImage>,
-    ) -> Result<(Vec<Track>, DiskImageFormat), SaveStateError> {
-        let asset = describe(&format!("ADF for DF{drive}"), self.locator());
+        video: VideoStandard,
+        source: Option<PreparedDisk>,
+    ) -> Result<Vec<Track>, SaveStateError> {
+        let asset = describe(&format!("Disk for DF{drive}"), self.locator());
         let source = source.ok_or_else(|| unavailable(&asset))?;
-        prepare_with_format(&source.bytes)
-            .map(|(disk, format)| (disk.into_tracks(), format))
-            .map_err(|error| SaveStateError::MediaUnavailable(format!("{asset}: {error}")))
+        Ok(source.into_tracks(video))
     }
 }
 

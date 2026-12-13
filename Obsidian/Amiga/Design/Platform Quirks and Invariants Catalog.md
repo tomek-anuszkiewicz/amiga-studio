@@ -6,7 +6,7 @@ category: "Design"
 subsystem: "general"
 status: "active"
 created: 2026-09-12
-updated: 2026-11-28
+updated: 2026-12-12
 related: ["[General Architecture.md](General%20Architecture.md)", "[CPU Motorola M68000.md](CPU%20Motorola%20M68000.md)", "[CPU Micro-Step State Machine.md](CPU%20Micro-Step%20State%20Machine.md)", "[MemoryBus.md](MemoryBus.md)", "[Physical Memory.md](Physical%20Memory.md)", "[Custom Chip Register Ownership and Access Matrix.md](Custom%20Chip%20Register%20Ownership%20and%20Access%20Matrix.md)"]
 ---
 
@@ -148,6 +148,28 @@ In the [mounted-drive test](../../../crates/machine_loop/tests/test_floppy_media
 controller, a four-word PAL read of the same ordinary ADF header delivered
 three words when the FIFO was empty and four when one word was pending.
 The disk pointer advanced six and eight bytes respectively.
+
+### Disk cell timing for synthesized tracks
+
+The Hardware Reference Manual gives nominal two-microsecond FAST cells.
+The patent's double-density write mode emits a bit every 14 system clocks
+and corrects the adder count to keep that interval. The Technical Reference
+Manual specifies two system clocks per chipset color clock, so the modeled
+FAST write period is seven CCKs. At the PAL and NTSC clocks that is about
+1.974 and 1.956 microseconds, respectively. The emulator uses this period
+within synthesized sectors so a full-speed aligned FAST write and the
+original sector use the same spacing.
+[Hardware Reference Manual, disk control](../Reference/Hardware%20Reference%20Manual/08%20-%20Chapter%208%20-%20Interface%20Hardware.md) · [US4780844A, write mode](https://patents.google.com/patent/US4780844A/en) · [Technical Reference Manual, clocks](../Reference/A500%20A2000%20Technical%20Reference%20Manual/03%20-%20Section%203.1%20Designing%20hardware%20for%20the%20Amiga%20Expansion%20Architecture.md#clocks)
+
+On PAL emulator revision `a05997f`, Paula serialized 2,048 bits in
+14,336 CCKs. For the alternating test pattern, DSKBYTR reported bytes
+56 or 57 CCKs apart on the former uniform synthesized track and 56 CCKs
+apart when reading the recording. A separate input with every eighth
+transition interval shortened from 14 to 13 CCKs produced 55- and
+56-CCK byte intervals. These observations refer to emulator runs.
+Physical readback timing, INDEX phase and recorded splice tolerances
+remain unmeasured here.
+[Drive cell timing](Floppy.md#autonomous-adf-reads-and-continuation) · [Paula's disk engine](Paula.md#reconstructed-disk-engine-contract)
 
 ## 4. Manuals and Other References
 

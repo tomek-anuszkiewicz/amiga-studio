@@ -36,6 +36,7 @@ image = { workspace = true, features = ["jpeg"] }
 eframe = { version = "0.38", default-features = false, features = ["accesskit", "clipboard", "default_fonts", "links", "persistence", "wayland", "web_screen_reader", "x11"] }
 egui = { version = "0.38", features = ["monochrome_emoji_fonts"] }
 exchange = { path = "../exchange" }
+floppy_image = { path = "../floppy_image" }
 serde = { workspace = true }
 serde_json = { workspace = true, features = ["raw_value"] }
 sha2 = { workspace = true }

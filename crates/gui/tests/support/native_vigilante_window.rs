@@ -39,7 +39,8 @@ pub(super) fn run(
         "Vigilante E2E",
         options,
         Box::new(move |cc| {
-            let app = EmulatorApp::for_vigilante_checkpoint(cc, directory, cck);
+            let app = EmulatorApp::for_vigilante_checkpoint(cc, directory, cck)
+                .map_err(std::io::Error::other)?;
             Ok(Box::new(VigilanteWindow {
                 app,
                 checkpoint_cck: cck,

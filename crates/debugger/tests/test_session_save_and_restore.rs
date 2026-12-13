@@ -4,13 +4,29 @@
 
 #[path = "support/binary_fixture.rs"]
 mod binary_fixture;
+#[path = "../../save_state/tests/support/prepared_disk.rs"]
+mod prepared_disk;
 
 use binary_fixture::LoadBinaryFixture;
 use config::{A500Config, A500Preset, VideoStandard};
 use debugger::DebuggerSession;
-use floppy_image::{prepare_adf, FORMATTED_DISK_BYTES};
-use save_state::machine::{mount, mount_with_name};
-use save_state::{MediaSources, SaveStateError, SourceImage};
+use prepared_disk::{marked_tracks, prepared};
+use save_state::machine::mount_prepared;
+use save_state::{DiskSource, MediaSources, RestoreSources, SaveStateError, SourceImage};
+
+fn mount(
+    session: &mut DebuggerSession,
+    drive: usize,
+    marker: u8,
+    locator: Option<&str>,
+) -> Result<(), String> {
+    mount_prepared(
+        &mut session.machine,
+        &mut session.sources,
+        drive,
+        Some(prepared(marker, locator)?),
+    )
+}
 
 #[test]
 fn test_debugger_session_save_and_load() {
@@ -128,79 +144,58 @@ fn test_debugger_session_json_and_file() {
 }
 
 #[test]
-fn debugger_json_restore_resolves_swapped_names_and_reads_current_bytes() {
+fn debugger_json_restore_resolves_swapped_names_and_uses_current_tracks() -> Result<(), String> {
     let mut session = DebuggerSession::new();
     session
         .machine
         .floppy
         .set_connections([true, true, false, true])
         .unwrap();
-    let first = vec![0x31; FORMATTED_DISK_BYTES];
-    let second = vec![0x72; FORMATTED_DISK_BYTES];
-    let updated_first = vec![0x19; FORMATTED_DISK_BYTES];
+    let first = 0x31;
+    let second = 0x72;
+    let updated_first = 0x19;
     let first_path = "Games/SuperFrog 1.adf";
     let second_path = "Games/SuperFrog 2.adf";
     let copy_path = "Backup/SuperFrog 1.adf";
-    mount_with_name(
-        &mut session.machine,
-        &mut session.sources,
-        0,
-        Some(&first),
-        Some(first_path),
-    )
-    .unwrap();
-    mount_with_name(
-        &mut session.machine,
-        &mut session.sources,
-        1,
-        Some(&second),
-        Some(second_path),
-    )
-    .unwrap();
+    mount(&mut session, 0, first, Some(first_path))?;
+    mount(&mut session, 1, second, Some(second_path))?;
     session.machine.step_cycles(120);
     let saved = session.save_state();
     let json = session.save_state_to_json().unwrap();
 
-    mount_with_name(
-        &mut session.machine,
-        &mut session.sources,
-        0,
-        Some(&second),
-        Some(second_path),
-    )
-    .unwrap();
-    mount_with_name(
-        &mut session.machine,
-        &mut session.sources,
-        1,
-        Some(&updated_first),
-        Some(first_path),
-    )
-    .unwrap();
-    mount_with_name(
-        &mut session.machine,
-        &mut session.sources,
-        3,
-        Some(&first),
-        Some(copy_path),
-    )
-    .unwrap();
+    mount(&mut session, 0, second, Some(second_path))?;
+    mount(&mut session, 1, updated_first, Some(first_path))?;
+    mount(&mut session, 3, first, Some(copy_path))?;
     session.machine.step_cycles(40);
-    let swapped_sources = session.sources.clone();
+    let swapped_sources = RestoreSources {
+        disks: [
+            Some(prepared(second, Some(second_path))?),
+            Some(prepared(updated_first, Some(first_path))?),
+            None,
+            Some(prepared(first, Some(copy_path))?),
+        ],
+        ..RestoreSources::default()
+    };
     let expected_sources = MediaSources {
         disks: [
-            swapped_sources.disks[1].clone(),
-            swapped_sources.disks[0].clone(),
+            Some(DiskSource {
+                locator: Some(first_path.into()),
+            }),
+            Some(DiskSource {
+                locator: Some(second_path.into()),
+            }),
             None,
             None,
         ],
         ..MediaSources::default()
     };
     let mut expected = saved;
-    expected.floppy.drives[0] = expected.floppy.drives[0]
-        .with_tracks(Some(prepare_adf(&updated_first).unwrap().into_tracks()));
+    expected.floppy.drives[0] =
+        expected.floppy.drives[0].with_tracks(Some(marked_tracks(updated_first)?));
 
-    session.load_state_from_json(&json).unwrap();
+    session
+        .load_state_from_json_with_sources(&json, swapped_sources.clone())
+        .unwrap();
     assert!(session.save_state() == expected);
     assert_eq!(&session.sources, &expected_sources);
     assert_eq!(session.studio.debugger.current_cck, 120);
@@ -212,53 +207,29 @@ fn debugger_json_restore_resolves_swapped_names_and_reads_current_bytes() {
         .unwrap();
     assert!(reopened.save_state() == expected);
     assert_eq!(&reopened.sources, &expected_sources);
+    Ok(())
 }
 
 #[test]
-fn debugger_json_restore_preserves_the_session_when_a_named_disk_is_unavailable() {
+fn debugger_json_restore_preserves_the_session_when_a_named_disk_is_unavailable(
+) -> Result<(), String> {
     let mut session = DebuggerSession::new();
     session
         .machine
         .floppy
         .set_connections([true, true, false, true])
         .unwrap();
-    let first = vec![0x31; FORMATTED_DISK_BYTES];
-    let second = vec![0x72; FORMATTED_DISK_BYTES];
+    let first = 0x31;
+    let second = 0x72;
+    let first_path = "Games/SuperFrog 1.adf";
     let second_path = "Games/SuperFrog 2.adf";
-    mount_with_name(
-        &mut session.machine,
-        &mut session.sources,
-        0,
-        Some(&first),
-        Some("Games/SuperFrog 1.adf"),
-    )
-    .unwrap();
-    mount_with_name(
-        &mut session.machine,
-        &mut session.sources,
-        1,
-        Some(&second),
-        Some(second_path),
-    )
-    .unwrap();
+    mount(&mut session, 0, first, Some(first_path))?;
+    mount(&mut session, 1, second, Some(second_path))?;
     let json = session.save_state_to_json().unwrap();
 
-    let wrong_disk = vec![0x19; FORMATTED_DISK_BYTES];
-    mount(
-        &mut session.machine,
-        &mut session.sources,
-        1,
-        Some(&wrong_disk),
-    )
-    .unwrap();
-    mount_with_name(
-        &mut session.machine,
-        &mut session.sources,
-        3,
-        Some(&second),
-        Some("Backup/SuperFrog 2.adf"),
-    )
-    .unwrap();
+    let other_path = "Backup/SuperFrog 2.adf";
+    mount(&mut session, 1, 0x19, None)?;
+    mount(&mut session, 3, second, Some(other_path))?;
     session
         .load_binary(0x1000, &[0x4e, 0x71, 0x60, 0xfc], true)
         .unwrap();
@@ -286,21 +257,20 @@ fn debugger_json_restore_preserves_the_session_when_a_named_disk_is_unavailable(
         );
     };
 
-    let error = session.load_state_from_json(&json).unwrap_err();
-    assert!(matches!(error, SaveStateError::MediaUnavailable(message)
-        if message == "ADF for DF1 (Games/SuperFrog 2.adf) source is unavailable"));
-    assert_unchanged(&session);
-
-    let mut malformed = previous_sources.clone();
-    malformed.disks[1] = Some(SourceImage {
-        name: Some(second_path.into()),
-        bytes: vec![0; FORMATTED_DISK_BYTES - 1],
-    });
+    let candidates = RestoreSources {
+        disks: [
+            Some(prepared(first, Some(first_path))?),
+            Some(prepared(0x19, None)?),
+            None,
+            Some(prepared(second, Some(other_path))?),
+        ],
+        ..RestoreSources::default()
+    };
     let error = session
-        .load_state_from_json_with_sources(&json, malformed)
+        .load_state_from_json_with_sources(&json, candidates)
         .unwrap_err();
     assert!(matches!(error, SaveStateError::MediaUnavailable(message)
-        if message == "ADF for DF1 (Games/SuperFrog 2.adf): Unsupported ADF length: 901119 bytes"));
+        if message == "Disk for DF1 (Games/SuperFrog 2.adf) source is unavailable"));
     assert_unchanged(&session);
 
     let mut legacy: serde_json::Value = serde_json::from_str(&json).unwrap();
@@ -316,61 +286,62 @@ fn debugger_json_restore_preserves_the_session_when_a_named_disk_is_unavailable(
         if message.contains("unknown field `name`"))
     );
     assert_unchanged(&session);
+    Ok(())
 }
 
 #[test]
-fn debugger_json_restore_uses_anonymous_bytes_only_from_the_saved_drive() {
+fn debugger_json_restore_uses_anonymous_candidates_only_from_the_saved_drive() -> Result<(), String>
+{
     let mut session = DebuggerSession::new();
     session
         .machine
         .floppy
         .set_connections([true, true, false, false])
         .unwrap();
-    let original = vec![0x31; FORMATTED_DISK_BYTES];
-    let current = vec![0x72; FORMATTED_DISK_BYTES];
-    mount(
-        &mut session.machine,
-        &mut session.sources,
-        0,
-        Some(&original),
-    )
-    .unwrap();
+    let original = 0x31;
+    let current = 0x72;
+    mount(&mut session, 0, original, None)?;
     session.machine.step_cycles(120);
     let saved = session.save_state();
     let json = session.save_state_to_json().unwrap();
 
-    mount(&mut session.machine, &mut session.sources, 0, None).unwrap();
-    mount(
-        &mut session.machine,
-        &mut session.sources,
-        1,
-        Some(&original),
-    )
-    .unwrap();
+    mount_prepared(&mut session.machine, &mut session.sources, 0, None).unwrap();
+    mount(&mut session, 1, original, None)?;
     session.machine.step_cycles(40);
     let previous = session.save_state();
     let previous_sources = session.sources.clone();
-    let error = session.load_state_from_json(&json).unwrap_err();
+    let mut current_sources = RestoreSources {
+        disks: [None, Some(prepared(original, None)?), None, None],
+        ..RestoreSources::default()
+    };
+    let error = session
+        .load_state_from_json_with_sources(&json, current_sources)
+        .unwrap_err();
     assert!(matches!(error, SaveStateError::MediaUnavailable(message)
-        if message == "ADF for DF0 source is unavailable"));
+        if message == "Disk for DF0 source is unavailable"));
     assert!(session.save_state() == previous);
     assert_eq!(&session.sources, &previous_sources);
 
-    let mut current_sources = previous_sources;
-    current_sources.disks[0] = Some(SourceImage {
-        name: None,
-        bytes: current.clone(),
-    });
+    current_sources = RestoreSources {
+        disks: [
+            Some(prepared(current, None)?),
+            Some(prepared(original, None)?),
+            None,
+            None,
+        ],
+        ..RestoreSources::default()
+    };
     session
         .load_state_from_json_with_sources(&json, current_sources)
         .unwrap();
     let mut expected = saved;
     expected.floppy.drives[0] =
-        expected.floppy.drives[0].with_tracks(Some(prepare_adf(&current).unwrap().into_tracks()));
+        expected.floppy.drives[0].with_tracks(Some(marked_tracks(current)?));
     assert!(session.save_state() == expected);
-    assert_eq!(session.sources.disks[0].as_ref().unwrap().bytes, current);
+    assert_eq!(session.sources.disks[0], Some(DiskSource { locator: None }));
     assert!(session.sources.disks[1].is_none());
     assert_eq!(session.studio.debugger.current_cck, 120);
+    Ok(())
 }
 
 #[test]
@@ -432,7 +403,13 @@ fn file_export_requires_the_current_rom_source_and_in_memory_quicksave_keeps_pat
     let receiving_instructions = reopened.machine.instructions;
     assert!(receiving_instructions > reopened.studio.instructions_executed);
     reopened
-        .load_state_from_json_with_sources(&json, session.sources.clone())
+        .load_state_from_json_with_sources(
+            &json,
+            RestoreSources {
+                rom: session.sources.rom.clone(),
+                ..RestoreSources::default()
+            },
+        )
         .unwrap();
     assert_eq!(reopened.machine.save_state(), original);
     assert_eq!(reopened.machine.instructions, receiving_instructions);
@@ -449,12 +426,13 @@ fn file_export_requires_the_current_rom_source_and_in_memory_quicksave_keeps_pat
     rom[0x200] = 0x63;
     let patched = session.machine.save_state();
     let manual = save_state::ManualProgress::capture(&session.machine, &session.sources).unwrap();
-    let manual_sources = MediaSources {
+    let manual_sources = RestoreSources {
         rom: manual.rom_source().cloned(),
-        ..MediaSources::default()
+        ..RestoreSources::default()
     };
-    let manual_state = manual.restore(&manual_sources).unwrap();
-    reopened.load_player_state(manual_state, manual_sources);
+    let manual_media = manual_sources.media_sources();
+    let manual_state = manual.restore(manual_sources).unwrap();
+    reopened.load_player_state(manual_state, manual_media);
     assert_eq!(reopened.machine.save_state(), patched);
     assert_eq!(&reopened.sources.rom, &session.sources.rom);
     assert!(matches!(
@@ -482,7 +460,13 @@ fn file_export_requires_the_current_rom_source_and_in_memory_quicksave_keeps_pat
     assert!(error.to_string().contains("content does not match"));
     assert_eq!(reopened.machine.save_state(), previous);
     reopened
-        .load_state_from_json_with_sources(&json, sources.clone())
+        .load_state_from_json_with_sources(
+            &json,
+            RestoreSources {
+                rom: sources.rom.clone(),
+                ..RestoreSources::default()
+            },
+        )
         .unwrap();
     assert_eq!(reopened.machine.save_state(), patched);
     session.machine.step_cycles(13);

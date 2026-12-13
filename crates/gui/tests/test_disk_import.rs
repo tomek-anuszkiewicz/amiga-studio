@@ -229,7 +229,17 @@ fn mixed_sources_preserve_original_basenames_and_boot_after_relocation() {
     let state = common::snapshot(&mut app);
     assert_eq!(app.player.mounted, game.manifest.mounted);
     assert!(state.drive(0).inserted());
-    assert_eq!(state.drive(0).tracks_match_adf(&adf(0x33)), Some(true));
+    assert!(common::drive_matches_adf(
+        &state,
+        0,
+        &adf(0x33),
+        app.player
+            .active_configuration
+            .as_ref()
+            .unwrap()
+            .launch
+            .video,
+    ));
 }
 
 #[test]

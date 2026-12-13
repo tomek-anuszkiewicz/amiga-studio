@@ -21,7 +21,7 @@ export function start_machine_worker(module, memory, notify, finished, input, ov
     }
     const worker = new Worker(new URL('machine_worker.js', document.baseURI), {type: 'module'});
     const stopInput = startInput(input);
-    repaint = notify;
+    repaint = () => notify(false);
 
     const complete = (success, message = '') => {
         worker.onmessage = null;
@@ -30,15 +30,14 @@ export function start_machine_worker(module, memory, notify, finished, input, ov
         packageWorker = undefined;
         stopOverlapDelivery();
         repaint = undefined;
-        for (const lock of reservations.values()) lock.release();
-        reservations.clear();
         stopInput();
+        notify(true);
         finished(success, message);
     };
     worker.onmessage = event => {
         if (event.data.type === 'output') {
             deliverOverlap();
-            notify();
+            notify(false);
         }
         else if (event.data.type === 'stopped') complete(true);
         else if (event.data.type === 'failed') {
@@ -269,13 +268,10 @@ export function report_machine_failure(message) {
     }
 }
 
-// The page owns this game's durable records. Its storage task applies the disk
-// codec to the current revision before committing the replacement.
+// Shared package identity, progress and input preferences.
 let database;
 let packagedGame;
 const suppliedDisks = [];
-const reservations = new Map();
-const attempts = new Map();
 
 function openDatabase() {
     if (!database) {
@@ -387,168 +383,13 @@ export function register_packaged_disk(id, name, bytes) {
         .then(hash => Array.from(new Uint8Array(hash), byte => byte.toString(16).padStart(2, '0')).join(''))});
 }
 
-function image(disk, base, record) {
-    if (record === undefined) return {base, revision: 0, bytes: disk.data};
-    if (record.base !== base) throw new Error('The saved disk belongs to different base bytes: ' + disk.id);
-    // The disk codec validates the current ADF. A recording may grow an Extended ADF track.
-    if (!(record.bytes instanceof Uint8Array) ||
-        !Number.isSafeInteger(record.revision) || record.revision < 1 || typeof record.request !== 'string')
-        throw new Error('The saved disk record is invalid: ' + disk.id);
-    return record;
-}
-
-async function reserve(file) {
-    let owned = reservations.get(file);
-    if (owned) { owned.count++; return true; }
-    const key = JSON.stringify(['amiga-player-writer', packagedGame, suppliedDisks[file - 1].id]);
-    return new Promise((resolve, reject) => {
-        navigator.locks.request(key, {ifAvailable:true}, lock => {
-            if (!lock) { resolve(false); return; }
-            return new Promise(release => {
-                reservations.set(file, {count:1, release});
-                resolve(true);
-            });
-        }).catch(reject);
-    });
-}
-
-function release(file) {
-    const lock = reservations.get(file);
-    if (lock && --lock.count === 0) {
-        reservations.delete(file);
-        for (const attempt of attempts.values()) {
-            if (attempt.file !== file || !attempt.transaction || attempt.result) continue;
-            try { attempt.transaction.abort(); attempt.invalidated = true; }
-            catch (error) { if (error.name !== 'InvalidStateError') throw error; }
-        }
-        lock.release();
-    }
-}
-
-// Opening a mount candidate takes place on the page. A successful read
-// transfers its reservation to the prepared candidate.
-export async function verify_progress_base(file, expected) {
-    const disk = suppliedDisks[file - 1];
-    if (!disk || expected !== await disk.digest)
-        throw 'This save requires different disk bytes: ' + (disk?.id ?? file);
-}
-
-export async function read_host_adf(file, writable) {
-    let acquired = false;
-    try {
-        const disk = suppliedDisks[file - 1];
-        if (!disk) throw new Error('Unknown package disk');
-        const base = await disk.digest;
-        acquired = writable && await reserve(file);
-        const current = image(disk, base, await readRecord('disks', [packagedGame, disk.id]));
-        return [current.bytes, acquired, current.revision, disk.name];
-    } catch (error) {
-        if (acquired) release(file);
-        return describe(error);
-    }
-}
-
-export function release_adf_write(file) { release(file); }
-
-// Storage receives a closed track on the page even when animation frames are held.
-// Each request retains the original package record and checks its committed revision.
-export function write_host_track(file, revision, apply, valid) {
-    const request = crypto.randomUUID();
-    const settled = new Int32Array(new SharedArrayBuffer(Int32Array.BYTES_PER_ELEMENT));
-    return new Promise(resolve => {
-        let confirmations = 0;
-        const timer = setInterval(() => {
-            if (Atomics.load(settled, 0) === 0) return;
-            if (++confirmations <= 3) send('confirm');
-            else finish({cause:'Could not establish the disk write outcome after confirmation', unknown:true});
-        }, 750);
-        function finish(result) {
-            clearInterval(timer);
-            attempts.delete(request);
-            resolve(result);
-        }
-        const receiver = {postMessage(message) {
-            if (message.current) {
-                const output = apply(message.current);
-                if (output === null) {
-                    if (valid()) finish([message.current, true, message.revision]);
-                    else finish({cause:'The original disk mount is no longer authorized'});
-                } else send('publish', {output});
-            } else {
-                finish(message.result);
-            }
-        }};
-        function send(operation, extra = {}) {
-            updateAdf(receiver, {operation, file, request, revision, settled, valid, ...extra});
-        }
-        send('write');
-    });
-}
-
-async function updateAdf(receiver, {operation, file, request, revision, output, settled, valid}) {
-    const send = data => receiver.postMessage(data);
-    let attempt = attempts.get(request);
-    if (operation === 'confirm') {
-        if (attempt && !attempt.result) return; // A live transaction still owns its outcome.
-        if (attempt?.result && !Array.isArray(attempt.result)) {
-            send({result:attempt.result, confirmation:true});
-            return;
-        }
-        try {
-            const disk = suppliedDisks[file - 1];
-            const record = image(disk, await disk.digest, await readRecord('disks', [packagedGame,disk.id]));
-            if (record.request === request && (!attempt || record.revision === attempt.revision + 1)) {
-                send({result:[record.bytes, true, record.revision], confirmation:true});
-            } else {
-                send({result:{cause:'Could not correlate the disk write with its committed revision', unknown:true}, confirmation:true});
-            }
-        } catch (error) {
-            send({result:{cause:'Could not establish the disk write outcome: ' + error, unknown:true}, confirmation:true});
-        }
-        return;
-    }
-    if (operation === 'write') { attempt = {revision, file}; attempts.set(request, attempt); }
-    try {
-        const disk = suppliedDisks[file - 1];
-        if (!disk) throw new Error('Unknown package disk');
-        const base = await disk.digest;
-        const key = [packagedGame, disk.id];
-        if (operation === 'publish') {
-            if (attempt?.publishing) return;
-            if (attempt) attempt.publishing = true;
-            if (!attempt) throw new Error('Unknown disk write attempt');
-            if (typeof output === 'string') throw new Error(output);
-            if (!valid() || !reservations.has(file)) throw new Error('The original disk mount is no longer authorized');
-            await transaction('disks', 'readwrite', (store, done, guard) => {
-                attempt.transaction = store.transaction;
-                store.get(key).onsuccess = guard(record => {
-                    if (!valid() || !reservations.has(file)) throw new Error('The original disk mount is no longer authorized');
-                    const current = image(disk, base, record);
-                    if (current.revision !== attempt.revision) throw new Error('The committed disk revision changed');
-                    store.put({base, revision:current.revision + 1, request, bytes:output}, key);
-                });
-            });
-            attempt.result = [output, true, attempt.revision + 1];
-            Atomics.store(settled, 0, 1);
-            send({result:attempt.result});
-            return;
-        }
-        const current = image(disk, base, await readRecord('disks', key));
-        if (!reservations.has(file)) {
-            const lost = new Error('The disk writer reservation was lost');
-            lost.accessLost = true;
-            throw lost;
-        }
-        if (revision !== -1 && current.revision !== revision) throw new Error('The committed disk revision changed');
-        attempt.revision = current.revision;
-        send({current:current.bytes, revision:current.revision});
-    } catch (error) {
-        const result = {...describe(error), accessLost: !!error.accessLost};
-        if (attempt?.invalidated) result.cause = 'The original disk mount is no longer authorized';
-        if (attempt) attempt.result = result;
-        if (settled) Atomics.store(settled, 0, 1);
-        send({result});
-    }
+// Progress and floppy I/O use the same package identity and database.
+export function package_disk_storage() {
+    return {
+        game: () => packagedGame,
+        disk: file => suppliedDisks[file - 1],
+        readRecord, transaction, describe,
+    };
 }
 
 function catalog(store, done, guard) {

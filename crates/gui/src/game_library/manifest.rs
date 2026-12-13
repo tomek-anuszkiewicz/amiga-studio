@@ -1,8 +1,7 @@
 //! Native Library manifests and filesystem lookup.
 
-use crate::machine_config::FLOPPY_DRIVE_COUNT;
-use crate::media::{LibraryDiskLocation, LibraryGameLocation};
-use crate::save_metadata::SaveAssociation;
+use exchange::machine_config::FLOPPY_DRIVE_COUNT;
+use exchange::save_metadata::SaveAssociation;
 use serde::{Deserialize, Serialize};
 use std::path::{Component, Path, PathBuf};
 
@@ -121,6 +120,12 @@ pub fn relative_asset(directory: &Path, relative: &str) -> Result<PathBuf, Strin
     Ok(directory.join(path))
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LibraryGameLocation {
+    pub(crate) directory: PathBuf,
+    pub(crate) game_id: String,
+}
+
 impl LibraryGameLocation {
     pub fn resolve_current(&self) -> Result<ManifestEntry, String> {
         let directory = &self.directory;
@@ -157,14 +162,6 @@ impl LibraryGameLocation {
             directory: entry.directory,
             manifest,
         })
-    }
-}
-
-impl LibraryDiskLocation {
-    pub(super) fn current(&self) -> Result<ManifestEntry, String> {
-        self.location()
-            .ok_or("The Library entry is no longer available")?
-            .resolve_current()
     }
 }
 

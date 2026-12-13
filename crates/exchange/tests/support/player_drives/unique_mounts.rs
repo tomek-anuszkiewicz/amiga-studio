@@ -1,13 +1,21 @@
-use super::*;
+use super::{
+    captured_state, disk_file, execute, file_mount, game_reset, mount, owner_with_latched_motors,
+    quick_load, read_only, request, rom, saved_machine, MachineOwner, ADF_BYTES,
+};
+use crate::commands::HostCommand;
+use crate::machine_config::{DeviceKind, MachineConfig};
+use crate::media::MachineSetup;
+use crate::save_metadata::SaveAssociation;
+use std::{fs, path::Path};
 
 fn launch_with_disks(disks: [Option<(&str, &Path)>; 4]) -> HostCommand {
     HostCommand::Launch {
         read_only: [true; 4],
-        disk_files: disks.map(|disk| disk.map(|(_, path)| DiskFile::native(path.to_owned()))),
+        disk_files: disks.map(|disk| disk.map(|(_, path)| disk_file(path.to_owned()))),
         rom_name: Some("pal.rom".into()),
         disk_names: disks.map(|disk| disk.map(|(id, _)| id.into())),
         setup: MachineSetup {
-            config: crate::machine_config::MachineConfig::default(),
+            config: MachineConfig::default(),
             ports: [DeviceKind::Mouse, DeviceKind::Joystick],
             drives: [true, true, true, false],
             rom: rom(),
@@ -37,8 +45,7 @@ fn assert_rejected_drive_set(owner: &mut MachineOwner, command: HostCommand) {
     assert_eq!(saved_machine(owner).header.association, association);
 }
 
-#[test]
-fn rejects_same_file_at_startup_without_replacing_the_live_session() {
+pub(super) fn rejects_same_file_at_startup_without_replacing_the_live_session() {
     let directory = tempfile::tempdir().unwrap();
     let live = directory.path().join("live.adf");
     let startup = directory.path().join("startup.adf");
@@ -66,8 +73,7 @@ fn rejects_same_file_at_startup_without_replacing_the_live_session() {
     assert!(owner.status().drives[0].read_only);
 }
 
-#[test]
-fn rejects_same_file_at_reset_without_protecting_the_retained_writer() {
+pub(super) fn rejects_same_file_at_reset_without_protecting_the_retained_writer() {
     let directory = tempfile::tempdir().unwrap();
     let first = directory.path().join("first.adf");
     let candidate = directory.path().join("candidate.adf");
@@ -97,8 +103,7 @@ fn rejects_same_file_at_reset_without_protecting_the_retained_writer() {
     }
 }
 
-#[test]
-fn rejects_same_file_at_restore_and_can_retry_with_distinct_equal_bytes() {
+pub(super) fn rejects_same_file_at_restore_and_can_retry_with_distinct_equal_bytes() {
     let directory = tempfile::tempdir().unwrap();
     let first = directory.path().join("first.adf");
     let second = directory.path().join("second.adf");

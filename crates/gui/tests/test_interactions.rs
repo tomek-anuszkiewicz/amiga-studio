@@ -574,14 +574,15 @@ fn screen_uploads_the_visible_framebuffer_unchanged_and_preserves_its_geometry()
     let image_width = 720;
     for (standard, image_height) in [(VideoStandard::Pal, 568), (VideoStandard::Ntsc, 480)] {
         for interlaced in [false, true] {
-            let startup = |view| Startup {
-                view,
-                config: MachineConfig {
+            let startup = |view| {
+                let mut startup = Startup::default()
+                    .with_native_fixture(NativeFixture::default().monitor_pattern(interlaced));
+                startup.view = view;
+                startup.config = MachineConfig {
                     video: standard,
                     ..Default::default()
-                },
-                ..Startup::default()
-                    .with_native_fixture(NativeFixture::default().monitor_pattern(interlaced))
+                };
+                startup
             };
             let before = observe_before_picture(startup(ViewMode::Developer));
             let expected_cck = before.cck();
@@ -2806,16 +2807,15 @@ fn test_simulated_quick_save_and_load_shortcuts() {
     rom[..4].copy_from_slice(&0x70000u32.to_be_bytes());
     rom[4..8].copy_from_slice(&0xfc0100u32.to_be_bytes());
     rom[0x100..0x102].copy_from_slice(&[0x60, 0xfe]); // BRA.S to itself.
-    let mut app = EmulatorApp::with_startup(Startup {
-        boot: Some(MachineSetup {
-            config: Default::default(),
-            ports: [DeviceKind::Mouse, DeviceKind::Joystick],
-            drives: [true, false, false, false],
-            rom,
-            disks: std::array::from_fn(|_| None),
-        }),
-        ..Default::default()
+    let mut startup = Startup::default();
+    startup.boot = Some(MachineSetup {
+        config: Default::default(),
+        ports: [DeviceKind::Mouse, DeviceKind::Joystick],
+        drives: [true, false, false, false],
+        rom,
+        disks: std::array::from_fn(|_| None),
     });
+    let mut app = EmulatorApp::with_startup(startup);
     common::settle(&mut app, &ctx);
 
     let saved_cck = 2;

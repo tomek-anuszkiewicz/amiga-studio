@@ -153,16 +153,22 @@ class SelectionTests(unittest.TestCase):
             commands = selected('commit', changes)
             self.assertTrue(any((item[1][-1] == 'tools/verify/check/check_obsidian_frontmatter.py' for item in commands)))
 
-    def test_commit_always_builds_the_browser_application(self):
-        web = selected('check web')
-        self.assertEqual(len(web), 1)
-        self.assertEqual(web[0][0], 'WebAssembly build')
-        self.assertEqual(web[0][1], [sys.executable, 'tools/app.py', 'browser', 'build'])
-        for changes in ([], ['docs/testing.md'], ['crates/gui/src/app.rs'], ['Cargo.toml'], ['tools/web.py']):
-            with self.subTest(changes=changes):
-                commands = selected('commit', changes)
-                self.assertEqual([item for item in commands if item[0] == 'WebAssembly build'], web)
-        self.assertIn(web[0], selected('check all'))
+    def test_commit_always_builds_the_browser_application_and_checks_floppy_public_apis(self):
+        web = [
+            ('WebAssembly build', [sys.executable, 'tools/app.py', 'browser', 'build'], {}),
+            ('Floppy media public API', [sys.executable, 'tools/verify/check/check_floppy_image_api.py'], {}),
+        ]
+        self.assertEqual(selected('check web'), web)
+        self.assertEqual(selected('check architecture'), [
+            ('Architecture Rules', [sys.executable, 'tools/verify/check/check_architecture.py'], {}),
+        ])
+        for command in ('commit', 'commit --no-coverage'):
+            for changes in ([], ['docs/testing.md'], ['crates/gui/src/app.rs'], ['Cargo.toml'], ['tools/web.py']):
+                with self.subTest(command=command, changes=changes):
+                    commands = selected(command, changes)
+                    self.assertEqual([item for item in commands if item[0] in {job[0] for job in web}], web)
+        for item in web:
+            self.assertIn(item, selected('check all'))
 
     def test_standard_harness_keeps_explicit_ordinary_targets(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -273,7 +279,7 @@ class SelectionTests(unittest.TestCase):
         self.assertEqual(selected(['check', 'english', 'removals', proposal]),
                          [('Strict English Policy', scanner + ['--removals', proposal], {})])
         all_checks = selected('check all')
-        self.assertEqual([name for name, _, _ in all_checks], ['Strict English Policy', 'Obsidian Frontmatter', 'Formatting', 'Clippy Invariants', 'WebAssembly build', 'Architecture Rules', 'Hardware Quality', 'Code Quality'])
+        self.assertEqual([name for name, _, _ in all_checks], ['Strict English Policy', 'Obsidian Frontmatter', 'Formatting', 'Clippy Invariants', 'WebAssembly build', 'Floppy media public API', 'Architecture Rules', 'Hardware Quality', 'Code Quality'])
         self.assertEqual([command for _, command, _ in all_checks if scanner[1] in command], [scanner])
 
     def test_settings_can_follow_subcommands_without_eating_runner_arguments(self):

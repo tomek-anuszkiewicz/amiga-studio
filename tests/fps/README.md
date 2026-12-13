@@ -68,8 +68,7 @@ suites.
 ## Prepare the host
 
 - Use Cargo for native release targets. The engine examples belong to
-  [machine_loop](../../crates/machine_loop/Cargo.toml) and
-  [save_state](../../crates/save_state/Cargo.toml). The native Game build is
+  [machine_loop](../../crates/machine_loop/Cargo.toml). The native Game build is
   `cargo build --locked --release -p gui --bin amiga-studio --features fps-benchmark`.
 - For browser cases, install the nightly Rust toolchain, Trunk, Playwright and a Chromium
   browser. The verifier uses `tools/web.py build` for the served distributions.

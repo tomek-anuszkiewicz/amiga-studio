@@ -1,13 +1,11 @@
+use super::MachineOwner;
 use super::{
-    captured_state, competing_writer, execute, file_mount, guest_disk_status,
+    captured_state, competing_writer, disk_file, execute, file_mount, guest_disk_status,
     guest_read_sector_zero, mount, owner_with_latched_motors, quick_load, read_only, request,
-    saved_machine, snapshot_json, write_at_index, ADF_BYTES,
+    saved_machine, snapshot_json, tracks_match_adf, write_at_index, ADF_BYTES,
 };
 use crate::commands::EditRegister;
-use crate::commands::{
-    DiskFile, HostCommand, HostValue, RestoreMedia, StorageOutcome, StudioCommand,
-};
-use crate::worker::MachineOwner;
+use crate::commands::{HostCommand, HostValue, RestoreMedia, StorageOutcome, StudioCommand};
 use std::{fs, path::Path};
 
 #[cfg(windows)]
@@ -25,8 +23,7 @@ fn writable_mount(drive: usize, id: &str, path: &Path) -> HostCommand {
     command
 }
 
-#[test]
-fn id_only_replacement_reopens_the_previously_authorized_file() {
+pub(super) fn id_only_replacement_reopens_the_previously_authorized_file() {
     let directory = tempfile::tempdir().unwrap();
     let first = directory.path().join("first.adf");
     let second = directory.path().join("second.adf");
@@ -45,7 +42,7 @@ fn id_only_replacement_reopens_the_previously_authorized_file() {
             drive: 0,
             disk_id: Some("first".into()),
             file: None,
-            bytes: None,
+            prepared: None,
             name: None,
         },
     );
@@ -55,7 +52,7 @@ fn id_only_replacement_reopens_the_previously_authorized_file() {
         Some("first")
     );
     assert_eq!(
-        floppy_image::tracks_match_adf(&saved.state.floppy.drives[0], &current),
+        tracks_match_adf(&saved.state.floppy.drives[0], &current),
         Some(true)
     );
     let drive = owner.status().drives[0];
@@ -82,8 +79,7 @@ fn library_owner() -> MachineOwner {
     owner
 }
 
-#[test]
-fn replacement_at_the_mounted_path_protects_the_guest_and_preserves_both_files() {
+pub(super) fn replacement_at_the_mounted_path_protects_the_guest_and_preserves_both_files() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("mounted.adf");
     let former = directory.path().join("former.adf");
@@ -120,8 +116,7 @@ fn replacement_at_the_mounted_path_protects_the_guest_and_preserves_both_files()
     assert!(competing_writer(&former).is_ok());
 }
 
-#[test]
-fn a_host_read_only_file_protects_the_guest_and_keeps_its_reservation() {
+pub(super) fn a_host_read_only_file_protects_the_guest_and_keeps_its_reservation() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("mounted.adf");
     let original = vec![0x11; ADF_BYTES];
@@ -168,8 +163,7 @@ fn a_host_read_only_file_protects_the_guest_and_keeps_its_reservation() {
 }
 
 #[cfg(windows)]
-#[test]
-fn denied_file_access_prevents_writes_at_mount_toggle_and_publication() {
+pub(super) fn denied_file_access_prevents_writes_at_mount_toggle_and_publication() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("mounted.adf");
     let original = vec![0x11; ADF_BYTES];
@@ -203,8 +197,7 @@ fn denied_file_access_prevents_writes_at_mount_toggle_and_publication() {
 }
 
 #[cfg(windows)]
-#[test]
-fn denied_destination_open_protects_the_guest_and_keeps_its_reservation() {
+pub(super) fn denied_destination_open_protects_the_guest_and_keeps_its_reservation() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("mounted.adf");
     let original = vec![0x11; ADF_BYTES];
@@ -248,18 +241,15 @@ enum RestoreRoute {
     LibraryQuick,
 }
 
-#[test]
-fn refused_manual_quick_load_rolls_back_candidate_writers_and_retries_the_slot() {
+pub(super) fn refused_manual_quick_load_rolls_back_candidate_writers_and_retries_the_slot() {
     assert_refused_restore_rolls_back_candidate_writers(RestoreRoute::ManualQuick);
 }
 
-#[test]
-fn refused_library_restore_rolls_back_candidate_writers_and_retries_the_save() {
+pub(super) fn refused_library_restore_rolls_back_candidate_writers_and_retries_the_save() {
     assert_refused_restore_rolls_back_candidate_writers(RestoreRoute::LibraryProgress);
 }
 
-#[test]
-fn refused_library_quick_load_rolls_back_candidate_writers_and_retries_the_save() {
+pub(super) fn refused_library_quick_load_rolls_back_candidate_writers_and_retries_the_save() {
     assert_refused_restore_rolls_back_candidate_writers(RestoreRoute::LibraryQuick);
 }
 
@@ -309,7 +299,7 @@ fn assert_refused_restore_rolls_back_candidate_writers(route: RestoreRoute) {
         let media = || RestoreMedia {
             disk_files: disks
                 .iter()
-                .map(|(id, path)| ((*id).into(), DiskFile::native(path.to_path_buf())))
+                .map(|(id, path)| ((*id).into(), disk_file(path.to_path_buf())))
                 .collect(),
             ..RestoreMedia::default()
         };
@@ -387,8 +377,7 @@ fn assert_refused_restore_rolls_back_candidate_writers(route: RestoreRoute) {
     assert!(owner.take_storage_reports().is_empty());
 }
 
-#[test]
-fn protected_library_mount_keeps_its_reservation_and_writes_after_rename() {
+pub(super) fn protected_library_mount_keeps_its_reservation_and_writes_after_rename() {
     let root = tempfile::tempdir().unwrap();
     let game = root.path().join("Game");
     let renamed = root.path().join("Renamed Game");
@@ -422,7 +411,7 @@ fn protected_library_mount_keeps_its_reservation_and_writes_after_rename() {
         &mut owner,
         HostCommand::RelocateLibraryDisks {
             game_id: "game".into(),
-            disk_files: vec![("disk".into(), DiskFile::native(new_path.clone()))],
+            disk_files: vec![("disk".into(), disk_file(new_path.clone()))],
         },
     );
     assert_eq!(owner.status().generation, generation);
@@ -463,26 +452,22 @@ enum WriteBarrier {
 }
 
 #[cfg(windows)]
-#[test]
-fn protection_settles_the_recording_and_keeps_its_reservation() {
+pub(super) fn protection_settles_the_recording_and_keeps_its_reservation() {
     assert_barrier_finishes_failed_recording(WriteBarrier::Protect);
 }
 
 #[cfg(windows)]
-#[test]
-fn eject_invalidates_the_recording_and_releases_its_writer() {
+pub(super) fn eject_invalidates_the_recording_and_releases_its_writer() {
     assert_barrier_finishes_failed_recording(WriteBarrier::Eject);
 }
 
 #[cfg(windows)]
-#[test]
-fn replacement_attributes_the_invalidated_recording_to_its_original_disk() {
+pub(super) fn replacement_attributes_the_invalidated_recording_to_its_original_disk() {
     assert_barrier_finishes_failed_recording(WriteBarrier::Replace);
 }
 
 #[cfg(windows)]
-#[test]
-fn replacement_logs_the_old_disks_failed_recording_once() {
+pub(super) fn replacement_logs_the_old_disks_failed_recording_once() {
     let directory = tempfile::tempdir().unwrap();
     let data_directory = directory.path().join("app-data");
     let (owner, blocking) = begin_blocked_recording(directory.path());
@@ -517,8 +502,7 @@ fn replacement_logs_the_old_disks_failed_recording_once() {
 }
 
 #[cfg(windows)]
-#[test]
-fn reset_settles_the_recording_and_keeps_its_writer() {
+pub(super) fn reset_settles_the_recording_and_keeps_its_writer() {
     assert_barrier_finishes_failed_recording(WriteBarrier::Reset);
 }
 
@@ -585,7 +569,7 @@ fn settle_blocked_recording(barrier: WriteBarrier, directory: &Path) -> MachineO
             drive: 0,
             read_only: true,
             file: None,
-            bytes: None,
+            prepared: None,
             name: None,
             disk_id: None,
         },

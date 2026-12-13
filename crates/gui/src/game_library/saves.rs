@@ -374,7 +374,7 @@ pub fn edit_save_description(game: &LibraryGame, path: &Path, text: String) -> R
     validate_save_association(&manifest, &metadata.association)?;
     let unchanged = || -> io::Result<bool> {
         let mut current = fs::File::open(path)?;
-        if !exchange::same_native_file(&original, &current)? {
+        if !crate::disk_storage::same_native_file(&original, &current)? {
             return Ok(false);
         }
         let mut current_bytes = Vec::new();

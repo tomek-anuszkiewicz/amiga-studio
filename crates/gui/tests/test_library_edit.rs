@@ -6,8 +6,8 @@ use egui_kittest::{
     kittest::{NodeT, Queryable},
     Harness, HarnessBuilder,
 };
-use exchange::commands::DiskFile;
 use exchange::save_metadata::SaveAssociation;
+use gui::disk_storage::{disk_file, prepare_disk};
 use gui::game_library::{GameLibrary, GameManifest};
 use gui::library_edit::{validate_game_name, GameDraft, StartupDisk};
 use gui::player_config::ConfigurationCatalog;
@@ -148,12 +148,22 @@ fn startup_choices_follow_pending_disk_ids_across_removal_save_and_normal_boot()
         Some(std::fs::read(third).unwrap()),
         Some(std::fs::read(second).unwrap()),
     ];
+    let video = app
+        .player
+        .active_configuration
+        .as_ref()
+        .unwrap()
+        .launch
+        .video;
     for (index, bytes) in expected_disks.iter().enumerate() {
         let drive = state.drive(index);
         assert!(drive.connected(), "DF{index} must be connected");
         assert_eq!(drive.inserted(), bytes.is_some(), "DF{index} media");
+        let expected = bytes
+            .as_deref()
+            .map(|bytes| prepare_disk(bytes, video, None).unwrap());
         assert!(
-            drive.matches_prepared_tracks(bytes.as_deref()).unwrap(),
+            drive.matches_prepared_tracks(expected.as_ref()).unwrap(),
             "DF{index} tracks"
         );
     }
@@ -1173,7 +1183,7 @@ fn editor_cancel_does_not_write_and_save_updates_the_active_games_path_without_r
         .join("After")
         .join("disks")
         .join("source-85.adf");
-    assert_eq!(added_disk.file, Some(DiskFile::native(added_path.clone())));
+    assert_eq!(added_disk.file, Some(disk_file(added_path.clone())));
     assert_eq!(std::fs::read(added_path).unwrap(), vec![0x55; 901120]);
 
     let other_root = tempfile::tempdir().unwrap();
@@ -1212,10 +1222,20 @@ fn editor_cancel_does_not_write_and_save_updates_the_active_games_path_without_r
     assert!(harness.state().host.status.running);
     let state = common::snapshot(harness.state_mut());
     assert!(!state.drive(0).inserted());
-    assert!(state
-        .drive(1)
-        .matches_prepared_tracks(Some(&vec![0x55; 901120]))
-        .unwrap());
+    let video = harness
+        .state()
+        .player
+        .active_configuration
+        .as_ref()
+        .unwrap()
+        .launch
+        .video;
+    assert!(common::drive_matches_adf(
+        &state,
+        1,
+        &vec![0x55; 901120],
+        video
+    ));
 }
 
 #[test]

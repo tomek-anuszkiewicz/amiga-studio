@@ -6,7 +6,7 @@ category: "Design"
 subsystem: "gui"
 status: "active"
 created: 2026-09-05
-updated: 2026-12-10
+updated: 2026-12-12
 related: ["[egui best practices](../../../../.agents/references/egui-best-practices.md)", "[Debugger.md](Debugger.md)", "[General Architecture.md](../General%20Architecture.md)", "[Keyboard.md](../Keyboard.md)", "[Mouse.md](../Mouse.md)", "[Audio.md](../Audio.md)", "[Denise.md](../Denise.md)", "[RTC.md](../RTC.md)"]
 tracked_paths:
   - "crates/gui"
@@ -309,9 +309,10 @@ mounted. The owner checks that the new paths identify the same files before
 using them. [Disk publication and mount access](../Floppy.md#durable-disk-images)
 
 When the player replaces a disk, the worker confirms ejection before the host
-looks up and reads the replacement. The host queues the complete image with
-its disk identity and requested protection. The worker validates the image
-and accepts it only for the current selection and machine generation. The
+looks up and reads the replacement. The GUI host layer validates the image
+and prepares tracks for the live video standard. It queues the tracks with
+the disk identity and requested protection. The worker accepts them only
+for the current selection and machine generation. The
 replacement can proceed while an earlier write attempt is pending. The host
 checks that an attempt still has access to its original target. It reports an invalidated attempt against that
 disk and keeps the replacement independent of the old write. A failed
@@ -358,6 +359,11 @@ drive and disk when available and counts toward the console's 100-message
 history. The writer makes one attempt per entry and play can continue.
 On the web, the app shows the runtime floppy report in **Storage errors**
 and writes it to the developer console without checking the result.
+
+A sector track prepared for a different video standard remains mountable.
+The app shows a **Disk timing warning** dialog naming the drive and both video
+standards. The desktop app appends a warning entry to `floppy-errors.log`.
+The web app writes the warning to the developer console.
 
 Each confirmed filesystem space or IndexedDB quota exhaustion failure opens
 **Storage errors** in the active view or screen and adds one report. The app
@@ -834,10 +840,20 @@ worker messages to prompt the corresponding GUI repaint. The browser
 bootstrap supplies the WebAssembly module and shared memory. Worker wakes
 carry no payload.
 
-The host owns ADF paths, file handles and browser storage keys. The command
-queue carries complete images and disk identities for worker validation
-and preparation. The host retains the associated storage access under the
-identity used by the accepted mount.
+The GUI host layer owns ADF paths, file handles, reservations and browser
+storage keys. It uses `floppy_image` to prepare the tracks and the command
+queue carries them with their timing and disk identities. The GUI host
+retains the associated storage access under the identity used by the accepted
+mount. When a recording closes, Exchange delivers the changed track with
+the original mount identity independently of picture publication. The GUI
+host layer converts it in memory through the codec and publishes the
+updated image under that mount's access rules.
+[Disk publication and mount access](../Floppy.md#durable-disk-images)
+
+If the worker accepts a sector track prepared for a different video
+clock, the GUI records the warning in its log and shows it in a dialog.
+The warning names the preparation and receiving standards and explains
+that disk access may behave differently. The mount proceeds.
 
 Reset and successful loads advance the machine generation, which identifies
 one machine timeline. The GUI accepts the matching reset or load reply before

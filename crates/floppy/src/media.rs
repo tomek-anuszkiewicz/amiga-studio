@@ -1,333 +1,525 @@
-//! Magnetic surfaces, spindle motion and magnetic transitions.
+//! Packed magnetic surfaces and exact transition positions.
 
-use crate::FloppyDrive;
+use crate::{FloppyDrive, TURNS_PER_SECOND};
+use config::VideoStandard;
 use serde::{Deserialize, Serialize};
 
-/// 500,000 raw MFM cells/s at 300 RPM: 100,000 cells per revolution.
-pub const RAW_CELL_HZ: u32 = 500_000;
-const TRACK_BYTES: usize = 12_500;
-pub const TRACK_BITS: u32 = (TRACK_BYTES * u8::BITS as usize) as u32;
-const BIT_BYTE_MSB: u8 = 0x80;
-const BLOCK_BYTES: usize = 16;
+pub const WRITE_CELL_CCK: u32 = 7;
+
 const WRITE_READ_RECOVERY_US: u32 = 1_200;
+const BIT_BYTE_MSB: u8 = 0x80;
 
-/// Untouched blocks store packed MFM cells.
-/// A recorded block can locate a pulse at any of the 7 or 8 nominal CCK in a cell.
-/// Both representations fit inline so opening the write gate never allocates.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-enum TrackBlock {
-    Encoded([u8; BLOCK_BYTES]),
-    Recorded([[u8; 8]; BLOCK_BYTES]),
+pub const fn nominal_turn_cck(clock_hz: u32) -> u32 {
+    clock_hz / TURNS_PER_SECOND
 }
 
-impl TrackBlock {
-    fn transition(&self, byte: usize, bit: usize, cell_phase: u32) -> bool {
-        match self {
-            Self::Encoded(bytes) => {
-                cell_phase < RAW_CELL_HZ && bytes[byte] & (BIT_BYTE_MSB >> bit) != 0
-            }
-            Self::Recorded(samples) => samples[byte][bit] & (1 << (cell_phase / RAW_CELL_HZ)) != 0,
-        }
-    }
-
-    /// Returns true when a pulse between cell boundaries changes the block representation.
-    fn record(&mut self, byte: usize, bit: usize, cell_phase: u32, transition: bool) -> bool {
-        let sample = 1 << (cell_phase / RAW_CELL_HZ);
-        match self {
-            Self::Encoded(bytes) if sample == 1 => {
-                let mask = BIT_BYTE_MSB >> bit;
-                if transition {
-                    bytes[byte] |= mask;
-                } else {
-                    bytes[byte] &= !mask;
-                }
-                false
-            }
-            Self::Encoded(_) if !transition => false,
-            Self::Encoded(bytes) => {
-                let mut samples = bytes.map(boundary_samples);
-                samples[byte][bit] |= sample;
-                *self = Self::Recorded(samples);
-                true
-            }
-            Self::Recorded(samples) => {
-                if transition {
-                    samples[byte][bit] |= sample;
-                } else {
-                    samples[byte][bit] &= !sample;
-                }
-                false
-            }
-        }
-    }
+pub const fn seven_cck_bit_count(clock_hz: u32) -> u32 {
+    nominal_turn_cck(clock_hz) / WRITE_CELL_CCK
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub const fn packed_bytes(bits: u32) -> usize {
+    bits.div_ceil(u8::BITS) as usize
+}
+
+pub fn get_bit(bytes: &[u8], bit: u32) -> bool {
+    bytes[(bit / u8::BITS) as usize] & (BIT_BYTE_MSB >> (bit % u8::BITS)) != 0
+}
+
+pub fn set_bit(bytes: &mut [u8], bit: u32, value: bool) {
+    let byte = &mut bytes[(bit / u8::BITS) as usize];
+    let mask = BIT_BYTE_MSB >> (bit % u8::BITS);
+    *byte = (*byte & !mask) | if value { mask } else { 0 };
+}
+
+fn next_bit(bytes: &[u8], first: u32, end: u32) -> Option<u32> {
+    if first >= end {
+        return None;
+    }
+    let byte = first / u8::BITS;
+    let first_byte = bytes[byte as usize] & (u8::MAX >> (first % u8::BITS));
+    let found = if first_byte != 0 {
+        byte * u8::BITS + first_byte.leading_zeros()
+    } else {
+        let start = (byte + 1) as usize;
+        let (offset, value) = bytes[start..packed_bytes(end)]
+            .iter()
+            .enumerate()
+            .find(|(_, value)| **value != 0)?;
+        (start + offset) as u32 * u8::BITS + value.leading_zeros()
+    };
+    (found < end).then_some(found)
+}
+
+fn set_bits(data: &[u8], end: u32) -> impl Iterator<Item = u32> + '_ {
+    let mut next = 0;
+    core::iter::from_fn(move || {
+        let bit = next_bit(data, next, end)?;
+        next = bit + 1;
+        Some(bit)
+    })
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TrackTiming {
+    Silent,
+    Uniform,
+    SevenCck { clock_hz: u32 },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Track(TrackEncoding);
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 enum TrackEncoding {
-    Encoded(Vec<TrackBlock>),
-    Recorded(Vec<TrackBlock>),
-    #[serde(rename = "ExtendedNominal")]
-    DeclaredNominal(Vec<TrackBlock>),
-    #[serde(rename = "ExtendedRaw")]
-    VariableGrid {
+    Silent,
+    Uniform {
         bits: u32,
-        data: Vec<u8>,
-        // Two bits per magnetic sample: zero uses the original raw bitstream.
-        overrides: Vec<u16>,
+        data: Box<[u8]>,
+    },
+    SevenCck {
+        clock_hz: u32,
+        data: Box<[u8]>,
+        exceptions: Option<Box<[u8]>>,
     },
 }
 
-impl Track {
-    /// Pulse slots in a nominal cell. Variable grids are read by angular tick.
-    pub fn nominal_cell_samples(&self, cell: usize) -> Option<u8> {
-        if cell >= TRACK_BITS as usize {
-            return None;
-        }
-        let blocks = match &self.0 {
-            TrackEncoding::Encoded(blocks)
-            | TrackEncoding::Recorded(blocks)
-            | TrackEncoding::DeclaredNominal(blocks) => blocks,
-            TrackEncoding::VariableGrid { .. } => return None,
+impl<'de> Deserialize<'de> for Track {
+    fn deserialize<D: serde::Deserializer<'de>>(decoder: D) -> Result<Self, D::Error> {
+        let encoded = TrackEncoding::deserialize(decoder)?;
+        let valid = match &encoded {
+            TrackEncoding::Silent => true,
+            TrackEncoding::Uniform { bits, data } => {
+                *bits != 0 && data.len() == packed_bytes(*bits)
+            }
+            TrackEncoding::SevenCck {
+                clock_hz,
+                data,
+                exceptions,
+            } => {
+                let grid = SevenCckGrid::new(*clock_hz);
+                supported_clock(*clock_hz)
+                    && data.len() == packed_bytes(grid.cells)
+                    && exceptions
+                        .as_ref()
+                        .is_none_or(|bytes| bytes.len() == packed_bytes(grid.turn - grid.cells))
+            }
         };
-        let byte = cell / 8;
-        match blocks.get(byte / BLOCK_BYTES) {
-            Some(TrackBlock::Encoded(bytes)) => Some(u8::from(
-                bytes[byte % BLOCK_BYTES] & (BIT_BYTE_MSB >> (cell % 8)) != 0,
-            )),
-            Some(TrackBlock::Recorded(samples)) => Some(samples[byte % BLOCK_BYTES][cell % 8]),
-            None => None,
+        if !valid {
+            return Err(serde::de::Error::custom("Invalid packed track dimensions"));
+        }
+        Ok(Self(encoded))
+    }
+}
+
+fn supported_clock(clock_hz: u32) -> bool {
+    [VideoStandard::Pal, VideoStandard::Ntsc]
+        .into_iter()
+        .any(|video| video.color_clock_hz() == clock_hz)
+}
+
+#[derive(Clone, Copy, Debug)]
+struct SevenCckGrid {
+    turn: u32,
+    cells: u32,
+    // Splitting the remainder around INDEX keeps the splice centered.
+    phase: u32,
+}
+
+impl SevenCckGrid {
+    pub(super) const fn new(clock_hz: u32) -> Self {
+        let turn = nominal_turn_cck(clock_hz);
+        Self {
+            turn,
+            cells: seven_cck_bit_count(clock_hz),
+            phase: (turn % WRITE_CELL_CCK) / 2,
         }
     }
 
-    /// Pack a fixed grid of 100,000 magnetic cells, most significant bit first.
-    pub fn from_nominal_cells(data: &[u8]) -> Result<Self, String> {
-        if data.len() != TRACK_BYTES {
-            return Err(format!("Expected {TRACK_BYTES} bytes of nominal cells"));
-        }
-        Ok(Self(TrackEncoding::Encoded(encoded_blocks(data))))
+    fn boundary(self, bit: u32) -> u32 {
+        self.phase + WRITE_CELL_CCK * (bit + 1)
     }
 
-    /// Prepare one packed revolution on its declared angular grid.
+    fn cells_before(self, tick: u32) -> u32 {
+        (tick.saturating_sub(self.phase + 1) / WRITE_CELL_CCK).min(self.cells)
+    }
+
+    fn position(self, tick: u32) -> Result<u32, u32> {
+        let before = self.cells_before(tick);
+        if before < self.cells && self.boundary(before) == tick {
+            Ok(before)
+        } else {
+            Err(tick - before)
+        }
+    }
+
+    fn exceptional_tick(self, bit: u32) -> u32 {
+        let first = self.boundary(0);
+        if bit < first {
+            return bit;
+        }
+        let skipped = ((bit - first) / (WRITE_CELL_CCK - 1) + 1).min(self.cells);
+        bit + skipped
+    }
+}
+
+impl Track {
+    pub const fn silent() -> Self {
+        Self(TrackEncoding::Silent)
+    }
+
+    pub fn from_seven_cck_cells(clock_hz: u32, data: Vec<u8>) -> Result<Self, String> {
+        let cells = seven_cck_bit_count(clock_hz);
+        if !supported_clock(clock_hz) || data.len() != packed_bytes(cells) {
+            return Err("Packed track length does not match the seven-CCK grid".into());
+        }
+        Ok(Self(TrackEncoding::SevenCck {
+            clock_hz,
+            data: data.into_boxed_slice(),
+            exceptions: None,
+        }))
+    }
+
+    /// Prepare one packed turn with uniform angular spacing, including at INDEX.
     pub fn from_packed_revolution(bits: u32, data: Vec<u8>) -> Result<Self, String> {
-        if bits == 0 || data.len() != bits.div_ceil(8) as usize {
+        if bits == 0 || data.len() != packed_bytes(bits) {
             return Err("Packed revolution length does not match the declared cell count".into());
         }
-        if bits == TRACK_BITS {
-            Ok(Self(TrackEncoding::DeclaredNominal(encoded_blocks(&data))))
-        } else {
-            Ok(Self(TrackEncoding::VariableGrid {
-                bits,
-                data,
-                overrides: vec![0; TRACK_BITS as usize],
-            }))
+        Ok(Self(TrackEncoding::Uniform {
+            bits,
+            data: data.into_boxed_slice(),
+        }))
+    }
+
+    pub fn timing(&self) -> TrackTiming {
+        match self.0 {
+            TrackEncoding::Silent => TrackTiming::Silent,
+            TrackEncoding::Uniform { .. } => TrackTiming::Uniform,
+            TrackEncoding::SevenCck { clock_hz, .. } => TrackTiming::SevenCck { clock_hz },
+        }
+    }
+
+    /// Move mounted sector pulses into the receiving drive's storage geometry.
+    pub(super) fn prepare_for_clock(&mut self, clock_hz: u32) {
+        let TrackEncoding::SevenCck {
+            clock_hz: source_clock,
+            data,
+            exceptions,
+        } = &self.0
+        else {
+            return;
+        };
+        if *source_clock == clock_hz {
+            return;
+        }
+
+        let source = SevenCckGrid::new(*source_clock);
+        let receiving = SevenCckGrid::new(clock_hz);
+        let regular = set_bits(data, source.cells).map(|bit| source.boundary(bit));
+        let exceptional = exceptions
+            .iter()
+            .flat_map(|bytes| set_bits(bytes, source.turn - source.cells))
+            .map(|bit| source.exceptional_tick(bit));
+        let mut data = empty_bits(receiving.cells);
+        let mut exceptions = None;
+        // Keep the pulses already reachable between INDEX edges at this drive clock.
+        for tick in regular
+            .chain(exceptional)
+            .filter(|&tick| tick < receiving.turn)
+        {
+            match receiving.position(tick) {
+                Ok(bit) => set_bit(&mut data, bit, true),
+                Err(bit) => {
+                    let bytes = exceptions
+                        .get_or_insert_with(|| empty_bits(receiving.turn - receiving.cells));
+                    set_bit(bytes, bit, true);
+                }
+            }
+        }
+        self.0 = TrackEncoding::SevenCck {
+            clock_hz,
+            data,
+            exceptions,
+        };
+    }
+
+    /// The meaningful bit count and packed magnetic cells, most significant bit first.
+    pub fn packed_cells(&self) -> Option<(u32, &[u8])> {
+        match &self.0 {
+            TrackEncoding::Silent => None,
+            TrackEncoding::Uniform { bits, data } => Some((*bits, data)),
+            TrackEncoding::SevenCck { clock_hz, data, .. } => {
+                Some((seven_cck_bit_count(*clock_hz), data))
+            }
+        }
+    }
+
+    /// Reserved bytes for the packed cells and any off-grid positions.
+    pub fn magnetic_storage_bytes(&self) -> (usize, usize) {
+        match &self.0 {
+            TrackEncoding::Silent => (0, 0),
+            TrackEncoding::Uniform { data, .. } => (data.len(), 0),
+            TrackEncoding::SevenCck {
+                data, exceptions, ..
+            } => (
+                data.len(),
+                exceptions.as_ref().map_or(0, |bytes| bytes.len()),
+            ),
+        }
+    }
+
+    /// Ordered, exact angular positions for pulses outside the seven-CCK grid.
+    pub fn exceptional_positions(&self) -> Vec<u32> {
+        match &self.0 {
+            TrackEncoding::SevenCck {
+                clock_hz,
+                exceptions: Some(bytes),
+                ..
+            } => {
+                let grid = SevenCckGrid::new(*clock_hz);
+                set_bits(bytes, grid.turn - grid.cells)
+                    .map(|bit| grid.exceptional_tick(bit))
+                    .collect()
+            }
+            _ => Vec::new(),
         }
     }
 
     /// Read one angular sample at the drive clock, counting from INDEX.
     pub fn pulse_at(&self, tick: u32, clock_hz: u32) -> bool {
-        let (cell, phase) = cell_at_tick(tick, clock_hz);
-        self.transition(cell, phase, clock_hz)
+        let turn = nominal_turn_cck(clock_hz);
+        if tick >= turn {
+            return false;
+        }
+        match &self.0 {
+            TrackEncoding::Silent => false,
+            TrackEncoding::Uniform { bits, data } => {
+                // All declared boundaries crossed in this CCK share one connector level.
+                let end_tick = if tick == 0 { turn } else { tick };
+                let before = uniform_bits_at(end_tick - 1, *bits, turn);
+                let after = uniform_bits_at(end_tick, *bits, turn);
+                next_bit(data, before, after).is_some()
+            }
+            TrackEncoding::SevenCck {
+                clock_hz,
+                data,
+                exceptions,
+            } => {
+                let grid = SevenCckGrid::new(*clock_hz);
+                match grid.position(tick) {
+                    Ok(bit) => get_bit(data, bit),
+                    Err(bit) => exceptions.as_ref().is_some_and(|bytes| get_bit(bytes, bit)),
+                }
+            }
+        }
     }
 
-    pub(super) fn impulse_positions(&self, clock_hz: u32) -> Vec<u32> {
-        if matches!(self.0, TrackEncoding::VariableGrid { .. }) {
-            return (0..nominal_turn_cck(clock_hz))
-                .filter(|&tick| self.pulse_at(tick, clock_hz))
-                .collect();
-        }
-
-        let mut positions = Vec::new();
-        if self.pulse_at(0, clock_hz) {
-            positions.push(0);
-        }
-        for cell in 0..TRACK_BITS {
-            let samples = self.nominal_cell_samples(cell as usize).unwrap_or_default();
-            if samples == 0 {
-                continue;
+    /// Ordered angular CCK samples over one nominal-speed turn, starting at INDEX.
+    pub fn impulse_positions(&self, clock_hz: u32) -> Vec<u32> {
+        let mut positions = match &self.0 {
+            TrackEncoding::Silent => return Vec::new(),
+            TrackEncoding::Uniform { bits, data } => {
+                let turn = nominal_turn_cck(clock_hz);
+                set_bits(data, *bits)
+                    .map(|bit| uniform_boundary(bit, *bits, turn) % turn)
+                    .collect()
             }
-            // A trailing boundary is sampled on the first CCK at or past it.
-            let first = u64::from(cell) * u64::from(clock_hz);
-            let end = (first + u64::from(clock_hz)).div_ceil(u64::from(RAW_CELL_HZ)) as u32;
-            let start = first.div_ceil(u64::from(RAW_CELL_HZ)) as u32;
-            let mut inside = samples & !1;
-            while inside != 0 {
-                let tick = start + inside.trailing_zeros();
-                if tick < end {
-                    positions.push(tick);
-                }
-                inside &= inside - 1;
+            TrackEncoding::SevenCck { clock_hz, data, .. } => {
+                let grid = SevenCckGrid::new(*clock_hz);
+                let mut positions = self.exceptional_positions();
+                positions.extend(set_bits(data, grid.cells).map(|bit| grid.boundary(bit)));
+                positions
             }
-            if samples & 1 != 0 && cell + 1 < TRACK_BITS {
-                positions.push(end);
-            }
-        }
+        };
+        positions.sort_unstable();
+        positions.dedup();
         positions
     }
 
-    pub(super) fn transition(&self, rotation_bit: u32, cell_phase: u32, clock_hz: u32) -> bool {
-        let blocks = match &self.0 {
-            TrackEncoding::Encoded(_) if cell_phase >= RAW_CELL_HZ => return false,
-            TrackEncoding::Encoded(blocks)
-            | TrackEncoding::Recorded(blocks)
-            | TrackEncoding::DeclaredNominal(blocks) => blocks,
-            TrackEncoding::VariableGrid {
-                bits,
-                data,
-                overrides,
-            } => {
-                let cell = magnetic_cell(rotation_bit, cell_phase);
-                let shift = 2 * (cell_phase / RAW_CELL_HZ);
-                match (overrides[cell] >> shift) & 3 {
-                    1 => return false,
-                    2 => return true,
-                    _ => {}
-                }
-                let tick = angular_tick(rotation_bit, cell_phase, clock_hz);
-                let lap = nominal_turn_cck(clock_hz);
-                let crossed = u64::from(tick) * u64::from(*bits);
-                // One physical sample covers the interval ending at this angle.
-                if crossed % u64::from(lap) >= u64::from(*bits) {
-                    return false;
-                }
-                let boundary = (crossed / u64::from(lap)) as u32;
-                let bit = if boundary == 0 {
-                    *bits - 1
-                } else {
-                    boundary - 1
-                };
-                return data[bit as usize / 8] & (BIT_BYTE_MSB >> (bit % 8)) != 0;
+    /// First pulse strictly after this angle, up to the end of the turn.
+    fn read_distance(&self, tick: u32, clock_hz: u32) -> Option<u32> {
+        match &self.0 {
+            TrackEncoding::Silent => None,
+            TrackEncoding::Uniform { bits, data } => {
+                let turn = nominal_turn_cck(clock_hz);
+                let bit = next_bit(data, uniform_bits_at(tick, *bits, turn), *bits)?;
+                Some(uniform_boundary(bit, *bits, turn) - tick)
             }
-        };
-        let cell = magnetic_cell(rotation_bit, cell_phase);
-        let byte = cell / 8;
-        blocks
-            .get(byte / BLOCK_BYTES)
-            .is_some_and(|block| block.transition(byte % BLOCK_BYTES, cell % 8, cell_phase))
+            TrackEncoding::SevenCck {
+                clock_hz,
+                data,
+                exceptions,
+            } => {
+                let grid = SevenCckGrid::new(*clock_hz);
+                let at = tick + 1;
+                let before = grid.cells_before(at);
+                let regular =
+                    next_bit(data, before, grid.cells).map_or(grid.turn, |bit| grid.boundary(bit));
+                let exceptional = exceptions.as_ref().and_then(|bytes| {
+                    let end = regular - grid.cells_before(regular);
+                    next_bit(bytes, at - before, end).map(|bit| grid.exceptional_tick(bit))
+                });
+                let next = exceptional.unwrap_or(regular);
+                (next < grid.turn).then_some(next - tick)
+            }
+        }
     }
 
-    pub(super) fn record(&mut self, rotation_bit: u32, cell_phase: u32, pulse: bool) {
-        let blocks = match &mut self.0 {
-            TrackEncoding::Encoded(blocks)
-            | TrackEncoding::Recorded(blocks)
-            | TrackEncoding::DeclaredNominal(blocks) => blocks,
-            TrackEncoding::VariableGrid { overrides, .. } => {
-                let cell = magnetic_cell(rotation_bit, cell_phase);
-                let shift = 2 * (cell_phase / RAW_CELL_HZ);
-                let sample = if pulse { 2 } else { 1 };
-                overrides[cell] = (overrides[cell] & !(3 << shift)) | (sample << shift);
-                return;
+    /// Normalize before the first accepted write, moving the old allocation off-clock.
+    pub(super) fn normalize(&mut self, clock_hz: u32, spare: &mut TrackSpare) -> bool {
+        if matches!(self.0, TrackEncoding::SevenCck { .. }) {
+            return false;
+        }
+        let mut cells = take_reserved(&mut spare.cells);
+        let normalized = matches!(self.0, TrackEncoding::Uniform { .. });
+        let previous = core::mem::replace(&mut self.0, TrackEncoding::Silent);
+        if let TrackEncoding::Uniform { bits, data } = previous {
+            let count = seven_cck_bit_count(clock_hz);
+            let retained = count.min(bits);
+            let bytes = packed_bytes(retained);
+            cells[..bytes].copy_from_slice(&data[..bytes]);
+            if retained % 8 != 0 {
+                cells[bytes - 1] &= u8::MAX << (8 - retained % 8);
             }
-        };
-        let cell = magnetic_cell(rotation_bit, cell_phase);
-        let byte = cell / 8;
-        let Some(block) = blocks.get_mut(byte / BLOCK_BYTES) else {
-            return;
-        };
-        if block.record(byte % BLOCK_BYTES, cell % 8, cell_phase, pulse) {
-            if let TrackEncoding::Encoded(blocks) = &mut self.0 {
-                self.0 = TrackEncoding::Recorded(core::mem::take(blocks));
+            if retained < count {
+                let mut first_clock = retained.next_multiple_of(2);
+                if retained % 2 == 0 && get_bit(&cells, retained - 1) {
+                    first_clock += 2;
+                }
+                for clock in (first_clock..count).step_by(2) {
+                    set_bit(&mut cells, clock, true);
+                }
             }
+            // Each normalization consumes a cell buffer and can retire one raw buffer.
+            spare.retired.push(data);
+        }
+        self.0 = TrackEncoding::SevenCck {
+            clock_hz,
+            data: cells,
+            exceptions: None,
+        };
+        normalized
+    }
+
+    pub(super) fn write_sample(&mut self, tick: u32, pulse: bool, spare: &mut TrackSpare) {
+        self.set_sample(tick, pulse, |_| take_reserved(&mut spare.exceptions));
+    }
+
+    pub(super) fn replay_sample(&mut self, tick: u32, pulse: bool) {
+        self.set_sample(tick, pulse, empty_bits);
+    }
+
+    fn set_sample(
+        &mut self,
+        tick: u32,
+        pulse: bool,
+        new_exceptions: impl FnOnce(u32) -> Box<[u8]>,
+    ) {
+        if let TrackEncoding::SevenCck {
+            clock_hz,
+            data,
+            exceptions,
+        } = &mut self.0
+        {
+            let grid = SevenCckGrid::new(*clock_hz);
+            match grid.position(tick) {
+                Ok(bit) => set_bit(data, bit, pulse),
+                Err(bit) => {
+                    if exceptions.is_none() && pulse {
+                        *exceptions = Some(new_exceptions(grid.turn - grid.cells));
+                    }
+                    if let Some(bytes) = exceptions {
+                        set_bit(bytes, bit, pulse);
+                    }
+                }
+            }
+        }
+    }
+
+    pub(super) fn has_exceptions(&self) -> bool {
+        matches!(
+            &self.0,
+            TrackEncoding::SevenCck {
+                exceptions: Some(_),
+                ..
+            }
+        )
+    }
+
+    pub(super) fn ensure_exceptions(&mut self) {
+        if let TrackEncoding::SevenCck {
+            clock_hz,
+            exceptions,
+            ..
+        } = &mut self.0
+        {
+            exceptions.get_or_insert_with(|| {
+                let grid = SevenCckGrid::new(*clock_hz);
+                empty_bits(grid.turn - grid.cells)
+            });
+        }
+    }
+
+    pub(super) fn remove_exceptions(&mut self) {
+        if let TrackEncoding::SevenCck { exceptions, .. } = &mut self.0 {
+            *exceptions = None;
         }
     }
 }
 
-// Both configured clock frequencies are divisible by the nominal revolutions
-// per second. Each angular sample takes one CCK at nominal speed.
-pub const fn nominal_turn_cck(clock_hz: u32) -> u32 {
-    clock_hz / (RAW_CELL_HZ / TRACK_BITS)
+fn uniform_bits_at(tick: u32, bits: u32, turn: u32) -> u32 {
+    (u64::from(tick) * u64::from(bits) / u64::from(turn)) as u32
 }
 
-pub fn angular_tick(rotation_bit: u32, phase: u32, clock_hz: u32) -> u32 {
-    ((u64::from(rotation_bit) * u64::from(clock_hz) + u64::from(phase)) / u64::from(RAW_CELL_HZ))
-        as u32
+fn uniform_boundary(bit: u32, bits: u32, turn: u32) -> u32 {
+    (u64::from(bit + 1) * u64::from(turn)).div_ceil(u64::from(bits)) as u32
 }
 
-pub fn cell_at_tick(tick: u32, clock_hz: u32) -> (u32, u32) {
-    let angle = u64::from(tick) * u64::from(RAW_CELL_HZ);
-    (
-        (angle / u64::from(clock_hz)) as u32,
-        (angle % u64::from(clock_hz)) as u32,
-    )
+#[derive(Debug, Default)]
+pub struct TrackSpare {
+    cells: Vec<Box<[u8]>>,
+    exceptions: Vec<Box<[u8]>>,
+    retired: Vec<Box<[u8]>>,
 }
 
-fn magnetic_cell(rotation_bit: u32, cell_phase: u32) -> usize {
-    // Slot zero is the trailing boundary of the cell just passed.
-    let cell = if cell_phase >= RAW_CELL_HZ {
-        rotation_bit
-    } else if rotation_bit == 0 {
-        TRACK_BITS - 1
-    } else {
-        rotation_bit - 1
-    };
-    cell as usize
+impl TrackSpare {
+    pub(super) fn prepare(&mut self, clock_hz: u32, surfaces: usize) {
+        self.retired.clear();
+        if self.retired.capacity() < surfaces {
+            self.retired.reserve(surfaces);
+        }
+        let grid = SevenCckGrid::new(clock_hz);
+        self.cells.resize_with(surfaces, || empty_bits(grid.cells));
+        self.exceptions
+            .resize_with(surfaces, || empty_bits(grid.turn - grid.cells));
+    }
 }
 
-fn boundary_samples(byte: u8) -> [u8; 8] {
-    core::array::from_fn(|bit| u8::from(byte & (BIT_BYTE_MSB >> bit) != 0))
+impl Clone for TrackSpare {
+    fn clone(&self) -> Self {
+        Self {
+            cells: self.cells.clone(),
+            exceptions: self.exceptions.clone(),
+            retired: Vec::with_capacity(self.retired.capacity()),
+        }
+    }
 }
 
-fn encoded_blocks(bytes: &[u8]) -> Vec<TrackBlock> {
-    bytes
-        .chunks(BLOCK_BYTES)
-        .map(|chunk| {
-            // The last block ends at the track boundary; its padding is never read.
-            let mut block = [0; BLOCK_BYTES];
-            block[..chunk.len()].copy_from_slice(chunk);
-            TrackBlock::Encoded(block)
-        })
-        .collect()
+pub fn empty_bits(bits: u32) -> Box<[u8]> {
+    vec![0; packed_bytes(bits)].into_boxed_slice()
+}
+
+fn take_reserved(buffers: &mut Vec<Box<[u8]>>) -> Box<[u8]> {
+    buffers.pop().unwrap_or_else(|| {
+        config::fatal_emulation_error(format_args!("Floppy physical track reserve exhausted"))
+    })
 }
 
 impl FloppyDrive {
-    /// Nominal-speed angular ticks to the next possible transition. Packed
-    /// tracks can skip the remaining zero bits within the current byte.
     pub(super) fn read_distance(&self) -> Option<u32> {
         let surface = usize::from(self.cylinder) * usize::from(crate::HEADS_PER_DISK)
             + usize::from(self.side);
         let track = self.track_data.as_ref()?.get(surface)?;
-        let cell = self.motion.rotation_bit as usize;
-        let blocks = match &track.0 {
-            TrackEncoding::Encoded(blocks)
-            | TrackEncoding::DeclaredNominal(blocks)
-            | TrackEncoding::Recorded(blocks) => blocks,
-            TrackEncoding::VariableGrid {
-                bits,
-                data,
-                overrides,
-            } => {
-                // Up to and including its trailing boundary, the head is over
-                // this nominal cell's eight possible recorded positions.
-                let cell_left =
-                    (self.motion.clock_hz - self.motion.cell_phase).div_ceil(RAW_CELL_HZ);
-                if overrides[cell] != 0 {
-                    return Some(1);
-                }
-                let lap = u64::from(nominal_turn_cck(self.motion.clock_hz));
-                let tick = u64::from(angular_tick(
-                    self.motion.rotation_bit,
-                    self.motion.cell_phase,
-                    self.motion.clock_hz,
-                ));
-                let raw = tick * u64::from(*bits) / lap;
-                let byte = data[raw as usize / 8] << (raw % 8);
-                let count = (u64::from(byte.leading_zeros()) + 1)
-                    .min(8 - raw % 8)
-                    .min(u64::from(*bits) - raw);
-                let boundary = ((raw + count) * lap).div_ceil(u64::from(*bits));
-                return Some(cell_left.min((boundary - tick) as u32));
-            }
-        };
-        let Some(TrackBlock::Encoded(bytes)) = blocks.get((cell / 8) / BLOCK_BYTES) else {
-            return Some(1);
-        };
-        // Each packed bit can pulse only at its trailing boundary.
-        let left = 8 - cell % 8;
-        let bits = bytes[(cell / 8) % BLOCK_BYTES] << (cell % 8);
-        let cells = (bits.leading_zeros() as usize + 1).min(left) as u32;
-        Some((cells * self.motion.clock_hz - self.motion.cell_phase).div_ceil(RAW_CELL_HZ))
+        track.read_distance(self.motion.angular_tick(), self.motion.clock_hz)
     }
 
     #[inline]
@@ -335,6 +527,7 @@ impl FloppyDrive {
         &mut self,
         pins: &crate::FloppyPins,
         recording: &mut crate::Recording,
+        spare: &mut TrackSpare,
         index_in_controller: usize,
         active: &mut bool,
     ) -> (bool, bool) {
@@ -353,7 +546,7 @@ impl FloppyDrive {
             advanced,
             readable_surface,
             pins,
-            recording,
+            (recording, spare),
             index_in_controller,
             active,
         )
@@ -365,7 +558,7 @@ impl FloppyDrive {
         advanced: bool,
         readable: bool,
         pins: &crate::FloppyPins,
-        recording: &mut crate::Recording,
+        (recording, spare): (&mut crate::Recording, &mut TrackSpare),
         index_in_controller: usize,
         active: &mut bool,
     ) -> (bool, bool) {
@@ -408,33 +601,18 @@ impl FloppyDrive {
         else {
             return (false, index);
         };
+        let tick = self.motion.angular_tick();
+        let hz = self.motion.clock_hz;
         if writing {
+            let normalized = track.normalize(hz, spare);
             if let Some(observer) = observer {
-                let motion = &self.motion;
-                let tick = angular_tick(motion.rotation_bit, motion.cell_phase, motion.clock_hz);
-                let before =
-                    track.transition(motion.rotation_bit, motion.cell_phase, motion.clock_hz);
-                observer.sample(
-                    index_in_controller,
-                    surface,
-                    nominal_turn_cck(motion.clock_hz),
-                    tick,
-                    before,
-                    pulse,
-                );
+                observer.sample(index_in_controller, surface, tick, track, normalized);
             }
-            track.record(self.motion.rotation_bit, self.motion.cell_phase, pulse);
+            track.write_sample(tick, pulse, spare);
             *active = true;
             (false, index)
         } else {
-            (
-                track.transition(
-                    self.motion.rotation_bit,
-                    self.motion.cell_phase,
-                    self.motion.clock_hz,
-                ),
-                index,
-            )
+            (track.pulse_at(tick, hz), index)
         }
     }
 }

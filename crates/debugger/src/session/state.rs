@@ -1,7 +1,7 @@
 //! Snapshot, JSON and quicksave persistence for a headless session.
 
 use machine_loop::A500State;
-use save_state::{MediaSources, SaveState, SaveStateError};
+use save_state::{MediaSources, RestoreSources, SaveState, SaveStateError};
 
 use super::DebuggerSession;
 
@@ -29,7 +29,7 @@ impl DebuggerSession {
         self.save_state_to_json_with_sources(&self.sources)
     }
 
-    /// Exports using explicitly supplied bytes, including a previously patched ROM.
+    /// Exports using explicitly supplied sources, including a previously patched ROM.
     pub fn save_state_to_json_with_sources(
         &self,
         sources: &MediaSources,
@@ -37,47 +37,63 @@ impl DebuggerSession {
         SaveState::capture(&self.machine, sources)?.to_json_pretty()
     }
 
-    /// Restores a JSON snapshot using sources present in the current session.
+    /// Restores a JSON snapshot with the current ROM source. For saves with
+    /// mounted disks, supply prepared candidates via `load_state_from_json_with_sources`.
     pub fn load_state_from_json(&mut self, json_str: &str) -> Result<(), SaveStateError> {
-        self.load_state_from_json_with_sources(json_str, self.sources.clone())
+        self.load_state_from_json_with_sources(
+            json_str,
+            RestoreSources {
+                rom: self.sources.rom.clone(),
+                ..RestoreSources::default()
+            },
+        )
     }
 
-    /// Resolves named disks by locator and anonymous disks from their saved drives.
+    /// Resolves prepared named disks by locator and anonymous disks by their saved drive.
     pub fn load_state_from_json_with_sources(
         &mut self,
         json: &str,
-        mut sources: MediaSources,
+        mut sources: RestoreSources,
     ) -> Result<(), SaveStateError> {
         let saved = SaveState::from_json(json)?;
         let drives = saved.saved_drives();
-        sources.disks = std::array::from_fn(|drive| {
+        let candidates: [_; config::FLOPPY_DRIVE_COUNT] = std::array::from_fn(|drive| {
             if !drives[drive].inserted {
                 return None;
             }
             match drives[drive].locator {
                 Some(locator) => {
-                    let (earlier, from_target) = sources.disks.split_at(drive);
-                    from_target
-                        .iter()
-                        .chain(earlier)
-                        .flatten()
-                        .find(|image| image.name.as_deref() == Some(locator))
+                    let indices = drive..sources.disks.len();
+                    indices.chain(0..drive).find(|&index| {
+                        sources.disks[index]
+                            .as_ref()
+                            .is_some_and(|disk| disk.locator() == Some(locator))
+                    })
                 }
                 None => sources.disks[drive]
                     .as_ref()
-                    .filter(|image| image.name.is_none()),
+                    .filter(|disk| disk.locator().is_none())
+                    .map(|_| drive),
             }
-            .cloned()
+        });
+        sources.disks = std::array::from_fn(|drive| {
+            let index = candidates[drive]?;
+            if candidates[drive + 1..].contains(&Some(index)) {
+                sources.disks[index].clone()
+            } else {
+                sources.disks[index].take()
+            }
         });
         if saved.synthetic_rom() {
             sources.rom = None;
         }
-        let state = saved.restore(&sources)?;
-        self.load_player_state(state, sources);
+        let media = sources.media_sources();
+        let state = saved.restore(sources)?;
+        self.load_player_state(state, media);
         Ok(())
     }
 
-    /// Installs an already resolved player snapshot and keeps its source images.
+    /// Installs an already resolved player snapshot and records its source identities.
     pub fn load_player_state(&mut self, state: Box<A500State>, sources: MediaSources) {
         self.machine.load_owned_state(*state);
         self.sources = sources;

@@ -1,14 +1,26 @@
 //! Raw disk transfers through the player's disk bindings and the motherboard.
 
-#[path = "../../../../floppy_image/tests/support/recording.rs"]
-mod recording;
-
-use super::*;
+use super::disk_host_fixture::{deliver_worker_media, hold_publication};
+#[cfg(unix)]
+use super::write_at_index;
+use super::{
+    captured_state, cia_write, competing_writer, execute, file_mount, finish_floppy_log,
+    load_guest_program, mount, pause, quick_load, read_only, request, run_field, runtime_reply,
+    session_with_latched_motors, settle_delivered, start_floppy_log, submit_recording,
+    tracks_match_adf, MachineOwner,
+};
+#[cfg(any(unix, windows))]
+use super::{owner_with_latched_motors, ADF_BYTES};
+use crate::commands::{HostCommand, HostValue, StudioCommand, StudioValue};
 use config::custom_reg::{agnus, paula};
-use floppy_image::prepare_adf;
+use debugger::DebuggerSession;
 use machine_loop::floppy as drive;
-use recording::RecordingFormat;
-use std::time::{Duration, Instant};
+use physical_memory::{AddressBus, BusResult};
+use std::{
+    fs,
+    path::Path,
+    time::{Duration, Instant},
+};
 
 const TRACKS: usize = 160;
 const BITS: usize = 101_312;
@@ -17,9 +29,71 @@ const WORDS: u16 = (BITS / 16) as u16;
 const TABLE_END: usize = 12 + TRACKS * 12;
 const SYNC_WORD: usize = 64;
 const SYNC: u16 = 0x5224;
+const REOPEN_SYNC: u16 = 0x4912;
+const REOPEN_WORD: usize = 1_024;
 const BUFFER: u16 = 0x4000;
 const FAST_CCK: usize = 7;
-const TURN_CCK: usize = config::VideoStandard::Pal.color_clock_hz() as usize / 5;
+const CLOCK_HZ: u32 = config::VideoStandard::Pal.color_clock_hz();
+const TURN_CCK: usize = CLOCK_HZ as usize / 5;
+const RECORDED_BITS: usize = 101_339;
+const RECORDED_BYTES: usize = RECORDED_BITS.div_ceil(8);
+const SPLICE_PHASE: usize = 3;
+
+pub(super) fn run_case(name: &str) -> Result<(), String> {
+    match name {
+        #[cfg(unix)]
+        "permission_refresh_keeps_the_mounted_image_format_for_writes" => {
+            permission_refresh_keeps_the_mounted_image_format_for_writes()
+        }
+        #[cfg(unix)]
+        "raw_track_length_change_rejects_the_recording_without_replay" => {
+            raw_track_length_change_rejects_the_recording_without_replay()
+        }
+        #[cfg(windows)]
+        "protected_mount_blocks_external_adf_format_and_track_length_changes" => {
+            protected_mount_blocks_external_adf_format_and_track_length_changes()
+        }
+        "extended_adf_logs_raw_bit_collision_and_preserves_both_mounted_pulses" => {
+            extended_adf_logs_raw_bit_collision_and_preserves_both_mounted_pulses()
+        }
+        "manual_quick_load_finishes_a_short_extended_adf_write" => {
+            manual_quick_load_finishes_a_short_extended_adf_write()
+        }
+        "playback_keeps_source_bytes_until_field_end_then_publishes_to_the_original_disk" => {
+            playback_keeps_source_bytes_until_field_end_then_publishes_to_the_original_disk()
+        }
+        "copies_extended_adf_surfaces_80_and_159_through_chip_ram" => {
+            copies_extended_adf_surfaces_80_and_159_through_chip_ram()
+        }
+        "cia_selection_routes_short_chip_ram_writes_to_each_drive" => {
+            cia_selection_routes_short_chip_ram_writes_to_each_drive()
+        }
+        "read_only_ends_effective_writing_while_the_original_file_settles" => {
+            read_only_ends_effective_writing_while_the_original_file_settles()
+        }
+        "plain_eject_invalidates_a_recording_before_host_delivery" => {
+            plain_eject_invalidates_a_recording_before_host_delivery()
+        }
+        "pending_publication_and_late_event_report_only_the_original_mount" => {
+            pending_publication_and_late_event_report_only_the_original_mount()
+        }
+        #[cfg(windows)]
+        "a_later_complete_surface_publishes_changes_still_present_after_a_failed_rename" => {
+            a_later_complete_surface_publishes_changes_still_present_after_a_failed_rename()
+        }
+        "subcell_change_acknowledges_original_bytes_without_publishing_a_new_file" => {
+            subcell_change_acknowledges_original_bytes_without_publishing_a_new_file()
+        }
+        "completed_original_write_and_later_stale_event_cannot_update_replacement" => {
+            completed_original_write_and_later_stale_event_cannot_update_replacement()
+        }
+        "a_new_surface_has_its_own_track_id_and_open_gate_survives_stopped_inspection" => {
+            a_new_surface_has_its_own_track_id_and_open_gate_survives_stopped_inspection()
+        }
+        _ => return Err(format!("Unknown Extended ADF scenario {name:?}")),
+    }
+    Ok(())
+}
 
 fn extended_adf(surfaces: &[(usize, Vec<u8>)]) -> Vec<u8> {
     let mut disk = b"UAE-1ADF".to_vec();
@@ -48,6 +122,7 @@ fn source_track(seed: u32) -> Vec<u8> {
             seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
             let value = match word {
                 SYNC_WORD => SYNC,
+                REOPEN_WORD => REOPEN_SYNC,
                 word if word == SYNC_WORD + 1 => 0x4aaa,
                 _ => legal[(seed >> 30) as usize],
             };
@@ -69,18 +144,34 @@ fn set_bit(bytes: &mut [u8], index: usize, value: bool) {
     }
 }
 
-fn raw_bit_nearest(tick: usize) -> usize {
-    // Raw Extended ADF bits describe the trailing boundaries evenly spaced
-    // around one turn. At INDEX the nearest trailing boundary is the last bit.
-    let boundary = (tick * BITS + TURN_CCK / 2) / TURN_CCK;
-    (boundary + BITS - 1) % BITS
+fn published_bit(tick: usize) -> usize {
+    // The file uses uniform spacing. Its last bit ends at INDEX.
+    let boundary = (tick * RECORDED_BITS + TURN_CCK / 2) / TURN_CCK;
+    (boundary + RECORDED_BITS - 1) % RECORDED_BITS
+}
+
+fn recorded_boundary(index: usize) -> usize {
+    SPLICE_PHASE + (index + 1) * FAST_CCK
+}
+
+fn normalized_prefix(before: &[u8]) -> Vec<u8> {
+    assert_eq!(before.len(), BYTES);
+    let mut expected = before.to_vec();
+    expected.resize(RECORDED_BYTES, 0);
+    // The existing prefix ends on a data bit. Append encoded data zeroes.
+    let mut previous_data = bit(before, BITS - 1);
+    for clock in (BITS..RECORDED_BITS).step_by(2) {
+        set_bit(&mut expected, clock, !previous_data);
+        previous_data = false;
+    }
+    expected
 }
 
 fn expected_recording(before: &[u8], payload: &[u8], origin: usize) -> Vec<u8> {
-    let mut expected = before.to_vec();
+    let mut expected = normalized_prefix(before);
     let duration = payload.len() * 8 * FAST_CCK;
-    for index in 0..BITS {
-        let old_tick = ((index + 1) * TURN_CCK).div_ceil(BITS) % TURN_CCK;
+    for index in 0..RECORDED_BITS {
+        let old_tick = recorded_boundary(index);
         let since_open = (old_tick + TURN_CCK - origin) % TURN_CCK;
         if since_open < duration {
             set_bit(&mut expected, index, false);
@@ -89,17 +180,36 @@ fn expected_recording(before: &[u8], payload: &[u8], origin: usize) -> Vec<u8> {
     for index in 0..payload.len() * 8 {
         if bit(payload, index) {
             let tick = (origin + index * FAST_CCK) % TURN_CCK;
-            set_bit(&mut expected, raw_bit_nearest(tick), true);
+            let file_bit = published_bit(tick);
+            assert!(
+                !bit(&expected, file_bit),
+                "Collision at file bit {file_bit}"
+            );
+            set_bit(&mut expected, file_bit, true);
         }
     }
     expected
+}
+
+fn replace_surface(image: &mut Vec<u8>, surface: usize, payload: &[u8]) {
+    let descriptor = 12 + surface * 12;
+    let start = TABLE_END
+        + image[12..descriptor]
+            .chunks_exact(12)
+            .map(|entry| u32::from_be_bytes(entry[4..8].try_into().unwrap()) as usize)
+            .sum::<usize>();
+    let allocation = u32::from_be_bytes(image[descriptor + 4..descriptor + 8].try_into().unwrap());
+    assert_eq!(allocation as usize, BYTES);
+    assert_eq!(payload.len(), RECORDED_BYTES);
+    drop(image.splice(start..start + BYTES, payload.iter().copied()));
+    image[descriptor + 4..descriptor + 8].copy_from_slice(&(RECORDED_BYTES as u32).to_be_bytes());
+    image[descriptor + 8..descriptor + 12].copy_from_slice(&(RECORDED_BITS as u32).to_be_bytes());
 }
 
 fn ready_session(connections: [bool; 4], cylinder: u8) -> Box<DebuggerSession> {
     let mut session = session_with_latched_motors(connections);
     cia_write(&mut session, 0xbfd100, 0x7f);
     session.machine.step_cycles(3);
-    let empty = extended_adf(&[]);
     let clock = session.machine.cck;
     let floppy = &mut session.machine.floppy;
     // The motor latches remain on after deselection. Blank media in a
@@ -108,7 +218,9 @@ fn ready_session(connections: [bool; 4], cylinder: u8) -> Box<DebuggerSession> {
     for (drive, connected) in connections.into_iter().enumerate() {
         if connected {
             let mut unit = floppy.drive_mut(drive);
-            unit.insert_disk(prepare_adf(&empty).unwrap());
+            unit.insert_disk(
+                drive::FloppyDisk::from_tracks(vec![drive::Track::silent(); TRACKS]).unwrap(),
+            );
             unit.cylinder = cylinder;
         }
     }
@@ -168,13 +280,17 @@ fn select(owner: &mut MachineOwner, drive: usize, surface: usize) {
 }
 
 fn dma_program(length: u16) -> Vec<u8> {
+    dma_program_with_sync(length, SYNC)
+}
+
+fn dma_program_with_sync(length: u16, sync: u16) -> Vec<u8> {
     let mut program = Vec::new();
     for (reg, value) in [
         (paula::REGISTER_DSKLEN, 0),
         (paula::REGISTER_INTREQ, 0x1002),
         (agnus::REGISTER_DSKPTH, 0),
         (agnus::REGISTER_DSKPTL, BUFFER),
-        (paula::REGISTER_DSKSYNC, SYNC),
+        (paula::REGISTER_DSKSYNC, sync),
         (paula::REGISTER_ADKCON, 0x8500),
         (agnus::REGISTER_DMACON, 0x8210),
         (paula::REGISTER_DSKLEN, length),
@@ -234,7 +350,6 @@ fn assert_image(actual: &[u8], expected: &[u8]) {
     assert_eq!(difference, None, "First differing ADF byte");
 }
 
-#[test]
 #[cfg(unix)]
 fn permission_refresh_keeps_the_mounted_image_format_for_writes() {
     let directory = tempfile::tempdir().unwrap();
@@ -271,7 +386,6 @@ fn permission_refresh_keeps_the_mounted_image_format_for_writes() {
     assert!(owner.take_storage_reports().is_empty());
 }
 
-#[test]
 #[cfg(unix)]
 fn raw_track_length_change_rejects_the_recording_without_replay() {
     let directory = tempfile::tempdir().unwrap();
@@ -316,7 +430,6 @@ fn raw_track_length_change_rejects_the_recording_without_replay() {
 }
 
 #[cfg(windows)]
-#[test]
 fn protected_mount_blocks_external_adf_format_and_track_length_changes() {
     let ordinary = vec![0x11; ADF_BYTES];
     let extended = extended_adf(&[(0, vec![0x5a; BYTES])]);
@@ -346,7 +459,6 @@ fn protected_mount_blocks_external_adf_format_and_track_length_changes() {
     }
 }
 
-#[test]
 fn extended_adf_logs_raw_bit_collision_and_preserves_both_mounted_pulses() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("collision.adf");
@@ -365,7 +477,24 @@ fn extended_adf_logs_raw_bit_collision_and_preserves_both_mounted_pulses() {
     let mut owner = MachineOwner::from_debugger(*session, crate::commands::ViewMode::Developer);
     execute(&mut owner, file_mount(0, "collision", &path));
     execute(&mut owner, read_only(0, false));
-    select(&mut owner, 0, 0);
+
+    // Two accepted pulses at CCKs 11 and 12 are still distinct on the drive.
+    // Both fall closest to the second boundary of the normalized file grid.
+    let [first, second] = [11, 12];
+    assert_eq!(published_bit(first), 1);
+    assert_eq!(published_bit(second), 1);
+    let floppy = &mut owner.machine.floppy;
+    index_before_pin_write(floppy, 0);
+    let gate_ticks = 16;
+    for tick in 1..=gate_ticks {
+        write_pin_tick(floppy, 0, true, tick == first || tick == second);
+    }
+    write_pin_tick(floppy, 0, false, false);
+    // Rebasing aligns the clocks while preserving the gate and closing ticks of rotation.
+    let ticks_after_index = gate_ticks + 1;
+    floppy.rebase_cck(index_cck);
+    owner.collect_disk_writes();
+    assert_eq!(settle_delivered(&mut owner), 1);
 
     let record = |owner: &mut MachineOwner, payload: &[u8], count| {
         assert_eq!(payload.len() % 2, 0);
@@ -378,39 +507,40 @@ fn extended_adf_logs_raw_bit_collision_and_preserves_both_mounted_pulses() {
             }),
         );
         let words = (payload.len() / 2) as u16;
-        let origin = start_write(owner, 0, words, index_cck);
+        let motherboard_ticks = start_write(owner, 0, words, index_cck);
         finish_transfer(owner, count, Some(words));
-        origin
+        (motherboard_ticks + ticks_after_index) % TURN_CCK
     };
 
-    // The guest writes two pulses in adjacent FAST cells. Each lies between
-    // INDEX and the halfway point to the next boundary on the file grid.
-    let first = record(&mut owner, &[0xc0, 0], 1);
-    let second = first + FAST_CCK;
-    assert!(first > 0 && second < TURN_CCK / 32);
     let status = owner.status();
     assert!(!status.running);
     let drive = status.drives[0];
     assert!(drive.inserted && drive.write_access && !drive.read_only && drive.write_failed);
     let state = captured_state(&mut owner);
     let live_track = &state.floppy.drives[0].tracks().as_ref().unwrap()[0];
-    let clock = config::VideoStandard::Pal.color_clock_hz();
-    let pulses: Vec<_> = (0..(16 * FAST_CCK))
-        .map(|offset| first + offset)
-        .filter(|&tick| live_track.pulse_at(tick as u32, clock))
+    assert_eq!(
+        live_track.timing(),
+        drive::TrackTiming::SevenCck { clock_hz: CLOCK_HZ }
+    );
+    assert_eq!(live_track.packed_cells().unwrap().0, RECORDED_BITS as u32);
+    let pulses: Vec<_> = (1..=gate_ticks)
+        .filter(|&tick| live_track.pulse_at(tick as u32, CLOCK_HZ))
         .collect();
     assert_eq!(pulses, [first, second]);
     assert_image(&fs::read(&path).unwrap(), &original);
 
     select(&mut owner, 0, 1);
-    record(&mut owner, &[0, 0], 2);
-    assert_image(&fs::read(&path).unwrap(), &original);
+    let erase_origin = record(&mut owner, &[0, 0], 1);
+    let erased = expected_recording(&blank, &[0, 0], erase_origin);
+    let mut after_erase = original.clone();
+    replace_surface(&mut after_erase, 1, &erased);
+    assert_image(&fs::read(&path).unwrap(), &after_erase);
     let payload = [0x24, 0x52, 0xa4, 0x4a, 0x92, 0x28, 0x40, 0x14];
-    let origin = record(&mut owner, &payload, 3);
+    let origin = record(&mut owner, &payload, 2);
     let projected = expected_recording(&blank, &payload, origin);
-    assert_ne!(projected, blank);
+    assert_ne!(projected, erased);
     let mut expected = original.clone();
-    expected[TABLE_END + BYTES..].copy_from_slice(&projected);
+    replace_surface(&mut expected, 1, &projected);
     assert_image(&fs::read(&path).unwrap(), &expected);
     let state = captured_state(&mut owner);
     let retained_track = &state.floppy.drives[0].tracks().as_ref().unwrap()[0];
@@ -420,12 +550,11 @@ fn extended_adf_logs_raw_bit_collision_and_preserves_both_mounted_pulses() {
     let log = finish_floppy_log(runtime, &data_directory);
     assert_eq!(
         log.lines().collect::<Vec<_>>(),
-        ["Write disk recording | DF0 | collision.adf | UAE-1ADF track 0, bit 15: two magnetic transitions cannot fit in one raw bit | The update did not reach storage."]
+        ["Write disk recording | DF0 | collision.adf | UAE-1ADF track 0, bit 1: two magnetic transitions cannot fit in one raw bit | The update did not reach storage."]
     );
     assert_image(&fs::read(&path).unwrap(), &expected);
 }
 
-#[test]
 fn manual_quick_load_finishes_a_short_extended_adf_write() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("target.adf");
@@ -468,8 +597,8 @@ fn manual_quick_load_finishes_a_short_extended_adf_write() {
     let mut current = original;
     // Change bytes just outside the gate's span on the current source. Leave
     // the whole recorded span in its original state, including the suffix.
-    let before = raw_bit_nearest((origin + TURN_CCK - 16) % TURN_CCK);
-    let after = raw_bit_nearest((origin + payload.len() * 8 * FAST_CCK + 16) % TURN_CCK);
+    let before = published_bit((origin + TURN_CCK - 16) % TURN_CCK);
+    let after = published_bit((origin + payload.len() * 8 * FAST_CCK + 16) % TURN_CCK);
     for outside in [before, after] {
         let value = bit(&current[TABLE_END..], outside);
         set_bit(&mut current[TABLE_END..], outside, !value);
@@ -480,14 +609,14 @@ fn manual_quick_load_finishes_a_short_extended_adf_write() {
     fs::rename(updated, &path).unwrap();
     let expected_track = expected_recording(&current[TABLE_END..], &payload, origin);
     let mut expected = current.clone();
-    expected[TABLE_END..].copy_from_slice(&expected_track);
-    let midpoint = raw_bit_nearest((partial.cck - index_cck) as usize) / 8;
+    replace_surface(&mut expected, 0, &expected_track);
+    let midpoint = published_bit((partial.cck - index_cck) as usize) / 8;
     assert_ne!(
         expected[TABLE_END..TABLE_END + midpoint],
         current[TABLE_END..TABLE_END + midpoint]
     );
     assert_ne!(
-        expected[TABLE_END + midpoint..],
+        expected[TABLE_END + midpoint..TABLE_END + BYTES],
         current[TABLE_END + midpoint..]
     );
 
@@ -500,7 +629,6 @@ fn manual_quick_load_finishes_a_short_extended_adf_write() {
     assert_image(&fs::read(&path).unwrap(), &expected);
 }
 
-#[test]
 fn playback_keeps_source_bytes_until_field_end_then_publishes_to_the_original_disk() {
     for view in [
         crate::commands::ViewMode::Developer,
@@ -538,7 +666,7 @@ fn short_write_before_replacement(view: crate::commands::ViewMode) {
     let origin = start_write(&mut owner, 0, 4, index_cck);
     let expected_track = expected_recording(&original[TABLE_END..], &payload, origin);
     let mut expected = original.clone();
-    expected[TABLE_END..].copy_from_slice(&expected_track);
+    replace_surface(&mut expected, 0, &expected_track);
     assert_ne!(expected, original);
     execute(&mut owner, HostCommand::SwitchView(view));
     let video = MachineOwner::new_video_exchange();
@@ -561,25 +689,23 @@ fn short_write_before_replacement(view: crate::commands::ViewMode) {
         owner.advance(time, || 0.0);
     }
     assert!(owner.status().field_number > before.field_number);
-    let closed = owner.take_closed_tracks();
-    assert_eq!(closed.len(), 1);
-    let track = closed.into_iter().next().unwrap();
+    let Ok([track]) = <[_; 1]>::try_from(owner.take_closed_tracks()) else {
+        panic!("Expected one recording at field end");
+    };
     assert_eq!(
         (track.disk_id(), track.drive(), track.surface()),
         ("source", 0, 0)
     );
-    let (send, receive) = async_channel::bounded(1);
-    crate::host::media::DiskWriteService::default().submit(track, move |result| {
-        send.try_send(result).unwrap();
-    });
-    owner.complete_disk_write(receive.recv_blocking().unwrap());
+    let published = submit_recording(&mut owner, track).recv_blocking().unwrap();
+    assert!(published.result.is_ok());
+    owner.complete_disk_write(published);
     assert_image(&fs::read(&path).unwrap(), &expected);
     execute(&mut owner, file_mount(0, "replacement", &other));
+    assert!(owner.take_storage_reports().is_empty());
     assert_image(&fs::read(&path).unwrap(), &expected);
     assert_image(&fs::read(&other).unwrap(), &replacement);
 }
 
-#[test]
 fn copies_extended_adf_surfaces_80_and_159_through_chip_ram() {
     let directory = tempfile::tempdir().unwrap();
     let source = directory.path().join("source.adf");
@@ -590,7 +716,8 @@ fn copies_extended_adf_surfaces_80_and_159_through_chip_ram() {
         (80, vec![0x6a; BYTES]),
         (159, vec![0x59; BYTES]),
     ];
-    fs::write(&source, extended_adf(&source_surfaces)).unwrap();
+    let source_image = extended_adf(&source_surfaces);
+    fs::write(&source, &source_image).unwrap();
     let mut expected = extended_adf(&target_surfaces);
     fs::write(&target, &expected).unwrap();
 
@@ -618,35 +745,72 @@ fn copies_extended_adf_surfaces_80_and_159_through_chip_ram() {
         let mut stream = source_track;
         stream.rotate_left(2 * (SYNC_WORD + 1));
         let projected = expected_recording(&target_surfaces[index + 1].1, &stream, origin);
-        let start = TABLE_END + (index + 1) * BYTES;
-        expected[start..start + BYTES].copy_from_slice(&projected);
+        replace_surface(&mut expected, surface, &projected);
+        assert_image(&fs::read(&target).unwrap(), &expected);
+
+        // Release both bindings before opening the committed image in a fresh session.
+        mount(&mut owner, 0, None, None);
+        mount(&mut owner, 1, None, None);
+        drop(owner);
+        let session = ready_session([true, false, false, false], (surface / 2) as u8);
+        let mut reopened =
+            MachineOwner::from_debugger(*session, crate::commands::ViewMode::Developer);
+        execute(&mut reopened, file_mount(0, "reopened", &target));
+        select(&mut reopened, 0, surface);
+        load_guest_program(&mut reopened, dma_program_with_sync(0x8005, REOPEN_SYNC));
+        finish_transfer(&mut reopened, 1, None);
+        let HostValue::Studio(StudioValue::Memory { bytes, .. }) = execute(
+            &mut reopened,
+            HostCommand::Studio(StudioCommand::ReadMemory {
+                address: u32::from(BUFFER),
+                length: 8,
+            }),
+        ) else {
+            panic!("Missing reopened guest DMA data");
+        };
+        let first = 2 * (REOPEN_WORD - SYNC_WORD);
+        assert_image(&bytes, &stream[first..first + 8]);
+        mount(&mut reopened, 0, None, None);
     }
     assert_image(&fs::read(&target).unwrap(), &expected);
+    assert_image(&fs::read(&source).unwrap(), &source_image);
 }
 
-#[test]
 fn cia_selection_routes_short_chip_ram_writes_to_each_drive() {
-    let mut session = ready_session([true; 4], 0);
+    let session = ready_session([true; 4], 0);
     let index_cck = session.machine.cck;
-    let mut images: [Vec<u8>; 4] = std::array::from_fn(|drive| {
+    let mut owner = MachineOwner::from_debugger(*session, crate::commands::ViewMode::Developer);
+    let directory = tempfile::tempdir().unwrap();
+    let images: [Vec<u8>; 4] = std::array::from_fn(|drive| {
         let fill = [0x55, 0x66, 0x99, 0xaa][drive];
         extended_adf(&[(0, vec![fill; BYTES])])
     });
-    let formats = images
-        .each_ref()
-        .map(|image| RecordingFormat::from_bytes(image).unwrap());
+    let paths =
+        std::array::from_fn::<_, 4, _>(|drive| directory.path().join(format!("df{drive}.adf")));
     for (drive, image) in images.iter().enumerate() {
-        session
-            .machine
-            .floppy
-            .drive_mut(drive)
-            .insert_disk(prepare_adf(image).unwrap());
+        fs::write(&paths[drive], image).unwrap();
+        execute(
+            &mut owner,
+            file_mount(drive, &format!("drive-{drive}"), &paths[drive]),
+        );
+        execute(&mut owner, read_only(drive, false));
     }
-    session.machine.floppy.enable_floppy_recording_observer();
-    for drive in 0..4 {
-        cia_write(&mut session, 0xbfd100, select_level(drive, 0));
-        session.machine.step_cycles(3);
-        let machine = &mut session.machine;
+    let mut studio = debugger::studio::Studio::default();
+    for (drive, image) in images.iter().enumerate() {
+        let machine = &mut owner.machine;
+        let mut selected = false;
+        for _ in 0..12 {
+            let result = machine
+                .memory_bus()
+                .write_byte(0xbfd100, select_level(drive, 0));
+            machine.step_cck();
+            if result == BusResult::Ready(()) {
+                selected = true;
+                break;
+            }
+        }
+        assert!(selected, "CIA write not accepted");
+        machine.step_cycles(3);
         assert_eq!(
             machine.floppy.drives().map(|unit| unit.selected),
             std::array::from_fn(|unit| unit == drive),
@@ -654,6 +818,18 @@ fn cia_selection_routes_short_chip_ram_writes_to_each_drive() {
         );
         assert!(machine.floppy.drive(drive).is_ready());
         let before: [_; 4] = std::array::from_fn(|unit| machine.floppy.tracks(unit).clone());
+        let original = &image[TABLE_END..];
+        let original_track = &before[drive].as_ref().unwrap()[0];
+        assert_eq!(
+            original_track.timing(),
+            drive::TrackTiming::Uniform,
+            "DF{drive} mounted raw track timing"
+        );
+        assert_eq!(
+            original_track.packed_cells(),
+            Some((BITS as u32, original)),
+            "DF{drive} mounted raw track count and data"
+        );
         let payload = [
             0x24,
             0xaa,
@@ -687,22 +863,23 @@ fn cia_selection_routes_short_chip_ram_writes_to_each_drive() {
             .memory_bus()
             .write_custom_word(paula::REGISTER_DSKLEN, 0xc004, "DMA"));
         let mut origin = None;
-        session.control().run();
+        studio.control(machine).run();
         for _ in 0..1_000 {
             // Drive the same short transfer through continuous and explicit Studio clocks.
             if drive % 2 == 0 {
-                session.control().run_slice(1);
+                studio.control(machine).run_slice(1);
             } else {
-                session.control().step_cck();
+                studio.control(machine).step_cck();
             }
-            if !session.machine.floppy.pins.write_enable_high {
-                origin.get_or_insert((session.machine.cck - index_cck) as usize % TURN_CCK);
+            if !machine.floppy.pins.write_enable_high {
+                origin.get_or_insert((machine.cck - index_cck) as usize % TURN_CCK);
             } else if origin.is_some() {
                 break;
             }
         }
-        let machine = &session.machine;
-        let origin = origin.expect("The write gate never opened");
+        let Some(origin) = origin else {
+            panic!("The write gate never opened");
+        };
         assert!(
             machine.floppy.pins.write_enable_high,
             "The write gate never closed"
@@ -718,13 +895,7 @@ fn cia_selection_routes_short_chip_ram_writes_to_each_drive() {
             if unit == drive {
                 let old_tracks = old_tracks.as_ref().unwrap();
                 let new_tracks = new_tracks.as_ref().unwrap();
-                assert_live_raw_track(
-                    serde_json::to_value(&new_tracks[0]).unwrap(),
-                    &images[drive][TABLE_END..],
-                    &payload,
-                    origin,
-                    drive,
-                );
+                assert_live_raw_track(&new_tracks[0], original, &payload, origin, drive);
                 assert!(
                     old_tracks[1..] == new_tracks[1..],
                     "DF{drive} changed a different surface"
@@ -736,70 +907,55 @@ fn cia_selection_routes_short_chip_ram_writes_to_each_drive() {
                 );
             }
         }
-        let recordings = session
-            .take_floppy_recordings()
-            .map(|recording| formats[recording.drive()].interpret(recording));
-        let [recording]: [_; 1] = recordings.try_into().unwrap();
-        assert!(session.take_floppy_recordings().is_empty());
-        assert_eq!(recording.drive, drive);
-        let expected_track = expected_recording(&images[drive][TABLE_END..], &payload, origin);
-        let mut expected = images[drive].clone();
-        expected[TABLE_END..].copy_from_slice(&expected_track);
-        recording.apply_to(&mut images[drive]).unwrap();
-        assert_image(&images[drive], &expected);
+        owner.collect_disk_writes();
+        let [recording] = owner.disks.ready.as_slice() else {
+            panic!("Expected one closed recording for DF{drive}");
+        };
+        assert_eq!(recording.drive(), drive);
+        assert_eq!(recording.surface(), 0);
+        assert_eq!(recording.bit_count(), RECORDED_BITS as u32);
+        assert_eq!(settle_delivered(&mut owner), 1);
+        assert!(owner.take_closed_tracks().is_empty());
+        let expected_track = expected_recording(original, &payload, origin);
+        let mut expected = image.clone();
+        replace_surface(&mut expected, 0, &expected_track);
+        assert_image(&fs::read(&paths[drive]).unwrap(), &expected);
     }
 }
 
 fn assert_live_raw_track(
-    track: serde_json::Value,
+    track: &drive::Track,
     original: &[u8],
     payload: &[u8],
     origin: usize,
     drive: usize,
 ) {
-    const NOMINAL_CELLS: u64 = 100_000;
-    const ERASED: u16 = 1;
-    const TRANSITION: u16 = 2;
-
-    let raw = &track["ExtendedRaw"];
-    assert_eq!(raw["bits"], BITS, "DF{drive} raw track length");
     assert_eq!(
-        raw["data"],
-        serde_json::to_value(original).unwrap(),
-        "DF{drive} original raw track data"
+        track.timing(),
+        drive::TrackTiming::SevenCck { clock_hz: CLOCK_HZ },
+        "DF{drive} recorded track timing"
     );
-    let overrides = raw["overrides"].as_array().unwrap();
-    assert_eq!(overrides.len(), NOMINAL_CELLS as usize);
+    assert_eq!(track.packed_cells().unwrap().0, RECORDED_BITS as u32);
+
+    let mut original_pulses = vec![false; TURN_CCK];
+    let normalized = normalized_prefix(original);
+    for index in 0..RECORDED_BITS {
+        original_pulses[recorded_boundary(index)] = bit(&normalized, index);
+    }
 
     let duration = payload.len() * 8 * FAST_CCK;
-    let mut previous_boundary = 0;
-    for (cell, actual) in overrides.iter().enumerate() {
-        // A cell's trailing boundary occupies slot zero in the snapshot.
-        // Slots 1 onward are the CCKs after the preceding boundary.
-        let boundary = ((cell as u64 + 1) * TURN_CCK as u64).div_ceil(NOMINAL_CELLS) as usize;
-        let mut expected = 0;
-        for tick in previous_boundary + 1..=boundary {
-            let offset = (tick + TURN_CCK - origin) % TURN_CCK;
-            if offset < duration {
-                let sample = if offset % FAST_CCK == 0 && bit(payload, offset / FAST_CCK) {
-                    TRANSITION
-                } else {
-                    ERASED
-                };
-                let slot = if tick == boundary {
-                    0
-                } else {
-                    tick - previous_boundary
-                };
-                expected |= sample << (2 * slot);
-            }
-        }
+    for (tick, original_pulse) in original_pulses.into_iter().enumerate() {
+        let offset = (tick + TURN_CCK - origin) % TURN_CCK;
+        let expected = if offset < duration {
+            offset % FAST_CCK == 0 && bit(payload, offset / FAST_CCK)
+        } else {
+            original_pulse
+        };
         assert_eq!(
-            actual.as_u64(),
-            Some(u64::from(expected)),
-            "DF{drive} live raw track cell {cell}"
+            track.pulse_at(tick as u32, CLOCK_HZ),
+            expected,
+            "DF{drive} live pulse at angular CCK {tick} (write began at {origin})"
         );
-        previous_boundary = boundary;
     }
 }
 
@@ -817,11 +973,62 @@ fn write_pin_tick(
     floppy.step_cck();
 }
 
+fn index_before_pin_write(floppy: &mut drive::ScheduledFloppy, surface: usize) {
+    write_pin_tick(floppy, surface, false, false);
+    assert!((0..=TURN_CCK).any(|_| {
+        let released = floppy.pins.index_high;
+        floppy.step_cck();
+        released && !floppy.pins.index_high
+    }));
+}
+
+fn ordered_pulses(exceptions: &[usize]) -> Vec<u32> {
+    // The gate erases the first nominal pulse. Both pulses from the last
+    // input byte and the alternating padding after its final data bit survive.
+    let mut pulses: Vec<_> = exceptions.iter().map(|&tick| tick as u32).collect();
+    pulses
+        .extend([recorded_boundary(BITS - 8), recorded_boundary(BITS - 1)].map(|tick| tick as u32));
+    pulses.extend(
+        (BITS + 2..RECORDED_BITS)
+            .step_by(2)
+            .map(|bit| recorded_boundary(bit) as u32),
+    );
+    pulses
+}
+
+fn assert_completed_pulses(track: &crate::commands::CompletedTrack, expected: &[u32]) {
+    assert_eq!(track.bit_count(), RECORDED_BITS as u32);
+    assert_eq!(track.packed_bits().len(), RECORDED_BYTES);
+    assert_eq!(track.clock_hz(), CLOCK_HZ);
+    assert_eq!(track.turn_cck(), TURN_CCK as u32);
+    let mut pulses = track.exceptional_positions().to_vec();
+    pulses.extend(
+        (0..RECORDED_BITS)
+            .filter(|&index| bit(track.packed_bits(), index))
+            .map(|index| recorded_boundary(index) as u32),
+    );
+    pulses.sort_unstable();
+    assert_eq!(pulses, expected);
+}
+
+fn ordered_image(original: &[u8], exceptions: &[usize]) -> Vec<u8> {
+    let mut expected = original.to_vec();
+    let mut track = normalized_prefix(&original[TABLE_END..TABLE_END + BYTES]);
+    set_bit(&mut track, 0, false);
+    for &pulse in exceptions {
+        let projected = published_bit(pulse);
+        assert!(!bit(&track, projected));
+        set_bit(&mut track, projected, true);
+    }
+    replace_surface(&mut expected, 0, &track);
+    expected
+}
+
 impl MachineOwner {
-    pub(crate) fn prepare_ordered_track_fixture(path: &Path) -> (Self, Vec<u8>) {
+    fn prepare_ordered_track_fixture(path: &Path) -> (Self, Vec<u8>) {
         let mut surface = vec![0; BYTES];
         surface[0] = 0x80; // First trailing boundary after INDEX.
-        surface[BYTES - 1] = 0x81; // The boundaries at -48 CCKs and at INDEX.
+        surface[BYTES - 1] = 0x81; // Two pulses at the end of the declared turn.
         let original = extended_adf(&[(0, surface.clone()), (1, surface)]);
         fs::write(path, &original).unwrap();
         let mut owner = MachineOwner::from_debugger(
@@ -833,20 +1040,11 @@ impl MachineOwner {
         (owner, original)
     }
 
-    pub(crate) fn close_two_test_writes(
-        &mut self,
-        original: &[u8],
-        publication: Option<(async_channel::Sender<()>, async_channel::Receiver<()>)>,
-    ) -> (Vec<u8>, Vec<u8>) {
+    fn close_two_test_writes(&mut self, original: &[u8]) -> (Vec<u8>, Vec<u8>) {
         let clock = self.machine.cck;
         let floppy = &mut self.machine.floppy;
-        write_pin_tick(floppy, 0, false, false);
-        assert!((0..=TURN_CCK).any(|_| {
-            let released = floppy.pins.index_high;
-            floppy.step_cck();
-            released && !floppy.pins.index_high
-        }));
-        // Erase the original pulse at 8. The first closed write leaves an
+        index_before_pin_write(floppy, 0);
+        // Erase the first normalized pulse at 10. The first closed write leaves an
         // off-grid pulse at 11. A later write adds a second pulse at 23.
         for tick in 1..=12 {
             write_pin_tick(floppy, 0, true, tick == 11);
@@ -860,57 +1058,39 @@ impl MachineOwner {
         self.stage_disk_writes();
         let events = &self.disks.staged;
         assert_eq!(events.len(), 2);
-        let far = ((BITS - 7) * TURN_CCK).div_ceil(BITS) as u32;
-        assert_eq!(events[0].impulse_positions(), &[0, 11, far]);
-        assert_eq!(events[1].impulse_positions(), &[0, 11, 23, far]);
+        assert_completed_pulses(&events[0], &ordered_pulses(&[11]));
+        assert_completed_pulses(&events[1], &ordered_pulses(&[11, 23]));
         assert_eq!(events[0].mount_id(), events[1].mount_id());
+        assert_eq!([events[0].sequence(), events[1].sequence()], [1, 2]);
         for event in events {
             assert_eq!(
                 (event.disk_id(), event.drive(), event.surface()),
                 ("source-id", 0, 0)
             );
-            assert_eq!(
-                event.clock_hz(),
-                config::VideoStandard::Pal.color_clock_hz()
-            );
         }
-        let mut first = original.to_vec();
-        set_bit(&mut first[TABLE_END..], 0, false);
-        set_bit(&mut first[TABLE_END..], raw_bit_nearest(11), true);
-        let mut second = first.clone();
-        set_bit(&mut second[TABLE_END..], raw_bit_nearest(23), true);
+        let first = ordered_image(original, &[11]);
+        let second = ordered_image(original, &[11, 23]);
         assert_ne!(original[TABLE_END], first[TABLE_END]);
         assert_ne!(first[TABLE_END], second[TABLE_END]);
-        if let Some((started, release)) = publication {
-            for track in &mut self.disks.staged {
-                track.publication = Some((started.clone(), release.clone()));
-            }
-        }
         (first, second)
     }
 }
 
 fn ordered_track_fixture(path: &Path) -> (MachineOwner, Vec<u8>, Vec<u8>, Vec<u8>) {
     let (mut owner, original) = MachineOwner::prepare_ordered_track_fixture(path);
-    let (first, second) = owner.close_two_test_writes(&original, None);
+    let (first, second) = owner.close_two_test_writes(&original);
     owner.collect_disk_writes();
     assert_eq!(owner.disks.ready.len(), 2);
     (owner, original, first, second)
 }
 
-#[test]
 fn read_only_ends_effective_writing_while_the_original_file_settles() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("original.adf");
     let (mut owner, original) = MachineOwner::prepare_ordered_track_fixture(&path);
     execute(&mut owner, HostCommand::Run);
     let floppy = &mut owner.machine.floppy;
-    write_pin_tick(floppy, 0, false, false);
-    assert!((0..=TURN_CCK).any(|_| {
-        let released = floppy.pins.index_high;
-        floppy.step_cck();
-        released && !floppy.pins.index_high
-    }));
+    index_before_pin_write(floppy, 0);
     for tick in 1..=12 {
         write_pin_tick(floppy, 0, true, tick == 11);
     }
@@ -935,51 +1115,40 @@ fn read_only_ends_effective_writing_while_the_original_file_settles() {
     owner.collect_disk_writes();
     assert_eq!(owner.disks.ready.len(), 1);
     let closed = &owner.disks.ready[0];
-    let far = ((BITS - 7) * TURN_CCK).div_ceil(BITS) as u32;
-    assert_eq!(closed.impulse_positions(), &[0, 11, far]);
+    assert_completed_pulses(closed, &ordered_pulses(&[11]));
     assert_eq!(
         (closed.disk_id(), closed.drive(), closed.surface()),
         ("source-id", 0, 0)
     );
     let closed = owner.take_closed_tracks().pop().unwrap();
-    let (send, receive) = std::sync::mpsc::sync_channel(1);
-    let mut storage = crate::host::media::DiskWriteService::default();
-    storage.submit(closed, move |outcome| {
-        let _ = send.try_send(outcome);
-    });
-    owner.complete_disk_write(
-        receive
-            .recv_timeout(Duration::from_secs(10))
-            .expect("The original disk write did not settle"),
-    );
+    let receive = submit_recording(&mut owner, closed);
+    owner.complete_disk_write(receive.recv_blocking().unwrap());
     assert!(
         owner.prepare_disk_command(&command),
         "The command still waits after settlement"
     );
-    owner
-        .execute(owner.status().request(1, command))
-        .value
-        .unwrap();
+    execute(&mut owner, command);
     owner.collect_disk_writes();
     assert!(owner.take_closed_tracks().is_empty());
     assert!(owner.status().drives[0].inserted);
     assert!(owner.status().drives[0].read_only);
     assert!(owner.machine.floppy.drive(0).write_protected);
     assert!(owner.take_storage_reports().is_empty());
-    let mut expected = original.clone();
-    set_bit(&mut expected[TABLE_END..], 0, false);
-    set_bit(&mut expected[TABLE_END..], raw_bit_nearest(11), true);
+    let expected = ordered_image(&original, &[11]);
     assert_image(&fs::read(&path).unwrap(), &expected);
 }
 
-#[test]
 fn plain_eject_invalidates_a_recording_before_host_delivery() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("original.adf");
     let (mut owner, original, first, _) = ordered_track_fixture(&path);
     assert_ne!(original, first);
     owner
-        .execute(owner.status().request(1, HostCommand::Run))
+        .execute_prepared(
+            owner.status().request(1, HostCommand::Run),
+            Ok(Default::default()),
+            None,
+        )
         .value
         .unwrap();
     let mut tracks = owner.take_closed_tracks().into_iter();
@@ -990,7 +1159,7 @@ fn plain_eject_invalidates_a_recording_before_host_delivery() {
     );
     let command = HostCommand::MountDisk {
         drive: 0,
-        bytes: None,
+        prepared: None,
         disk_id: None,
         name: None,
         file: None,
@@ -1000,20 +1169,23 @@ fn plain_eject_invalidates_a_recording_before_host_delivery() {
         owner.prepare_disk_command(&command),
         "Eject waited for a recording the host had not received"
     );
-    let reply = owner.execute(owner.status().request(1, command));
+    let reply = owner.execute_prepared(
+        owner.status().request(1, command),
+        Ok(Default::default()),
+        None,
+    );
     reply.value.unwrap();
     assert!(reply.status.running && !reply.status.drives[0].inserted);
     assert!(reply.status.drives[0].read_only && !reply.status.drives[0].write_access);
     assert!(owner.take_storage_reports().is_empty());
 
-    let (send, receive) = std::sync::mpsc::sync_channel(2);
-    let mut storage = crate::host::media::DiskWriteService::default();
-    for closed in std::iter::once(closed).chain(tracks) {
-        let send = send.clone();
-        storage.submit(closed, move |outcome| send.send(outcome).unwrap());
-    }
-    for _ in 0..2 {
-        owner.complete_disk_write(receive.recv_timeout(Duration::from_secs(10)).unwrap());
+    deliver_worker_media(&mut owner);
+    let replies: Vec<_> = std::iter::once(closed)
+        .chain(tracks)
+        .map(|closed| submit_recording(&mut owner, closed))
+        .collect();
+    for reply in replies {
+        owner.complete_disk_write(reply.recv_blocking().unwrap());
     }
     let reports = owner.take_storage_reports();
     assert_eq!(reports.len(), 2);
@@ -1044,17 +1216,16 @@ fn wait_for_publication(started: &async_channel::Receiver<()>, milestone: &str) 
     }
 }
 
-#[test]
 fn pending_publication_and_late_event_report_only_the_original_mount() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("original.adf");
     let other = dir.path().join("replacement.adf");
-    let (mut owner, original, _, _) = ordered_track_fixture(&path);
+    let (owner, original, _, _) = ordered_track_fixture(&path);
     let replacement = extended_adf(&[(0, vec![0x22; BYTES])]);
     fs::write(&other, &replacement).unwrap();
     let (started, observed) = async_channel::bounded(1);
     let (release, proceed) = async_channel::bounded(1);
-    owner.disks.ready[0].publication = Some((started, proceed));
+    hold_publication(&owner.disks.ready[0], started, proceed);
     let mut runtime = start_floppy_log(owner, dir.path());
     wait_for_publication(&observed, "The original disk write attempt did not start");
     let reply = runtime_reply(&mut runtime, file_mount(0, "replacement-id", &other));
@@ -1071,7 +1242,6 @@ fn pending_publication_and_late_event_report_only_the_original_mount() {
 }
 
 #[cfg(windows)]
-#[test]
 fn a_later_complete_surface_publishes_changes_still_present_after_a_failed_rename() {
     use std::os::windows::fs::OpenOptionsExt;
     let dir = tempfile::tempdir().unwrap();
@@ -1083,12 +1253,7 @@ fn a_later_complete_surface_publishes_changes_still_present_after_a_failed_renam
         .share_mode(3)
         .open(&path)
         .unwrap();
-    let mut storage = crate::host::media::DiskWriteService::default();
-    let (send, receive) = async_channel::bounded(2);
-    let first = send.clone();
-    storage.submit(tracks.next().unwrap(), move |result| {
-        first.try_send(result).unwrap();
-    });
+    let receive = submit_recording(&mut owner, tracks.next().unwrap());
     owner.complete_disk_write(receive.recv_blocking().unwrap());
     assert_image(&fs::read(&path).unwrap(), &original);
     let failures = owner.take_storage_reports();
@@ -1101,9 +1266,7 @@ fn a_later_complete_surface_publishes_changes_still_present_after_a_failed_renam
     );
     assert_eq!(failures[0].operation, "Publish disk recording");
     drop(block_rename);
-    storage.submit(tracks.next().unwrap(), move |result| {
-        send.try_send(result).unwrap();
-    });
+    let receive = submit_recording(&mut owner, tracks.next().unwrap());
     owner.complete_disk_write(receive.recv_blocking().unwrap());
     assert!(tracks.next().is_none());
     assert!(receive.try_recv().is_err());
@@ -1111,40 +1274,35 @@ fn a_later_complete_surface_publishes_changes_still_present_after_a_failed_renam
     assert_image(&fs::read(&path).unwrap(), &both_changes);
 }
 
-#[test]
 fn subcell_change_acknowledges_original_bytes_without_publishing_a_new_file() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("unchanged.adf");
     let (mut owner, _, _, committed) = ordered_track_fixture(&path);
     assert_eq!(settle_delivered(&mut owner), 2);
     assert_image(&fs::read(&path).unwrap(), &committed);
+    let clock = owner.machine.cck;
     let floppy = &mut owner.machine.floppy;
-    assert!((0..=TURN_CCK).any(|_| {
-        let released = floppy.pins.index_high;
-        floppy.step_cck();
-        released && !floppy.pins.index_high
-    }));
+    index_before_pin_write(floppy, 0);
     // Both positions map to the same trailing boundary on this file's grid.
-    assert_eq!(raw_bit_nearest(11), raw_bit_nearest(12));
+    assert_eq!(published_bit(11), published_bit(12));
     for tick in 1..=13 {
         write_pin_tick(floppy, 0, true, tick == 12);
     }
     write_pin_tick(floppy, 0, false, false);
+    floppy.rebase_cck(clock);
     owner.collect_disk_writes();
     assert_eq!(owner.disks.ready.len(), 1);
-    assert!(owner.disks.ready[0].impulse_positions().contains(&12));
+    assert_completed_pulses(&owner.disks.ready[0], &ordered_pulses(&[12, 23]));
     let (publish, started) = async_channel::bounded(1);
     let (allow, release) = async_channel::bounded(1);
     allow.try_send(()).unwrap();
-    owner.disks.ready[0].publication = Some((publish, release));
+    hold_publication(&owner.disks.ready[0], publish, release);
     assert_eq!(settle_delivered(&mut owner), 1);
     assert!(owner.take_storage_reports().is_empty());
     assert!(started.try_recv().is_err());
-    assert_image(&owner.sources.disks[0].as_ref().unwrap().bytes, &committed);
     assert_image(&fs::read(&path).unwrap(), &committed);
 }
 
-#[test]
 fn completed_original_write_and_later_stale_event_cannot_update_replacement() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("first.adf");
@@ -1153,19 +1311,12 @@ fn completed_original_write_and_later_stale_event_cannot_update_replacement() {
     let replacement = extended_adf(&[(0, vec![0x42; BYTES])]);
     fs::write(&other, &replacement).unwrap();
     let mut tracks = owner.take_closed_tracks().into_iter();
-    let mut storage = crate::host::media::DiskWriteService::default();
-    let (sent, receive) = async_channel::bounded(2);
-    let send = sent.clone();
-    storage.submit(tracks.next().unwrap(), move |outcome| {
-        send.try_send(outcome).unwrap();
-    });
+    let receive = submit_recording(&mut owner, tracks.next().unwrap());
     let completed = receive.recv_blocking().unwrap();
     assert!(completed.result.is_ok());
     assert_image(&fs::read(&path).unwrap(), &first);
     execute(&mut owner, file_mount(0, "new-disk-id", &other));
-    storage.submit(tracks.next().unwrap(), move |outcome| {
-        sent.try_send(outcome).unwrap();
-    });
+    let receive = submit_recording(&mut owner, tracks.next().unwrap());
     owner.complete_disk_write(receive.recv_blocking().unwrap());
     // The later stale result arrived first. Release the two original outcomes
     // in closure order and leave the replacement's bytes and access alone.
@@ -1181,26 +1332,20 @@ fn completed_original_write_and_later_stale_event_cannot_update_replacement() {
     );
     assert!(failures[0].cause.contains("original disk mount"));
     assert!(!owner.status().drives[0].write_failed);
-    assert_image(
-        &owner.sources.disks[0].as_ref().unwrap().bytes,
-        &replacement,
+    assert_eq!(
+        tracks_match_adf(&captured_state(&mut owner).floppy.drives[0], &replacement),
+        Some(true)
     );
     assert_image(&fs::read(&path).unwrap(), &first);
     assert_image(&fs::read(&other).unwrap(), &replacement);
 }
 
-#[test]
 fn a_new_surface_has_its_own_track_id_and_open_gate_survives_stopped_inspection() {
     let dir = tempfile::tempdir().unwrap();
     let (mut owner, _, _, _) = ordered_track_fixture(&dir.path().join("two-heads.adf"));
     let first_mount = owner.disks.ready[0].mount_id();
     let floppy = &mut owner.machine.floppy;
-    write_pin_tick(floppy, 1, false, false);
-    assert!((0..=TURN_CCK).any(|_| {
-        let released = floppy.pins.index_high;
-        floppy.step_cck();
-        released && !floppy.pins.index_high
-    }));
+    index_before_pin_write(floppy, 1);
     for tick in 1..=12 {
         write_pin_tick(floppy, 1, true, tick == 11);
     }
@@ -1221,10 +1366,9 @@ fn a_new_surface_has_its_own_track_id_and_open_gate_survives_stopped_inspection(
             .collect::<Vec<_>>(),
         [0, 0, 1]
     );
-    let far = ((BITS - 7) * TURN_CCK).div_ceil(BITS) as u32;
-    assert_eq!(events[0].impulse_positions(), &[0, 11, far]);
-    assert_eq!(events[1].impulse_positions(), &[0, 11, 23, far]);
-    assert_eq!(events[2].impulse_positions(), &[0, 11, 23, far]);
+    assert_completed_pulses(&events[0], &ordered_pulses(&[11]));
+    assert_completed_pulses(&events[1], &ordered_pulses(&[11, 23]));
+    assert_completed_pulses(&events[2], &ordered_pulses(&[11, 23]));
     assert!(events.iter().all(|event| event.mount_id() == first_mount
         && event.disk_id() == "source-id"
         && event.drive() == 0));

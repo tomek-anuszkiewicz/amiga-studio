@@ -1,15 +1,15 @@
 //! Complete machine ownership and host pacing, without thread or browser handles.
 
+#[cfg(not(target_arch = "wasm32"))]
+use crate::commands::FloppyLogEntry;
 use crate::commands::{
-    HostCommand, HostObservation, HostReply, HostRequest, HostStatus, HostValue, InputObservation,
-    SaveSnapshot, StorageFailure,
+    HostCommand, HostReply, HostRequest, HostStatus, HostValue, SaveSnapshot, StorageFailure,
 };
 use crate::machine_config::DeviceKind;
 use crate::rtc_battery::RtcBattery;
 use crate::video::InterlacedPair;
 use crate::worker::playback::Playback;
 use config::FLOPPY_DRIVE_COUNT;
-use floppy_image::tracks_match_adf;
 use machine_loop::A500Machine;
 use save_state::{machine, ManualProgress, MediaSources, SaveAssociation};
 
@@ -29,6 +29,12 @@ mod inspection;
 #[cfg(all(windows, feature = "native-app-tests"))]
 #[path = "../../../tests/support/native_vigilante_observation.rs"]
 mod native_vigilante_observation;
+mod observation;
+#[cfg(all(
+    not(target_arch = "wasm32"),
+    any(test, feature = "native-test-observation")
+))]
+pub(super) use observation::tracks_match;
 mod restore;
 #[cfg(all(test, not(target_arch = "wasm32")))]
 #[path = "../../../tests/support/test_host_input.rs"]
@@ -43,11 +49,19 @@ mod test_host_owner_drive_activity;
 #[path = "../../../tests/support/test_host_owner_video.rs"]
 mod test_host_owner_video;
 mod video;
+#[cfg(all(
+    not(target_arch = "wasm32"),
+    any(test, feature = "native-test-observation")
+))]
+#[path = "../../../tests/support/video_exchange_fixture.rs"]
+mod video_exchange_fixture;
 #[cfg(all(test, not(target_arch = "wasm32")))]
 #[path = "../../../tests/support/video_read.rs"]
 mod video_read;
 #[cfg(not(target_arch = "wasm32"))]
 mod views;
+#[cfg(all(not(target_arch = "wasm32"), feature = "native-test-observation"))]
+pub use disks::run_player_disk_scenario;
 use disks::PlayerDisks;
 use restore::FileLoad;
 pub(super) use restore::FileRestore;
@@ -90,7 +104,7 @@ pub struct MachineOwner {
     resume_after_overlap: Option<bool>,
     storage_failures: Vec<StorageFailure>,
     #[cfg(not(target_arch = "wasm32"))]
-    floppy_log: Option<async_channel::Sender<StorageFailure>>,
+    floppy_log: Option<async_channel::Sender<FloppyLogEntry>>,
     revision: u64,
     association: SaveAssociation,
     manual_quicksave: Option<ManualQuickSave>,
@@ -189,7 +203,7 @@ impl MachineOwner {
     pub(crate) fn report_storage_failure(&mut self, failure: StorageFailure) {
         #[cfg(not(target_arch = "wasm32"))]
         if let Some(log) = &self.floppy_log {
-            let _ = log.try_send(failure.clone());
+            let _ = log.try_send(FloppyLogEntry::Failure(failure.clone()));
         }
         self.storage_failures.push(failure);
     }
@@ -199,9 +213,9 @@ impl MachineOwner {
     }
 
     #[cfg(not(target_arch = "wasm32"))]
-    pub(crate) fn attach_floppy_log(&mut self, log: async_channel::Sender<StorageFailure>) {
+    pub(crate) fn attach_floppy_log(&mut self, log: async_channel::Sender<FloppyLogEntry>) {
         for failure in &self.storage_failures {
-            let _ = log.try_send(failure.clone());
+            let _ = log.try_send(FloppyLogEntry::Failure(failure.clone()));
         }
         self.floppy_log = Some(log);
     }
@@ -398,71 +412,6 @@ impl MachineOwner {
         self.apply(request.command, prepared?, saved)
     }
 
-    fn observe(&self, observation: HostObservation) -> Result<HostValue, String> {
-        let machine = &self.machine;
-        match observation {
-            #[cfg(all(not(target_arch = "wasm32"), feature = "native-app-tests"))]
-            HostObservation::DiskSettlement {
-                drive,
-                media_word_offsets,
-            } => self.observe_disk_settlement(drive, media_word_offsets),
-            #[cfg(all(
-                not(target_arch = "wasm32"),
-                any(test, feature = "native-test-observation")
-            ))]
-            HostObservation::MachineState => Ok(HostValue::MachineState(
-                crate::test_support::MachineObservation::new(machine.save_state()),
-            )),
-            HostObservation::Input { key } => {
-                let ports = &machine.game_ports;
-                Ok(HostValue::Input(InputObservation {
-                    ciaa_port_a_inputs: ports.sample_ciaa_port_a_inputs(),
-                    potgor: ports.potgor(),
-                    direction_pins: ports.pins.direction_pins,
-                    fire1_pressed: [ports.fire1_port1(), ports.fire1_port2()],
-                    key_held: key.map(|code| machine.keyboard.is_key_held(code)),
-                    caps_lock_active: machine.keyboard.caps_lock_active,
-                }))
-            }
-            HostObservation::Execution {
-                data_register,
-                word_address,
-            } => {
-                if data_register >= cpu::state::REGISTER_COUNT {
-                    return Err("Invalid CPU register index".into());
-                }
-                Ok(HostValue::Execution {
-                    data_register: machine.cpu.state.d_long(data_register),
-                    memory_word: word_address.map(|address| {
-                        machine
-                            .physical_memory
-                            .read_word_debug(address & physical_memory::MASK_PHYSICAL_ADDRESS)
-                    }),
-                })
-            }
-            HostObservation::Drive {
-                drive,
-                expected_adf,
-            } => {
-                if drive >= FLOPPY_DRIVE_COUNT {
-                    return Err("Invalid floppy drive index".into());
-                }
-                let drive = machine.floppy.drive(drive);
-                let tracks_match = expected_adf
-                    .map(|adf| {
-                        tracks_match_adf(&drive, &adf).ok_or_else(|| "Invalid ADF size".to_string())
-                    })
-                    .transpose()?;
-                Ok(HostValue::Drive {
-                    inserted: drive.disk_inserted,
-                    tracks_match,
-                })
-            }
-            #[cfg(feature = "fps-benchmark")]
-            HostObservation::Fps(observation) => self.observe_fps(observation).map(HostValue::Fps),
-        }
-    }
-
     pub fn collect_input(&mut self, event: crate::input::HostInputEvent) {
         if self.gameplay_enabled() {
             if let crate::input::HostInputEvent::ReleaseMouse { port } = event {
@@ -511,6 +460,13 @@ impl MachineOwner {
     ) -> Result<HostValue, String> {
         match command {
             HostCommand::CurrentPicture { .. } => return Ok(HostValue::Done),
+            HostCommand::MediaPrepared(_) | HostCommand::DiskWriteFinished(_) => {
+                return Err("Host storage completions require the active completion queue".into());
+            }
+            #[cfg(not(target_arch = "wasm32"))]
+            HostCommand::RestoreRomPrepared(_) => {
+                return Err("Host storage completions require the active completion queue".into());
+            }
             HostCommand::Run => self.run(),
             HostCommand::Pause => {
                 self.manually_paused = true;
@@ -610,12 +566,11 @@ impl MachineOwner {
                 disk_files,
                 read_only,
             } => {
-                let display_names = disk_names.clone();
                 let bindings = self.resolve_launch_media(
                     &mut setup,
                     &association,
                     &mut disk_names,
-                    &disk_files,
+                    disk_files,
                     &mut opened,
                 )?;
                 for (drive, id) in association.mounted.iter().enumerate() {
@@ -625,7 +580,8 @@ impl MachineOwner {
                         }
                     }
                 }
-                let mut replacement = setup.into_core().prepare_with_disk_names(&display_names)?;
+                let clock_mismatches = setup.disk_clock_mismatches();
+                let mut replacement = setup.into_core()?.prepare()?;
                 replacement.sources.name_images(rom_name, disk_names);
                 replacement
                     .machine
@@ -649,18 +605,19 @@ impl MachineOwner {
                 self.new_generation();
                 self.disks.read_only = read_only;
                 self.disks.managed = [true; config::FLOPPY_DRIVE_COUNT];
-                self.start_disk_bindings(bindings, replacement.disk_formats);
+                self.start_disk_bindings(bindings);
+                self.warn_about_disk_clocks(clock_mismatches);
             }
             HostCommand::MountDisk {
                 drive,
-                bytes,
+                prepared,
                 disk_id,
                 name,
                 file,
                 read_only,
             } => {
                 let opened = opened.drives.get_mut(drive).and_then(Option::take);
-                self.mount_player_disk(drive, bytes, disk_id, name, file, read_only, opened)?;
+                self.mount_player_disk(drive, prepared, disk_id, name, file, read_only, opened)?;
             }
             #[cfg(not(target_arch = "wasm32"))]
             HostCommand::MountLibraryDisk {

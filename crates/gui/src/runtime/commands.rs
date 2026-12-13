@@ -5,7 +5,7 @@ use crate::host_runtime::HOST_RETRY_DELAY;
 #[cfg(not(target_arch = "wasm32"))]
 use crate::player::PlayerEffect;
 #[cfg(all(target_arch = "wasm32", feature = "fps-benchmark"))]
-use crate::session::{browser::MIXED_LOAD_GAME_ID, GameFps};
+use crate::session::GameFps;
 use exchange::commands::HostCommand;
 #[cfg(not(target_arch = "wasm32"))]
 use exchange::commands::{StudioCommand, ViewMode};
@@ -106,9 +106,12 @@ impl AppHost {
             let starts_run = matches!(command, HostCommand::Run);
             let request = self.status.request(id, command);
             #[cfg(all(target_arch = "wasm32", feature = "fps-benchmark"))]
-            let mixed_load_package_generation = match &request.command {
-                HostCommand::Launch { association, .. }
-                    if association.game_id.as_deref() == Some(MIXED_LOAD_GAME_ID) =>
+            let package_launch_generation = match (&request.command, game_fps.as_deref()) {
+                (HostCommand::Launch { association, .. }, Some(run))
+                    if association
+                        .game_id
+                        .as_deref()
+                        .is_some_and(|game_id| run.awaits_browser_package(game_id)) =>
                 {
                     Some(request.generation)
                 }
@@ -118,9 +121,9 @@ impl AppHost {
                 Ok(()) => {
                     #[cfg(all(target_arch = "wasm32", feature = "fps-benchmark"))]
                     if let (Some(run), Some(generation)) =
-                        (&mut game_fps, mixed_load_package_generation)
+                        (&mut game_fps, package_launch_generation)
                     {
-                        run.record_mixed_load_package_launch(generation);
+                        run.record_browser_package_launch(generation);
                     }
                     self.next_request = id.wrapping_add(1);
                     if changes_generation {

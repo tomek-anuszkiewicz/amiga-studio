@@ -7,7 +7,7 @@
 mod media;
 mod motion;
 mod schedule;
-pub use media::{nominal_turn_cck, Track, RAW_CELL_HZ, TRACK_BITS};
+pub use media::{nominal_turn_cck, seven_cck_bit_count, Track, TrackTiming, WRITE_CELL_CCK};
 pub use schedule::ScheduledFloppy;
 mod recording;
 use recording::Recording;
@@ -39,13 +39,15 @@ const STATUS_RELEASED: u8 = 0x3C;
 const HEAD_TRAVEL_US: u32 = 3_000;
 const HEAD_SETTLE_US: u32 = 15_000;
 const SIDE_READ_RECOVERY_US: u32 = 100;
+const TURNS_PER_SECOND: u32 = 5;
+const SPINDLE_STEPS_PER_SECOND: u32 = 500_000;
 
 /// Standard Double Density disk geometry constants
 const CYLINDERS_PER_DISK: u8 = 80;
 const HEADS_PER_DISK: u8 = 2;
 pub const TRACKS_PER_DISK: usize = (CYLINDERS_PER_DISK as usize) * (HEADS_PER_DISK as usize);
 /// Writable tracks of a disk, independent of the drive that holds it.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct FloppyDisk {
     tracks: Vec<media::Track>,
     write_protected: bool,
@@ -68,6 +70,17 @@ impl FloppyDisk {
 
     pub fn into_tracks(self) -> Vec<Track> {
         self.tracks
+    }
+
+    /// Prepare a saved source for the video standard of the machine being restored.
+    pub fn prepare_for_video(&mut self, video: config::VideoStandard) {
+        prepare_track_clocks(&mut self.tracks, video.color_clock_hz());
+    }
+}
+
+fn prepare_track_clocks(tracks: &mut [Track], clock_hz: u32) {
+    for track in tracks {
+        track.prepare_for_clock(clock_hz);
     }
 }
 
@@ -114,6 +127,11 @@ struct DriveMotion {
 }
 
 impl DriveMotion {
+    fn angular_tick(&self) -> u32 {
+        ((u64::from(self.rotation_bit) * u64::from(self.clock_hz) + u64::from(self.cell_phase))
+            / u64::from(SPINDLE_STEPS_PER_SECOND)) as u32
+    }
+
     fn new(standard: config::VideoStandard) -> Self {
         Self {
             clock_hz: standard.color_clock_hz(),
@@ -243,6 +261,10 @@ impl FloppyDrive {
         (u64::from(self.motion.clock_hz) * u64::from(micros)).div_ceil(1_000_000) as u32
     }
 
+    fn needs_track_reserve(&self) -> bool {
+        self.connected && self.disk_inserted && !self.write_protected && self.track_data.is_some()
+    }
+
     fn has_spindle_work(&self) -> bool {
         self.motion.spindle_speed != 0
             || (self.disk_inserted && self.motor_on)
@@ -272,8 +294,15 @@ impl FloppyDrive {
         if let Some(disk) = disk {
             self.write_protected = disk.write_protected;
             self.track_data = Some(disk.tracks);
+            self.prepare_track_clocks();
         }
         ejected
+    }
+
+    fn prepare_track_clocks(&mut self) {
+        if let Some(tracks) = &mut self.track_data {
+            prepare_track_clocks(tracks, self.motion.clock_hz);
+        }
     }
 
     /// Asserts the change signal until a step pulse acknowledges the mounted disk.
@@ -320,11 +349,7 @@ impl FloppyDrive {
                 .as_ref()
                 .and_then(|tracks| tracks.get(surface))
                 .is_some_and(|track| {
-                    track.transition(
-                        self.motion.rotation_bit,
-                        self.motion.cell_phase,
-                        self.motion.clock_hz,
-                    )
+                    track.pulse_at(self.motion.angular_tick(), self.motion.clock_hz)
                 });
         DriveOutputs {
             has_media: self.track_data.is_some(),
@@ -338,13 +363,14 @@ impl FloppyDrive {
         &mut self,
         pins: &FloppyPins,
         recording: &mut Recording,
+        spare: &mut media::TrackSpare,
         number: usize,
         active: &mut bool,
     ) -> DriveOutputs {
         if !self.connected {
             return DriveOutputs::RELEASED;
         }
-        let (transition, index) = self.step_media(pins, recording, number, active);
+        let (transition, index) = self.step_media(pins, recording, spare, number, active);
         *active |= transition;
         DriveOutputs {
             has_media: self.track_data.is_some(),

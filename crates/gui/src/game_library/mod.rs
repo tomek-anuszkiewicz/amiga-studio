@@ -1,12 +1,13 @@
 //! Manually prepared native games and durable progress, outside machine state.
 
 mod location;
+mod manifest;
 
-pub(crate) use exchange::library::{
-    discover_manifests, load_manifest, require_unique_game_id, ManifestEntry,
+pub(crate) use manifest::{
+    discover_manifests, is_adf, load_manifest, require_unique_game_id, validate_disk_filename,
+    LibraryGameLocation, ManifestEntry,
 };
-pub use exchange::library::{relative_asset, GameDisk, GameManifest, GameStartState};
-use exchange::media::LibraryGameLocation;
+pub use manifest::{relative_asset, GameDisk, GameManifest, GameStartState};
 use std::path::{Path, PathBuf};
 
 #[derive(Debug, Clone)]

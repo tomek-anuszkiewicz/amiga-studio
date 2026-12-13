@@ -38,11 +38,9 @@ struct FpsWorker {
 impl FpsWorker {
     fn new(fixture: NativeFixture) -> Self {
         // Commands and replies stay live while the test holds the guest at a fixed CCK.
-        let startup = Startup {
-            view: ViewMode::ScreenOnly,
-            execution_gate: Some(ExecutionGate::closed()),
-            ..Startup::default().with_native_fixture(fixture)
-        };
+        let mut startup = Startup::default().with_native_fixture(fixture);
+        startup.view = ViewMode::ScreenOnly;
+        startup.execution_gate = Some(ExecutionGate::closed());
         let (mut frontend, ends) = queues(Wake::new(|_| {}));
         let lifecycle = start(ends, startup).unwrap();
         let event = next_event(&mut frontend);
@@ -218,8 +216,8 @@ fn paused_game_reads_the_three_final_mixed_load_fps_counters() {
 }
 
 #[cfg(all(feature = "fps-benchmark", not(target_arch = "wasm32")))]
-fn floppy_write_owner(idle: u16, gate_open: bool) -> (FpsWorker, tempfile::TempDir) {
-    use exchange::media::DiskFile;
+fn floppy_write_owner(idle: u16, gate_open: bool) -> (gui::EmulatorApp, tempfile::TempDir) {
+    use gui::disk_storage::disk_file;
 
     let media = tempfile::tempdir().unwrap();
     let disk = media.path().join("private.adf");
@@ -231,15 +229,18 @@ fn floppy_write_owner(idle: u16, gate_open: bool) -> (FpsWorker, tempfile::TempD
     for (offset, value) in guest.into_iter().enumerate() {
         fixture = fixture.memory(0x3000 + 2 * offset as u32, &value.to_be_bytes());
     }
-    let mut owner = FpsWorker::new(fixture);
-    for (index, command) in [
+    let mut startup = Startup::default().with_native_fixture(fixture);
+    startup.view = ViewMode::ScreenOnly;
+    startup.execution_gate = Some(ExecutionGate::closed());
+    let mut app = gui::EmulatorApp::with_startup(startup);
+    for command in [
         HostCommand::MountDisk {
             read_only: true,
             drive: 0,
-            bytes: None,
+            prepared: None,
             disk_id: Some("private".into()),
             name: Some("private.adf".into()),
-            file: Some(DiskFile::native(disk)),
+            file: Some(disk_file(disk)),
         },
         HostCommand::SetDiskReadOnly {
             drive: 0,
@@ -248,13 +249,10 @@ fn floppy_write_owner(idle: u16, gate_open: bool) -> (FpsWorker, tempfile::TempD
         HostCommand::Run,
         HostCommand::Faster,
         HostCommand::Faster,
-    ]
-    .into_iter()
-    .enumerate()
-    {
-        owner.execute(index as u64 + 1, command).value.unwrap();
+    ] {
+        common::command(&mut app, command).value.unwrap();
     }
-    (owner, media)
+    (app, media)
 }
 
 #[cfg(all(feature = "fps-benchmark", not(target_arch = "wasm32")))]
@@ -265,11 +263,11 @@ fn floppy_observation_reads_the_guest_and_leaves_playback_and_write_gate_alone()
     use exchange::fps::{FpsObservation, FpsValue};
 
     let observe = || HostCommand::Observe(HostObservation::Fps(FpsObservation::Floppy));
-    let (mut owner, _media) = floppy_write_owner(1, true);
-    let before = owner.status;
+    let (mut app, _media) = floppy_write_owner(1, true);
+    let before = app.host.status;
     assert!(before.running);
     assert!(before.drives[0].write_access);
-    let reply = owner.execute(6, observe());
+    let reply = common::command(&mut app, observe());
     assert_eq!(reply.status, before);
     let HostValue::Fps(FpsValue::Floppy(first)) = reply.value.unwrap() else {
         panic!("Expected floppy observation");
@@ -280,7 +278,7 @@ fn floppy_observation_reads_the_guest_and_leaves_playback_and_write_gate_alone()
     assert!(first.write_idle && first.write_gate_open);
     assert!(!first.ready && !first.write_protected && !first.write_pending);
     std::thread::sleep(Duration::from_millis(1));
-    let reply = owner.execute(7, observe());
+    let reply = common::command(&mut app, observe());
     assert_eq!(reply.status.field_number, before.field_number);
     assert!(
         matches!(reply.value, Ok(HostValue::Fps(FpsValue::Floppy(second)))
@@ -295,9 +293,12 @@ fn floppy_write_pause_requires_both_guest_idle_and_a_closed_write_gate() {
 
     for (idle, gate_open, expected_pause) in [(0, false, false), (1, true, false), (1, false, true)]
     {
-        let (mut owner, _media) = floppy_write_owner(idle, gate_open);
-        let before = owner.status;
-        let reply = owner.execute(6, HostCommand::Fps(FpsCommand::PauseBetweenFloppyWrites));
+        let (mut app, _media) = floppy_write_owner(idle, gate_open);
+        let before = app.host.status;
+        let reply = common::command(
+            &mut app,
+            HostCommand::Fps(FpsCommand::PauseBetweenFloppyWrites),
+        );
         assert!(
             matches!(reply.value, Ok(HostValue::Fps(FpsValue::FloppyPauseRequested(requested)))
             if requested == expected_pause)
@@ -317,8 +318,8 @@ fn floppy_game_requires_write_access_and_waits_for_publication_after_pausing() {
     use exchange::fps::{validate_writable_df0, FloppyFpsObservation};
     use gui::session::stopped_floppy_flushed;
 
-    let (owner, _media) = floppy_write_owner(1, false);
-    let mut status = owner.status;
+    let (app, _media) = floppy_write_owner(1, false);
+    let mut status = app.host.status;
     assert!(validate_writable_df0(status).is_ok());
     let writable = status.drives[0];
     for drive in [

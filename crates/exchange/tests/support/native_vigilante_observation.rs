@@ -2,9 +2,8 @@
 
 use super::MachineOwner;
 use crate::commands::ViewMode;
-use config::{A500Config, VideoStandard};
+use crate::media::MachineSetup;
 use machine_loop::A500Machine;
-use save_state::machine::{DeviceKind, MachineSetup};
 use std::{fs, io, path::PathBuf};
 
 #[derive(Debug)]
@@ -49,17 +48,12 @@ impl Checkpoint {
 }
 
 impl MachineOwner {
-    pub(crate) fn for_vigilante_checkpoint(directory: PathBuf, cck: u64) -> Result<Self, String> {
-        let image =
-            |name| fs::read(directory.join(name)).map_err(|error| format!("{name}: {error}"));
-        let prepared = MachineSetup {
-            config: A500Config::standard_1mb(VideoStandard::Pal),
-            ports: [DeviceKind::Mouse, DeviceKind::Joystick],
-            drives: [true, false, false, false],
-            rom: image("kickstart.rom")?,
-            disks: [Some(image("mounted.adf")?), None, None, None],
-        }
-        .prepare()?;
+    pub(crate) fn for_vigilante_checkpoint(
+        directory: PathBuf,
+        cck: u64,
+        boot: MachineSetup,
+    ) -> Result<Self, String> {
+        let prepared = boot.into_core()?.prepare()?;
         let mut machine = prepared.machine;
         machine.rtc.set_time(631_152_000);
         machine.floppy.drive_mut(0).write_protected = true;

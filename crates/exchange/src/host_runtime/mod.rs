@@ -10,6 +10,7 @@ use browser::Worker;
 use native_worker::Worker;
 use std::sync::atomic::Ordering;
 
+pub use crate::host::disk_dispatch::{MediaEvent, MediaHost, MediaResponder};
 pub use crate::host::FrameReady;
 pub use crate::shared::queues::{
     queues, CommandSender, EventReceiver, Frontend, HostBusy, HostInputSender, HostRuntimeError,
@@ -36,6 +37,15 @@ pub struct Lifecycle {
 }
 
 pub fn start(ends: WorkerEnds, startup: Startup) -> Result<Lifecycle, HostRuntimeError> {
+    start_with_media(ends, startup, crate::host::disk_dispatch::NoMediaHost)
+}
+
+/// Start the worker and deliver storage requests and recordings to its host.
+pub fn start_with_media(
+    ends: WorkerEnds,
+    startup: Startup,
+    media: impl MediaHost,
+) -> Result<Lifecycle, HostRuntimeError> {
     let WorkerEnds { ports, wake } = ends;
     let shared = ports.commands.0.clone();
     #[cfg(all(not(target_arch = "wasm32"), feature = "native-test-observation"))]
@@ -46,7 +56,7 @@ pub fn start(ends: WorkerEnds, startup: Startup) -> Result<Lifecycle, HostRuntim
     if let Some(trace) = startup.adf_trace.clone() {
         let _ = shared.adf_trace.set(trace);
     }
-    let worker = Worker::start(startup, ports, wake)?;
+    let worker = Worker::start(startup, ports, wake, media)?;
     Ok(Lifecycle { shared, worker })
 }
 
@@ -83,10 +93,10 @@ impl Drop for Lifecycle {
 #[cfg(not(target_arch = "wasm32"))]
 mod native_worker {
     use super::{
-        HostInputSender, HostRuntimeError, Ordering, SharedHost, Startup, Wake, WorkerPorts,
-        NATIVE_GAMEPADS,
+        HostInputSender, HostRuntimeError, MediaHost, Ordering, SharedHost, Startup, Wake,
+        WorkerPorts, NATIVE_GAMEPADS,
     };
-    use crate::host::disk_dispatch::{dispatch_media_reads, dispatch_tracks};
+    use crate::host::disk_dispatch::dispatch_media;
     use crate::host::floppy_log;
     use crate::worker::{WorkerLoop, WorkerWait};
     #[cfg(panic = "abort")]
@@ -118,6 +128,7 @@ mod native_worker {
             mut startup: Startup,
             ports: WorkerPorts,
             context: Wake,
+            mut media: impl MediaHost,
         ) -> Result<Self, HostRuntimeError> {
             let shared = ports.commands.0.clone();
             let directory = startup.floppy_log_directory.take();
@@ -135,9 +146,10 @@ mod native_worker {
                             worker.attach_floppy_log(log.queue);
                             log.task
                         });
-                        run_native(worker, ports, &context, log_task);
+                        run_native(worker, ports, &context, log_task, &mut media);
                         Ok::<_, String>(())
                     }));
+                    media.stopped();
                     match result {
                         Ok(Ok(())) => {}
                         Ok(Err(message)) => shared.failure.record(message),
@@ -176,17 +188,16 @@ mod native_worker {
         ports: WorkerPorts,
         context: &Wake,
         mut log_task: Option<floppy_log::LogTask>,
+        media: &mut impl MediaHost,
     ) {
         let shared = &ports.events.0;
-        let mut storage = crate::host::media::DiskWriteService::default();
         let clock = std::time::Instant::now();
         loop {
             let started = std::time::Instant::now();
             let (notify, wait) = worker.tick(&ports, clock.elapsed().as_secs_f64(), || {
                 started.elapsed().as_secs_f64()
             });
-            dispatch_media_reads(shared);
-            dispatch_tracks(shared, &mut storage);
+            dispatch_media(shared, media);
             if let Some(log_task) = &mut log_task {
                 log_task.start_if_queued();
             }
@@ -219,9 +230,9 @@ pub use browser::host_now;
 pub(crate) use browser::observe_disk_recording_gates;
 #[cfg(target_arch = "wasm32")]
 pub use browser::{
-    host_release_pending, host_window_active, package_overlapping, package_save, package_task,
-    poll_package_task, register_package, register_packaged_disk, take_pointer_capture_loss,
-    toggle_game_fullscreen,
+    host_release_pending, host_window_active, package_disk_storage, package_overlapping,
+    package_save, package_task, poll_package_task, register_package, register_packaged_disk,
+    take_pointer_capture_loss, toggle_game_fullscreen,
 };
 
 #[cfg(all(

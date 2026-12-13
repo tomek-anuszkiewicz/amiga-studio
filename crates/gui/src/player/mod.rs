@@ -43,7 +43,7 @@ pub struct SessionDisk {
     pub label: String,
     pub read_only: bool,
     pub bytes: Option<Vec<u8>>,
-    pub file: Option<crate::host_commands::DiskFile>,
+    pub file: Option<exchange::media::DiskSource>,
 }
 
 /// Real running time since the last Game autosave. The first observation after
@@ -360,7 +360,7 @@ impl EmulatorApp {
             .zip(id.as_ref())
             .map(|(game, disk_id)| HostCommand::MountLibraryDisk {
                 drive,
-                game: crate::host_commands::LibraryDiskLocation::new(game.location()),
+                game_id: self.host.disk_host.register_library_game(game.location()),
                 disk_id: disk_id.clone(),
                 name: name.clone(),
             });
@@ -368,8 +368,14 @@ impl EmulatorApp {
             drive,
             disk_id: id.clone(),
             name,
-            bytes: selection.and_then(|disk| disk.bytes.clone()),
-            file: selection.and_then(|disk| disk.file.clone()),
+            prepared: None,
+            file: selection.and_then(|disk| {
+                disk.file.or_else(|| {
+                    disk.bytes.clone().map(|bytes| {
+                        crate::disk_storage::disk_image(bytes, Some(disk.label.clone()))
+                    })
+                })
+            }),
             read_only: selection.is_none_or(|disk| disk.read_only),
         };
         #[cfg(not(target_arch = "wasm32"))]

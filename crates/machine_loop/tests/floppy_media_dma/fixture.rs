@@ -47,6 +47,15 @@ pub fn align_to_index(m: &mut A500Machine, standard: VideoStandard) {
     m.floppy.rebase_cck(m.cck);
 }
 
+/// Keep the penultimate DMA word near the same Agnus request slot when
+/// changing the fixture from 100,000 uniform cells to seven-CCK cells.
+pub fn sector_dma_phase(standard: VideoStandard, uniform_phase: u16, trailing_bit: u32) -> u16 {
+    let turn = standard.color_clock_hz() / 5;
+    let uniform_cck = (trailing_bit * turn).div_ceil(100_000);
+    let sector_cck = trailing_bit * 7 + (turn % 7) / 2;
+    uniform_phase + (uniform_cck - sector_cck) as u16
+}
+
 pub fn start_dma(m: &mut A500Machine, address: u16, length: u16, sync: u16) {
     assert!(m
         .memory_bus()

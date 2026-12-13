@@ -1,31 +1,41 @@
-//! Manage mounted player media, source access, and write protection.
+//! Manage mounted player media and its detached storage authorization.
 
 use super::MachineOwner;
-use crate::commands::{DiskFile, GameStartup};
-use crate::media::MachineSetup;
+use crate::commands::{FrontendEvent, GameStartup, MediaPrepared};
+use crate::machine_config::VideoStandard;
+use crate::media::{DiskBinding, DiskBindingId, DiskSource, MachineSetup, PreparedDisk};
 use crate::save_metadata::SaveAssociation;
-use crate::shared::storage::{BoundAdf, OpenedAdf, PreparedMedia};
+use crate::shared::storage::PreparedMedia;
 use config::FLOPPY_DRIVE_COUNT;
-use floppy_image::validate_adf;
-use floppy_image::DiskImageFormats;
 use machine_loop::A500Machine;
 use save_state::machine;
-use save_state::SourceImage;
 
-mod read_plan;
-pub(super) use read_plan::read_adf;
 #[cfg(not(target_arch = "wasm32"))]
 mod library;
+mod read_plan;
 mod restore;
-#[cfg(all(test, not(target_arch = "wasm32")))]
+pub(super) use restore::RestoreDisks;
+#[cfg(all(not(target_arch = "wasm32"), feature = "native-test-observation"))]
 #[path = "../../../../tests/support/test_player_drives.rs"]
 mod test_player_drives;
+#[cfg(all(not(target_arch = "wasm32"), feature = "native-test-observation"))]
+pub use test_player_drives::run_player_disk_scenario;
 mod writes;
-use crate::shared::storage::{ClosedTrack, WriteMount};
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+#[path = "../../../../tests/support/recording_boundary_fixture.rs"]
+mod recording_boundary_fixture;
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+#[path = "../../../../tests/support/worker_drive_media.rs"]
+mod worker_drive_media;
+
+use crate::commands::CompletedTrack;
 use std::collections::BTreeMap;
-use writes::OutstandingWrites;
+use writes::{OutstandingWrites, WriteMount};
 
 type DriveArray<T> = [T; FLOPPY_DRIVE_COUNT];
+type OpenDisk = (Option<PreparedDisk>, Option<DiskBinding>);
 
 #[derive(Debug)]
 pub(super) struct PlayerDisks {
@@ -33,38 +43,14 @@ pub(super) struct PlayerDisks {
     pub(super) managed: DriveArray<bool>,
     pub(super) write_failed: DriveArray<bool>,
     settling_write_protection: DriveArray<bool>,
-    mounted: DriveArray<Option<BoundAdf>>,
-    // Keep the grid used to prepare the mounted tracks when a file is reopened.
-    mounted_formats: DiskImageFormats,
-    authorized: Vec<(String, BoundAdf)>,
+    mounted: DriveArray<Option<DiskBinding>>,
+    authorized: Vec<(String, DiskSource)>,
     mounts: DriveArray<Option<WriteMount>>,
     next_mount: u64,
     outstanding: BTreeMap<u64, OutstandingWrites>,
-    staged: Vec<ClosedTrack>,
-    ready: Vec<ClosedTrack>,
-}
-
-type OpenDisk = (Option<SourceImage>, Option<BoundAdf>);
-
-fn source_locator(
-    game_id: Option<&str>,
-    disk_id: Option<&str>,
-    name: Option<String>,
-    file: Option<&DiskFile>,
-) -> Result<Option<String>, String> {
-    if game_id.is_some() {
-        return Ok(disk_id.map(str::to_owned));
-    }
-    #[cfg(not(target_arch = "wasm32"))]
-    if let Some(file) = file {
-        return file
-            .locator()
-            .map(|path| Some(path.to_owned()))
-            .ok_or_else(|| "The ADF path cannot be represented in a save file".into());
-    }
-    #[cfg(target_arch = "wasm32")]
-    let _ = file;
-    Ok(name)
+    staged: Vec<CompletedTrack>,
+    ready: Vec<CompletedTrack>,
+    lifecycle: Vec<FrontendEvent>,
 }
 
 impl PlayerDisks {
@@ -78,36 +64,31 @@ impl PlayerDisks {
             write_failed: [false; FLOPPY_DRIVE_COUNT],
             settling_write_protection: [false; FLOPPY_DRIVE_COUNT],
             mounted: Default::default(),
-            mounted_formats: Default::default(),
             authorized: Vec::new(),
             mounts: Default::default(),
             next_mount: 0,
             outstanding: BTreeMap::new(),
             staged: Vec::new(),
             ready: Vec::new(),
+            lifecycle: Vec::new(),
         }
     }
 
-    fn authorize(&mut self, id: Option<&str>, file: Option<&BoundAdf>) {
-        if let (Some(id), Some(file)) = (id, file) {
+    fn authorize(&mut self, id: Option<&str>, source: Option<DiskSource>) {
+        if let (Some(id), Some(source)) = (id, source) {
             if let Some((_, existing)) = self.authorized.iter_mut().find(|(key, _)| key == id) {
-                *existing = file.authorization_copy();
+                *existing = source;
             } else {
-                self.authorized
-                    .push((id.to_owned(), file.authorization_copy()));
+                self.authorized.push((id.to_owned(), source));
             }
         }
     }
 
-    fn authorized(&self, id: Option<&str>) -> Option<&BoundAdf> {
+    fn authorized_file(&self, id: Option<&str>) -> Option<DiskSource> {
         self.authorized
             .iter()
             .find(|(key, _)| Some(key.as_str()) == id)
-            .map(|(_, file)| file)
-    }
-
-    fn authorized_file(&self, id: Option<&str>) -> Option<&DiskFile> {
-        self.authorized(id).map(|file| &file.file)
+            .map(|(_, source)| *source)
     }
 
     pub(super) fn write_source(&self, drive: usize) -> bool {
@@ -117,27 +98,32 @@ impl PlayerDisks {
     pub(super) fn write_access(&self, drive: usize) -> bool {
         self.mounted[drive]
             .as_ref()
-            .is_some_and(|file| file.writable)
+            .is_some_and(|binding| binding.writable)
     }
 
     fn resolve(
-        file: Option<&DiskFile>,
-        bytes: Option<Vec<u8>>,
-        name: Option<String>,
-        opened: Option<OpenedAdf>,
+        source: Option<DiskSource>,
+        prepared: Option<PreparedDisk>,
+        opened: Option<MediaPrepared>,
     ) -> Result<OpenDisk, String> {
-        if file.is_some() {
+        if let Some(source) = source {
             let opened = opened.ok_or("The host did not prepare this disk")?;
-            return Ok((
-                Some(SourceImage {
-                    name,
-                    bytes: opened.bytes,
-                }),
-                Some(opened.binding),
-            ));
+            if opened
+                .binding
+                .as_ref()
+                .is_none_or(|binding| binding.source != source)
+            {
+                return Err("The disk source reply does not match the request".into());
+            }
+            return resolve_opened(opened);
         }
-        Ok((bytes.map(|bytes| SourceImage { name, bytes }), None))
+        Ok((prepared, None))
     }
+}
+
+fn resolve_opened(opened: MediaPrepared) -> Result<OpenDisk, String> {
+    let disk = opened.disk.ok_or("The host did not prepare any tracks")?;
+    Ok((Some(disk), opened.binding))
 }
 
 impl MachineOwner {
@@ -160,30 +146,101 @@ impl MachineOwner {
         }
     }
 
-    pub(super) fn start_disk_bindings(
-        &mut self,
-        bindings: DriveArray<Option<BoundAdf>>,
-        formats: DiskImageFormats,
-    ) {
-        self.disks.authorized.clear();
-        self.install_disk_bindings(bindings, formats);
+    pub(super) fn video_standard(&self) -> VideoStandard {
+        VideoStandard::from_core(self.machine.config.video_standard())
     }
 
-    pub(super) fn install_disk_bindings(
+    pub(in crate::worker) fn set_startup_bindings(
         &mut self,
-        bindings: DriveArray<Option<BoundAdf>>,
-        formats: DiskImageFormats,
-    ) {
-        for (id, binding) in self.association.mounted.iter().zip(&bindings) {
-            self.disks.authorize(id.as_deref(), binding.as_ref());
+        bindings: DriveArray<Option<DiskBinding>>,
+    ) -> Result<(), String> {
+        for (drive, binding) in bindings.iter().enumerate() {
+            if binding.is_some() && !self.machine.floppy.drive(drive).disk_inserted {
+                return Err(format!("Storage binding has no mounted disk in DF{drive}"));
+            }
+            check_unique_mount(
+                drive,
+                binding.as_ref(),
+                bindings.each_ref().map(Option::as_ref),
+            )?;
+            if binding.is_some() {
+                self.disks.managed[drive] = true;
+            }
         }
-        for drive in 0..FLOPPY_DRIVE_COUNT {
+        self.install_disk_bindings(bindings);
+        Ok(())
+    }
+
+    pub(super) fn start_disk_bindings(&mut self, bindings: DriveArray<Option<DiskBinding>>) {
+        self.disks.authorized.clear();
+        self.install_disk_bindings(bindings);
+    }
+
+    pub(super) fn install_disk_bindings(&mut self, bindings: DriveArray<Option<DiskBinding>>) {
+        for (drive, binding) in bindings.into_iter().enumerate() {
             self.disks.invalidate_mount(drive);
+            self.set_disk_binding(drive, binding);
         }
-        self.disks.mounted = bindings;
         self.disks.write_failed.fill(false);
-        self.disks.mounted_formats = formats;
         self.refresh_disk_protection();
+    }
+
+    fn set_disk_binding(&mut self, drive: usize, binding: Option<DiskBinding>) {
+        let disk_id = self.association.mounted[drive].as_deref();
+        self.disks
+            .authorize(disk_id, binding.as_ref().map(|binding| binding.source));
+        self.disks.mounted[drive] = binding;
+        if self.disks.mounted[drive].is_some() {
+            let locator = self.sources.disks[drive]
+                .as_ref()
+                .and_then(|disk| disk.locator.as_deref());
+            self.disks.mount_for_write(drive, disk_id, locator);
+        }
+    }
+
+    pub(in crate::worker) fn warn_about_disk_clock(&mut self, drive: usize, mismatch: bool) {
+        if mismatch {
+            let (prepared, receiving) = match self.video_standard() {
+                VideoStandard::Pal => ("NTSC", "PAL"),
+                VideoStandard::Ntsc => ("PAL", "NTSC"),
+            };
+            self.disks.lifecycle.push(FrontendEvent::MediaClockWarning {
+                drive,
+                message: format!(
+                    "This disk has tracks prepared for {prepared}. The machine uses {receiving}. Disk access may behave differently."
+                ),
+            });
+        }
+    }
+
+    pub(in crate::worker) fn warn_about_disk_clocks(&mut self, mismatches: DriveArray<bool>) {
+        for (drive, mismatch) in mismatches.into_iter().enumerate() {
+            self.warn_about_disk_clock(drive, mismatch);
+        }
+    }
+
+    pub(crate) fn take_disk_lifecycle(&mut self) -> Vec<FrontendEvent> {
+        let events = std::mem::take(&mut self.disks.lifecycle);
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(log) = &self.floppy_log {
+            for event in &events {
+                if let FrontendEvent::MediaClockWarning { drive, message } = event {
+                    let _ = log.try_send(crate::commands::FloppyLogEntry::ClockWarning {
+                        drive: *drive,
+                        message: message.clone(),
+                    });
+                }
+            }
+        }
+        events
+    }
+
+    pub(crate) fn has_disk_binding(&self, id: DiskBindingId) -> bool {
+        self.disks
+            .mounted
+            .iter()
+            .flatten()
+            .any(|binding| binding.id == id)
     }
 
     pub(super) fn resolve_launch_media(
@@ -191,104 +248,98 @@ impl MachineOwner {
         setup: &mut MachineSetup,
         association: &SaveAssociation,
         disk_names: &mut DriveArray<Option<String>>,
-        disk_files: &DriveArray<Option<DiskFile>>,
+        disk_files: DriveArray<Option<DiskSource>>,
         opened: &mut PreparedMedia,
-    ) -> Result<DriveArray<Option<BoundAdf>>, String> {
-        let mut bindings = DriveArray::<Option<BoundAdf>>::default();
-        for (index, file) in disk_files.iter().enumerate() {
-            let name = disk_names[index].clone();
-            if let Some(file) = file {
-                let (source, binding) =
-                    PlayerDisks::resolve(Some(file), None, None, opened.drives[index].take())
-                        .map_err(|error| {
-                            if association.game_id.is_some() {
-                                let name = name.as_deref().unwrap_or("ADF");
-                                format!("Startup disk {name} for DF{index} is unavailable: {error}")
-                            } else {
-                                format!("Could not open DF{index}: {error}")
-                            }
-                        })?;
-                setup.disks[index] = source.map(|source| source.bytes);
-                check_unique_mount(
-                    index,
-                    binding.as_ref(),
-                    bindings.each_ref().map(Option::as_ref),
-                )?;
-                bindings[index] = binding;
-            }
-            disk_names[index] = source_locator(
-                association.game_id.as_deref(),
-                association.mounted[index].as_deref(),
-                name,
-                file.as_ref(),
+    ) -> Result<DriveArray<Option<DiskBinding>>, String> {
+        let mut bindings = DriveArray::<Option<DiskBinding>>::default();
+        for (drive, file) in disk_files.into_iter().enumerate() {
+            let name = &mut disk_names[drive];
+            let (mut disk, binding) =
+                PlayerDisks::resolve(file, setup.disks[drive].take(), opened.drives[drive].take())
+                    .map_err(|error| {
+                        let name = name.as_deref().unwrap_or("ADF");
+                        format!("Startup disk {name} for DF{drive} is unavailable: {error}")
+                    })?;
+            check_unique_mount(
+                drive,
+                binding.as_ref(),
+                bindings.each_ref().map(Option::as_ref),
             )?;
+            if let Some(disk) = &mut disk {
+                disk.name = if association.game_id.is_some() {
+                    association.mounted[drive].clone()
+                } else {
+                    disk.name.take().or_else(|| name.clone())
+                };
+                *name = disk.name.clone();
+            }
+            setup.disks[drive] = disk;
+            bindings[drive] = binding;
         }
         Ok(bindings)
     }
 
-    fn same_mounted_disk(&self, drive: usize, id: Option<&str>, file: Option<&DiskFile>) -> bool {
+    fn same_mounted_disk(
+        &self,
+        drive: usize,
+        id: Option<&str>,
+        source: Option<DiskSource>,
+    ) -> bool {
         id.is_some()
             && self.association.mounted[drive].as_deref() == id
             && self.machine.floppy.drive(drive).disk_inserted
-            && file.is_none_or(|file| {
+            && source.is_none_or(|source| {
                 self.disks.mounted[drive]
                     .as_ref()
-                    .is_some_and(|known| known.file == *file)
+                    .is_some_and(|known| known.source == source)
             })
     }
 
     pub(super) fn mount_player_disk(
         &mut self,
         drive: usize,
-        bytes: Option<Vec<u8>>,
+        prepared: Option<PreparedDisk>,
         disk_id: Option<String>,
         name: Option<String>,
-        file: Option<DiskFile>,
+        source: Option<DiskSource>,
         read_only: bool,
-        opened: Option<OpenedAdf>,
+        opened: Option<MediaPrepared>,
     ) -> Result<(), String> {
         self.check_disk_drive(drive)?;
-        if self.same_mounted_disk(drive, disk_id.as_deref(), file.as_ref()) {
+        if self.same_mounted_disk(drive, disk_id.as_deref(), source) {
             return Ok(());
         }
         if disk_id.is_none()
-            && bytes.is_none()
-            && file.is_none()
+            && prepared.is_none()
+            && source.is_none()
             && !self.machine.floppy.drive(drive).disk_inserted
         {
             return Ok(());
         }
-        let label = name.as_deref().or(disk_id.as_deref());
+        let label = name.clone().or_else(|| disk_id.clone());
         self.eject_for_replacement(drive)
-            .map_err(|error| mount_rejection(drive, label, error))?;
-        let file = file.or_else(|| self.disks.authorized_file(disk_id.as_deref()).cloned());
-        if disk_id.is_none() && bytes.is_none() && file.is_none() {
+            .map_err(|error| mount_rejection(drive, label.as_deref(), error))?;
+        let source = source.or_else(|| self.disks.authorized_file(disk_id.as_deref()));
+        if disk_id.is_none() && prepared.is_none() && source.is_none() {
             return Ok(());
         }
-        let label = label.map(str::to_owned);
-        self.mount_disk_source(drive, bytes, disk_id, name, file, read_only, opened)
+        PlayerDisks::resolve(source, prepared, opened)
+            .and_then(|(disk, binding)| {
+                self.mount_disk_source(drive, disk_id, name, read_only, disk, binding)
+            })
             .map_err(|error| mount_rejection(drive, label.as_deref(), error))
     }
 
     fn mount_disk_source(
         &mut self,
         drive: usize,
-        bytes: Option<Vec<u8>>,
         disk_id: Option<String>,
         name: Option<String>,
-        file: Option<DiskFile>,
         read_only: bool,
-        opened: Option<OpenedAdf>,
+        prepared: Option<PreparedDisk>,
+        binding: Option<DiskBinding>,
     ) -> Result<(), String> {
-        let file = file.as_ref();
-        let locator = source_locator(
-            self.association.game_id.as_deref(),
-            disk_id.as_deref(),
-            name,
-            file,
-        )?;
-        let (source, binding) = PlayerDisks::resolve(file, bytes, locator, opened)?;
-        if disk_id.is_some() && source.is_none() {
+        if disk_id.is_some() && prepared.is_none() {
             return Err("The disk source is unavailable. Return to setup.".into());
         }
         check_unique_mount(
@@ -296,19 +347,30 @@ impl MachineOwner {
             binding.as_ref(),
             self.disks.mounted.each_ref().map(Option::as_ref),
         )?;
-        let disk = source.map(machine::prepare_disk).transpose()?;
-        self.disks.mounted_formats[drive] =
-            machine::mount_prepared(&mut self.machine, &mut self.sources, drive, disk)?;
-        self.disks.authorize(disk_id.as_deref(), binding.as_ref());
-        self.disks.mounted[drive] = binding;
+        let mismatch = prepared
+            .as_ref()
+            .is_some_and(|disk| disk.uses_different_clock(self.video_standard()));
+        let disk = prepared
+            .map(|mut disk| {
+                disk.name = if self.association.game_id.is_some() {
+                    disk_id.clone()
+                } else {
+                    disk.name.or(name)
+                };
+                disk.into_core()
+            })
+            .transpose()?;
+        machine::mount_prepared(&mut self.machine, &mut self.sources, drive, disk)?;
         self.disks.managed[drive] = true;
         self.disks.read_only[drive] = read_only;
         self.association.mounted[drive] = disk_id;
+        self.set_disk_binding(drive, binding);
         self.refresh_disk_protection();
+        self.warn_about_disk_clock(drive, mismatch);
         Ok(())
     }
 
-    pub(super) fn eject_for_replacement(&mut self, drive: usize) -> Result<(), String> {
+    fn eject_for_replacement(&mut self, drive: usize) -> Result<(), String> {
         self.check_disk_drive(drive)?;
         if self.machine.floppy.drive(drive).disk_inserted {
             self.machine.floppy.finish_floppy_recording(drive);
@@ -322,7 +384,6 @@ impl MachineOwner {
         } else if !self.machine.floppy.drive(drive).connected {
             return Err(format!("DF{drive} is disconnected in this session"));
         }
-        self.disks.mounted_formats[drive] = None;
         self.disks.mounted[drive] = None;
         self.disks.write_failed[drive] = false;
         self.disks.managed[drive] = true;
@@ -335,7 +396,7 @@ impl MachineOwner {
         &mut self,
         drive: usize,
         read_only: bool,
-        opened: Option<OpenedAdf>,
+        opened: Option<MediaPrepared>,
     ) -> Result<(), String> {
         self.check_disk_drive(drive)?;
         let physical = self.machine.floppy.drive(drive);
@@ -346,10 +407,24 @@ impl MachineOwner {
         if !read_only && !was_write_protected && !self.disks.read_only[drive] {
             return Ok(());
         }
-        if read_only || was_write_protected {
-            self.change_disk_write_access(drive, !read_only, opened)?;
+        if let Some(current) = &self.disks.mounted[drive] {
+            let revised = opened
+                .and_then(|opened| opened.binding)
+                .ok_or_else(|| format!("The host did not refresh access for DF{drive}"))?;
+            if !current.same_file(&revised) {
+                return Err(format!(
+                    "The original file for DF{drive} was replaced. Eject and reinsert the disk."
+                ));
+            }
+            #[cfg(target_arch = "wasm32")]
+            if !read_only && !revised.writable {
+                return Err(format!("The ADF in DF{drive} does not allow writing"));
+            }
+            self.disks.invalidate_mount(drive);
+            self.set_disk_binding(drive, Some(revised));
+        } else if !read_only {
+            return Err(format!("DF{drive} has no writable ADF file"));
         }
-        self.disks.invalidate_mount(drive);
         self.disks.read_only[drive] = read_only;
         self.refresh_disk_protection();
         let mut physical = self.machine.floppy.drive_mut(drive);
@@ -359,74 +434,11 @@ impl MachineOwner {
         Ok(())
     }
 
-    #[cfg(not(target_arch = "wasm32"))]
-    fn change_disk_write_access(
-        &mut self,
-        drive: usize,
-        writable: bool,
-        opened: Option<OpenedAdf>,
-    ) -> Result<(), String> {
-        let binding = self.disks.mounted[drive].as_mut();
-        if writable {
-            let binding = binding.ok_or_else(|| format!("DF{drive} has no writable ADF file"))?;
-            let error = |cause| {
-                format!(
-                    "Could not enable writes on DF{drive} ({}): {cause}",
-                    binding.name()
-                )
-            };
-            let reopened =
-                opened.ok_or_else(|| error("The host did not prepare this disk".to_owned()))?;
-            validate_adf(&reopened.bytes).map_err(error)?;
-            *binding = reopened.binding;
-        } else if let Some(binding) = binding {
-            binding.disable_write();
-        }
-        Ok(())
-    }
-
-    #[cfg(target_arch = "wasm32")]
-    fn change_disk_write_access(
-        &mut self,
-        drive: usize,
-        writable: bool,
-        opened: Option<OpenedAdf>,
-    ) -> Result<(), String> {
-        if !writable {
-            if let Some(binding) = &mut self.disks.mounted[drive] {
-                binding.release_write();
-            }
-            return Ok(());
-        }
-        let binding = self.disks.mounted[drive]
-            .as_ref()
-            .ok_or_else(|| format!("DF{drive} has no writable ADF file"))?;
-        let error = |error| format!("Could not open DF{drive} ({}): {error}", binding.name());
-        let reopened =
-            opened.ok_or_else(|| error("The browser did not prepare this disk".into()))?;
-        validate_adf(&reopened.bytes).map_err(error)?;
-        if !binding.same_file(&reopened.binding) {
-            return Err(format!(
-                "The original file for DF{drive} was replaced. Eject and reinsert the disk."
-            ));
-        }
-        if !reopened.binding.writable {
-            return Err(format!("The ADF in DF{drive} does not allow writing"));
-        }
-        self.disks.mounted[drive] = Some(reopened.binding);
-        Ok(())
-    }
-
     pub(super) fn release_disk_bindings(&mut self) {
         for drive in 0..FLOPPY_DRIVE_COUNT {
             self.disks.invalidate_mount(drive);
         }
-        #[cfg(not(target_arch = "wasm32"))]
         self.disks.mounted.fill_with(|| None);
-        #[cfg(target_arch = "wasm32")]
-        for binding in self.disks.mounted.iter_mut().flatten() {
-            binding.release_write();
-        }
         self.refresh_disk_protection();
     }
 
@@ -438,46 +450,43 @@ impl MachineOwner {
         if self.association.game_id.as_ref() != Some(&startup.game_id) {
             return Err("Startup disks belong to a different game".into());
         }
-        let ids = startup
-            .disks
-            .each_ref()
-            .map(|disk| disk.as_ref().map(|disk| disk.id.as_str()));
         let mut unchanged = [false; FLOPPY_DRIVE_COUNT];
-        let mut prepared: DriveArray<(Option<machine::PreparedDisk>, Option<BoundAdf>)> =
+        let mut clock_mismatches = [false; FLOPPY_DRIVE_COUNT];
+        let mut prepared: DriveArray<(Option<machine::PreparedDisk>, Option<DiskBinding>)> =
             Default::default();
-        for (drive, (disk, file)) in startup.disks.iter().zip(&startup.disk_files).enumerate() {
+        let mut ids = DriveArray::<Option<String>>::default();
+        for (drive, (disk, file)) in startup
+            .disks
+            .into_iter()
+            .zip(startup.disk_files)
+            .enumerate()
+        {
+            let id = disk.as_ref().map(|disk| disk.id.as_str());
             let physical = self.machine.floppy.drive(drive);
-            unchanged[drive] = self.same_mounted_disk(drive, ids[drive], file.as_ref())
+            unchanged[drive] = self.same_mounted_disk(drive, id, file)
                 || (disk.is_none() && !physical.disk_inserted);
-            let Some(disk) = disk else { continue };
-            if unchanged[drive] {
+            ids[drive] = id.map(str::to_owned);
+            let Some(disk) = disk.filter(|_| !unchanged[drive]) else {
                 continue;
-            }
+            };
             let label = disk.name.as_deref().unwrap_or(&disk.id);
             if !physical.connected {
-                return Err(format!(
-                    "Cannot mount startup disk {label} because DF{drive} is disconnected in this session"
-                ));
+                return Err(format!("Cannot mount startup disk {label} because DF{drive} is disconnected in this session"));
             }
-            let file = file
-                .as_ref()
-                .or_else(|| self.disks.authorized_file(Some(&disk.id)));
-            let (source, binding) = PlayerDisks::resolve(
-                file,
-                disk.bytes.clone(),
-                Some(disk.id.clone()),
-                opened.drives[drive].take(),
-            )
-            .map_err(|error| {
-                format!("Startup disk {label} for DF{drive} is unavailable: {error}")
-            })?;
-            let source = source
-                .ok_or_else(|| format!("Startup disk {label} for DF{drive} is unavailable"))?;
-            let disk = machine::prepare_disk(source)
+            let source = file.or_else(|| self.disks.authorized_file(Some(&disk.id)));
+            let (disk, binding) =
+                PlayerDisks::resolve(source, disk.prepared, opened.drives[drive].take()).map_err(
+                    |error| format!("Startup disk {label} for DF{drive} is unavailable: {error}"),
+                )?;
+            let mut disk =
+                disk.ok_or_else(|| format!("Startup disk {label} for DF{drive} is unavailable"))?;
+            disk.name = ids[drive].clone();
+            clock_mismatches[drive] = disk.uses_different_clock(self.video_standard());
+            let disk = disk
+                .into_core()
                 .map_err(|error| format!("Startup disk {label} for DF{drive}: {error}"))?;
             prepared[drive] = (Some(disk), binding);
         }
-        // Check the final drive set, including mounts that Reset keeps as they are.
         let final_bindings = std::array::from_fn(|drive| {
             if unchanged[drive] {
                 self.disks.mounted[drive].as_ref()
@@ -488,21 +497,20 @@ impl MachineOwner {
         for (drive, (_, binding)) in prepared.iter().enumerate() {
             check_unique_mount(drive, binding.as_ref(), final_bindings)?;
         }
+        self.association.mounted = ids;
         for (drive, (disk, binding)) in prepared.into_iter().enumerate() {
             if unchanged[drive] {
                 continue;
             }
-            self.disks.mounted_formats[drive] =
-                machine::mount_prepared(&mut self.machine, &mut self.sources, drive, disk)?;
+            machine::mount_prepared(&mut self.machine, &mut self.sources, drive, disk)?;
             self.disks.invalidate_mount(drive);
-            self.disks.authorize(ids[drive], binding.as_ref());
-            self.disks.mounted[drive] = binding;
+            self.set_disk_binding(drive, binding);
             self.disks.write_failed[drive] = false;
             self.disks.managed[drive] = true;
             self.disks.read_only[drive] = startup.read_only[drive];
         }
-        self.association.mounted = startup.disks.map(|disk| disk.map(|disk| disk.id));
         self.refresh_disk_protection();
+        self.warn_about_disk_clocks(clock_mismatches);
         Ok(())
     }
 }
@@ -516,8 +524,8 @@ fn mount_rejection(drive: usize, name: Option<&str>, error: String) -> String {
 
 fn check_unique_mount(
     drive: usize,
-    binding: Option<&BoundAdf>,
-    peers: DriveArray<Option<&BoundAdf>>,
+    binding: Option<&DiskBinding>,
+    peers: DriveArray<Option<&DiskBinding>>,
 ) -> Result<(), String> {
     let Some(binding) = binding else {
         return Ok(());
@@ -529,7 +537,7 @@ fn check_unique_mount(
     {
         return Err(format!(
             "DF{drive} cannot mount {} because DF{other} already uses the same disk",
-            binding.name()
+            binding.name
         ));
     }
     Ok(())

@@ -40,6 +40,8 @@ pub(super) fn connect_keyboard(wake: Wake, context: &egui::Context) -> Wake {
 extern "C" {
     #[wasm_bindgen(js_namespace = console, js_name = error)]
     fn console_error(message: &str);
+    #[wasm_bindgen(js_namespace = console, js_name = warn)]
+    pub(super) fn report_disk_clock_warning(message: &str);
 }
 
 pub(super) fn report_floppy_failure(failure: &StorageFailure) {

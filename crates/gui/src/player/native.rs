@@ -59,7 +59,7 @@ impl SessionDisk {
             label: disk.filename.clone(),
             bytes: None,
             read_only: !disk.allow_writing,
-            file: Some(crate::host_commands::DiskFile::native(path)),
+            file: Some(crate::disk_storage::disk_file(path)),
         })
     }
 }

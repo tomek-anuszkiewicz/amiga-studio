@@ -211,7 +211,12 @@ impl GameFps {
     }
 
     #[cfg(target_arch = "wasm32")]
-    pub(crate) fn record_mixed_load_package_launch(&mut self, generation: u64) {
+    pub(crate) fn awaits_browser_package(&self, game_id: &str) -> bool {
+        matches!(&self.stage, Stage::BrowserPackage { previous: None, input } if input.game_id == game_id)
+    }
+
+    #[cfg(target_arch = "wasm32")]
+    pub(crate) fn record_browser_package_launch(&mut self, generation: u64) {
         if let Stage::BrowserPackage { previous, .. } = &mut self.stage {
             previous.get_or_insert(generation);
         }

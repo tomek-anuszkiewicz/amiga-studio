@@ -2,11 +2,10 @@
 
 mod mount;
 
-use floppy_image::DiskImageFormats;
 use machine_loop::config::{A500Config, FLOPPY_DRIVE_COUNT};
 use machine_loop::game_ports::{Joystick, Mouse, PortDevice};
 use machine_loop::A500Machine;
-pub use mount::{mount, mount_prepared, mount_with_name, prepare_disk, PreparedDisk};
+pub use mount::{mount_prepared, PreparedDisk};
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -22,27 +21,18 @@ pub struct MachineSetup {
     pub ports: [DeviceKind; 2],
     pub drives: [bool; FLOPPY_DRIVE_COUNT],
     pub rom: Vec<u8>,
-    pub disks: [Option<Vec<u8>>; FLOPPY_DRIVE_COUNT],
+    pub disks: [Option<PreparedDisk>; FLOPPY_DRIVE_COUNT],
 }
 
 #[derive(Debug)]
 pub struct PreparedMachine {
     pub machine: Box<A500Machine>,
     pub sources: MediaSources,
-    pub disk_formats: DiskImageFormats,
 }
 
 impl MachineSetup {
-    /// Construction and all image preparation succeed before a live owner changes.
+    /// Builds a detached machine with the complete prepared disk assignment.
     pub fn prepare(self) -> Result<PreparedMachine, String> {
-        self.prepare_with_disk_names(&Default::default())
-    }
-
-    /// Include the player's disk label and drive in errors from image preparation.
-    pub fn prepare_with_disk_names(
-        self,
-        disk_names: &[Option<String>; FLOPPY_DRIVE_COUNT],
-    ) -> Result<PreparedMachine, String> {
         let mut machine = Box::new(A500Machine::new(self.config));
         let mut sources = MediaSources::default();
         install_rom(
@@ -56,24 +46,10 @@ impl MachineSetup {
         .map_err(|error| error.to_string())?;
         reconcile_ports(&mut machine, self.ports);
         machine.floppy.set_connections(self.drives)?;
-        let mut disk_formats = DiskImageFormats::default();
-        for (drive, bytes) in self.disks.into_iter().enumerate() {
-            let disk = bytes
-                .map(|bytes| prepare_disk(SourceImage { name: None, bytes }))
-                .transpose()
-                .map_err(|error| match &disk_names[drive] {
-                    Some(name) => {
-                        format!("Startup disk {name} for DF{drive} is an unsupported ADF: {error}")
-                    }
-                    None => error,
-                })?;
-            disk_formats[drive] = mount_prepared(&mut machine, &mut sources, drive, disk)?;
+        for (drive, disk) in self.disks.into_iter().enumerate() {
+            mount_prepared(&mut machine, &mut sources, drive, disk)?;
         }
-        Ok(PreparedMachine {
-            machine,
-            sources,
-            disk_formats,
-        })
+        Ok(PreparedMachine { machine, sources })
     }
 }
 
@@ -118,16 +94,23 @@ pub fn install_rom(
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SourceImage {
-    /// ROM display label or disk source locator supplied by the frontend.
+    /// ROM display label supplied by the frontend.
     pub name: Option<String>,
     pub bytes: Vec<u8>,
+}
+
+/// Identifies an available disk source without retaining its image or tracks.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DiskSource {
+    /// A named source uses a locator. An anonymous source resolves by drive.
+    pub locator: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct MediaSources {
     pub rom: Option<SourceImage>,
-    /// Disk sources resolved for their target drives.
-    pub disks: [Option<SourceImage>; FLOPPY_DRIVE_COUNT],
+    /// Available disk sources for capture, already validated by the caller.
+    pub disks: [Option<DiskSource>; FLOPPY_DRIVE_COUNT],
 }
 
 impl MediaSources {
@@ -141,8 +124,28 @@ impl MediaSources {
         }
         for (source, name) in self.disks.iter_mut().zip(disks) {
             if let Some(source) = source {
-                source.name = name;
+                source.locator = name;
             }
+        }
+    }
+}
+
+/// Current source media prepared for the video standard held in the save.
+#[derive(Debug, Clone, Default)]
+pub struct RestoreSources {
+    pub rom: Option<SourceImage>,
+    pub disks: [Option<PreparedDisk>; FLOPPY_DRIVE_COUNT],
+}
+
+impl RestoreSources {
+    /// Capture metadata for the resolved sources before transferring their tracks.
+    pub fn media_sources(&self) -> MediaSources {
+        MediaSources {
+            rom: self.rom.clone(),
+            disks: self
+                .disks
+                .each_ref()
+                .map(|disk| disk.as_ref().map(|disk| disk.source().clone())),
         }
     }
 }

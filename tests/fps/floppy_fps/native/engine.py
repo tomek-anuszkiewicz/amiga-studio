@@ -7,7 +7,7 @@ from ...execution import SAMPLE_TIMEOUT, command, find_executable
 
 
 def build_example():
-    output = command(["cargo", "build", "--locked", "--release", "-p", "save_state",
+    output = command(["cargo", "build", "--locked", "--release", "-p", "machine_loop",
                       "--example", "floppy_fps", "--message-format=json-render-diagnostics"],
                      build_wasm=False)
     return Path(find_executable(output, "floppy_fps"))

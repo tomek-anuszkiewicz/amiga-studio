@@ -2,17 +2,16 @@
 
 #[path = "../../runners/direct_load.rs"]
 mod direct_load;
-#[path = "../../../../crates/floppy_image/tests/support/recording.rs"]
-mod recording;
 #[path = "sample.rs"]
 mod sample;
 
-use floppy_image::{prepare_adf, SECTOR_DATA_BYTES};
+use floppy_image::{
+    prepare_tracks, DiskImageFormat, PreparedTrack, RecordedTrack, SECTORS_PER_TRACK,
+    SECTOR_DATA_BYTES,
+};
 use machine_loop::config::{mask::dmacon::BIT_DSKEN, A500Config, VideoStandard};
-use machine_loop::floppy as drive;
-use machine_loop::floppy::MagneticRecordings;
+use machine_loop::floppy::{FloppyDisk, MagneticRecordings, Track};
 use machine_loop::A500Machine;
-use recording::RecordingFormat;
 use sample::{observe_guest, Observation, Sampler, READ_MARKER, WRITE_MARKER};
 use serde::Serialize;
 use serde_json::{json, Value};
@@ -84,7 +83,20 @@ impl Workload {
 fn prepare(work: Workload) -> Result<A500Machine, String> {
     let mut machine = A500Machine::new(A500Config::standard_1mb(PAL));
     {
-        let disk = prepare_adf(work.adf())?;
+        let tracks = prepare_tracks(work.adf(), PAL)?
+            .into_iter()
+            .map(|track| match track {
+                PreparedTrack::Empty => Ok(Track::silent()),
+                PreparedTrack::Sector { packed_bits } => {
+                    Track::from_seven_cck_cells(PAL.color_clock_hz(), packed_bits)
+                }
+                PreparedTrack::Raw {
+                    bit_count,
+                    packed_bits,
+                } => Track::from_packed_revolution(bit_count, packed_bits),
+            })
+            .collect::<Result<_, _>>()?;
+        let disk = FloppyDisk::from_tracks(tracks)?;
         let mut drive = machine.floppy.drive_mut(0);
         drive.insert_disk(disk);
         drive.write_protected = work != Workload::Write;
@@ -219,15 +231,9 @@ fn drive_boundary(machine: &mut A500Machine, work: Workload) -> Result<DriveStat
 }
 
 fn collect(machine: &mut A500Machine, writes: &mut Vec<MagneticRecordings>) {
-    if machine
-        .floppy
-        .recording_storage()
-        .is_some_and(|storage| storage.gates != 0)
-    {
-        let batch = machine.floppy.take_floppy_recordings();
-        if !batch.is_empty() {
-            writes.push(batch);
-        }
+    let batch = machine.floppy.take_floppy_recordings();
+    if !batch.is_empty() {
+        writes.push(batch);
     }
 }
 
@@ -253,22 +259,45 @@ fn verify_write(
     }
     collect(machine, &mut writes);
     let mut adf = WRITE_ADF.to_vec();
-    let format = RecordingFormat::from_bytes(&adf)?;
+    let format = DiskImageFormat::from_bytes(&adf)?;
     let mut interpreted = 0;
     let mut completed = 0;
     let mut first_gate = None;
+    const TRACK_BYTES: usize = SECTORS_PER_TRACK * SECTOR_DATA_BYTES;
     for batch in writes {
-        for recording in
-            batch.map(|gate| {
-                completed += 1;
-                first_gate.get_or_insert_with(|| json!({
-                "surface": gate.surface(), "first_cck": gate.first_tick(), "ccks": gate.count(),
-            }));
-                format.interpret(gate)
-            })
-        {
-            interpreted += recording.sectors.len();
-            recording.apply_to(&mut adf)?;
+        let gates = batch.map(|gate| (gate.surface(), gate.first_tick(), gate.count()));
+        completed += gates.len();
+        if let Some(&(surface, first_cck, ccks)) = gates.first() {
+            first_gate.get_or_insert_with(|| {
+                json!({
+                    "surface": surface, "first_cck": first_cck, "ccks": ccks,
+                })
+            });
+        }
+        for snapshot in batch.into_snapshots() {
+            let surface = snapshot.surface();
+            let start = surface * TRACK_BYTES;
+            let surface_bytes = start..start + TRACK_BYTES;
+            let original: [u8; TRACK_BYTES] = adf
+                .get(surface_bytes.clone())
+                .and_then(|bytes| bytes.try_into().ok())
+                .ok_or("Recorded surface lies outside the benchmark ADF")?;
+            let track = snapshot.track();
+            let (_, packed_bits) = track.packed_cells().ok_or("No packed recording")?;
+            format.apply_recorded_track(
+                &mut adf,
+                surface,
+                RecordedTrack {
+                    standard: PAL,
+                    packed_bits,
+                    exceptional_positions: &track.exceptional_positions(),
+                },
+            )?;
+            interpreted += adf[surface_bytes]
+                .chunks_exact(SECTOR_DATA_BYTES)
+                .zip(original.chunks_exact(SECTOR_DATA_BYTES))
+                .filter(|(result, before)| result != before)
+                .count();
         }
     }
     report["writeback"] = json!({

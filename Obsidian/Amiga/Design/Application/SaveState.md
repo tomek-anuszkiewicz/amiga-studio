@@ -6,7 +6,7 @@ category: "Design"
 subsystem: "general"
 status: "active"
 created: 2026-08-31
-updated: 2026-12-10
+updated: 2026-12-12
 related: ["[General Architecture.md](../General%20Architecture.md)", "[MemoryBus.md](../MemoryBus.md)", "[CPU Motorola M68000.md](../CPU%20Motorola%20M68000.md)", "[Machine Loop.md](../Machine%20Loop.md)", "[Agnus.md](../Agnus.md)", "[RTC.md](../RTC.md)"]
 tracked_paths:
   - "crates/machine_loop/src/state.rs"
@@ -160,11 +160,12 @@ Starting a new non-Library session clears that slot.
 
 Player loads restore the saved drive connections, disk assignments, disk-change
 latches and mechanics at the saved CCK. A saved empty drive returns empty. The
-worker selects each required disk by its saved identity. The host resolves
-it among the authorized candidates and returns its complete current bytes
-through Exchange. The worker validates the images and prepares the
-tracks. An ordinary ADF supplies sector payloads. An Extended ADF can also
-supply raw tracks, including sync patterns, gaps and their declared lengths.
+worker requests each required disk by its saved identity and supplies the
+saved video standard. The GUI host layer resolves the request among
+authorized candidates, reads the current source and validates it through
+`floppy_image`. The host replies with prepared tracks for the requested
+standard. The worker matches each reply to the pending load and verifies
+the complete set before installing it.
 A full internal snapshot preserves the complete emulated surfaces, including
 the phase of each magnetic pulse.
 
@@ -286,15 +287,15 @@ Saving a machine with a patched ROM requires a source matching its current bytes
 
 An inserted drive stores a reference object in `track_data` with a single
 `locator` property. The locator is null for anonymous media supplied by drive.
-An empty or disconnected drive stores null in `track_data`. Capture checks
-source availability, the ADF layout and the mounted drive's track count.
-The worker uses the locator and assigned disk identity to request the current
-source from the host. The worker uses the disk-image codec to prepare
-[tracks](../Floppy.md). The codec recognizes an Extended ADF signature before
-checking the ordinary 901,120-byte ADF size and rejects malformed or unsupported
-images.
+An empty or disconnected drive stores null in `track_data`. For capture,
+the GUI host layer confirms the bound source is available and the image
+passes codec validation. The save-state code uses the source identity and
+validates the mounted drive's track count. For restore, the worker uses the
+locator and assigned disk identity to request the current source. The GUI
+host layer returns validated [prepared tracks](../Floppy.md) for the video
+standard stored in the save.
 
-The worker validates the selected state, required images and committed
+The worker validates the selected state, prepared media and committed
 controls before replacing the live machine and publishing the updated input
 generation. Restoration adopts the saved configuration, RAM, ROM, CPU
 micro-execution state, chip values, pending deliveries and drive mechanics.

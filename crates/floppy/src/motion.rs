@@ -1,10 +1,11 @@
 //! Discrete spindle and head motion in color clocks between connector events.
 
-use crate::media::{nominal_turn_cck, RAW_CELL_HZ, TRACK_BITS};
+use crate::media::nominal_turn_cck;
 use crate::schedule::PhysicalAction;
-use crate::FloppyDrive;
+use crate::{FloppyDrive, SPINDLE_STEPS_PER_SECOND, TURNS_PER_SECOND};
 
-const INDEX_CELLS: u32 = 2_000;
+const INDEX_STEPS: u32 = 2_000;
+const SPINDLE_STEPS_PER_TURN: u32 = SPINDLE_STEPS_PER_SECOND / TURNS_PER_SECOND;
 const SPIN_UP_MS: u32 = 500;
 const COAST_DOWN_MS: u32 = 80;
 // Twice the color-clock frequency makes both linear changes integral per CCK.
@@ -93,14 +94,14 @@ impl<Tracks> FloppyDrive<Tracks> {
         }
         let hz = u64::from(self.motion.clock_hz);
         let turn = u64::from(nominal_turn_cck(self.motion.clock_hz));
-        let circumference = hz * u64::from(TRACK_BITS);
+        let circumference = hz * u64::from(SPINDLE_STEPS_PER_TURN);
         let old = u64::from(self.motion.rotation_bit) * hz + u64::from(self.motion.cell_phase);
-        let angle = old + ticks % turn * u64::from(RAW_CELL_HZ);
+        let angle = old + ticks % turn * u64::from(SPINDLE_STEPS_PER_SECOND);
         let wrapped = angle >= circumference || ticks >= turn;
         let angle = angle % circumference;
         self.motion.rotation_bit = (angle / hz) as u32;
         self.motion.cell_phase = (angle % hz) as u32;
-        if self.motion.rotation_bit >= INDEX_CELLS {
+        if self.motion.rotation_bit >= INDEX_STEPS {
             self.motion.index_window = false;
         } else if wrapped {
             self.motion.index_window = true;
@@ -196,14 +197,14 @@ impl FloppyDrive {
             );
         }
         let index_cell = if self.motion.index_window {
-            INDEX_CELLS
+            INDEX_STEPS
         } else {
-            TRACK_BITS
+            SPINDLE_STEPS_PER_TURN
         };
         let angle = u64::from(index_cell - self.motion.rotation_bit)
             * u64::from(self.motion.clock_hz)
             - u64::from(self.motion.cell_phase);
-        let index = angle.div_ceil(u64::from(RAW_CELL_HZ)) as u32;
+        let index = angle.div_ceil(u64::from(SPINDLE_STEPS_PER_SECOND)) as u32;
         let read = (!gate && until_read == 0 && self.motion.read_recovery_cck == 0)
             .then(|| self.read_distance())
             .flatten();
@@ -239,14 +240,14 @@ impl FloppyDrive {
         if !self.advance_spindle() {
             return false;
         }
-        self.motion.cell_phase += RAW_CELL_HZ;
+        self.motion.cell_phase += SPINDLE_STEPS_PER_SECOND;
         if self.motion.cell_phase >= self.motion.clock_hz {
             self.motion.cell_phase -= self.motion.clock_hz;
             self.motion.rotation_bit += 1;
-            if self.motion.rotation_bit == TRACK_BITS {
+            if self.motion.rotation_bit == SPINDLE_STEPS_PER_TURN {
                 self.motion.rotation_bit = 0;
                 self.motion.index_window = true;
-            } else if self.motion.rotation_bit == INDEX_CELLS {
+            } else if self.motion.rotation_bit == INDEX_STEPS {
                 self.motion.index_window = false;
             }
         }

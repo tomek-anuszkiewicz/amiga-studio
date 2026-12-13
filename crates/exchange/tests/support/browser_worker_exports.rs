@@ -80,7 +80,7 @@ pub fn host_worker_observe_video() -> Result<String, JsValue> {
 }
 
 #[wasm_bindgen]
-pub fn host_worker_observe_df0_track_zero() -> Result<Vec<u8>, JsValue> {
+pub fn host_worker_observe_df0_track_zero() -> Result<Vec<u32>, JsValue> {
     with_web_owner(|owner| owner.worker.observe_df0_track_zero())
         .map_err(JsValue::from_str)?
         .map_err(|error| JsValue::from_str(&error))
@@ -135,54 +135,6 @@ pub(crate) fn observe_adf_replacement(request: &HostRequest, drive: usize, disk:
             ("disk", disk.map_or(JsValue::NULL, JsValue::from_str)),
         ],
     );
-}
-
-pub(crate) fn observe_adf_ingress(
-    request: &HostRequest,
-    prepared: &Result<crate::shared::storage::PreparedMedia, String>,
-) -> Option<(u64, u64)> {
-    if let Ok(prepared) = prepared {
-        for (drive, image) in prepared.drives.iter().enumerate() {
-            let Some(image) = image else { continue };
-            record_adf_observation(
-                "image",
-                request.id,
-                request.generation,
-                [
-                    ("drive", JsValue::from(drive as u32)),
-                    (
-                        "disk",
-                        image
-                            .disk_id
-                            .as_deref()
-                            .map_or(JsValue::NULL, JsValue::from_str),
-                    ),
-                    (
-                        "bytes",
-                        js_sys::Uint8Array::from(image.bytes.as_slice()).into(),
-                    ),
-                ],
-            );
-        }
-    }
-    (matches!(
-        request.command,
-        HostCommand::MountDisk { .. }
-            | HostCommand::Launch { .. }
-            | HostCommand::RestorePlayer { .. }
-            | HostCommand::LoadPlayerQuick { .. }
-            | HostCommand::QuickLoad { .. }
-            | HostCommand::ResetPlayer(_)
-    ) && !matches!(
-        request.command,
-        HostCommand::MountDisk {
-            disk_id: None,
-            bytes: None,
-            file: None,
-            ..
-        }
-    ))
-    .then_some((request.id, request.generation))
 }
 
 pub(crate) fn observe_adf_reply(trace: Option<(u64, u64)>, reply: &HostReply) {

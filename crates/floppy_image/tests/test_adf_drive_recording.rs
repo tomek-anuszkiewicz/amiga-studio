@@ -2,30 +2,54 @@
 
 #[path = "../../floppy/tests/common/mod.rs"]
 mod common;
+#[path = "support/packed_disk.rs"]
+mod packed_disk;
 #[path = "../../machine_loop/tests/floppy_media_dma/patterns.rs"]
 mod patterns;
-#[path = "support/recording.rs"]
-mod recording;
 
 use common::{capture, spin_to_index};
 use config::VideoStandard;
-use drive::{MagneticRecordings, ScheduledFloppy};
-use floppy as drive;
-use floppy_image::{mfm::encode_amiga_sector, prepare_adf, DiskImageFormat, FORMATTED_DISK_BYTES};
+use drive::{FloppyDisk, MagneticRecordings, ScheduledFloppy};
+use floppy_image::{mfm::encode_amiga_sector, DiskImageFormat, FORMATTED_DISK_BYTES};
+use machine_loop::floppy as drive;
+use packed_disk::{apply_snapshot, prepared_disk};
 use patterns::{circular_writes, labeled_write_with_mixed_tail, trailing_gap_write};
-use recording::{RecordedSector, RecordingFormat};
 
 #[test]
 fn an_external_drive_reports_only_its_valid_new_payloads_in_gate_order() {
-    let mut drives = ScheduledFloppy::default();
-    drives.set_connections([true, false, true, false]).unwrap();
     let adf = vec![0; FORMATTED_DISK_BYTES];
-    drives.drive_mut(2).insert_disk(prepare_adf(&adf).unwrap());
+    let standard = VideoStandard::Pal;
+    let format = DiskImageFormat::from_bytes(&adf).unwrap();
+    let mut drives = record_three_external_gates(prepared_disk(&adf, standard).unwrap()).unwrap();
+    let snapshots = drives.take_floppy_recordings().into_snapshots();
+    assert_eq!(snapshots.len(), 3);
+    let offset = 19 * 11 * 512;
+    let expected_payloads = [Some(0x73), None, Some(0x9e)];
+    let mut updated = adf.clone();
+    let mut expected_image = adf;
+    for (snapshot, expected) in snapshots.iter().zip(expected_payloads) {
+        assert_eq!((snapshot.drive(), snapshot.surface()), (2, 19));
+        if let Some(value) = expected {
+            expected_image[offset..offset + 512].fill(value);
+        }
+        assert_eq!(
+            apply_snapshot(&format, &mut updated, snapshot, standard).unwrap(),
+            expected.is_some()
+        );
+        assert_eq!(updated, expected_image);
+    }
+    assert!(drives.take_floppy_recordings().is_empty());
+}
+
+fn record_three_external_gates(disk: FloppyDisk) -> Result<ScheduledFloppy, String> {
+    let mut drives = ScheduledFloppy::default();
+    drives.set_connections([true, false, true, false])?;
+    drives.drive_mut(2).insert_disk(disk);
     drives.drive_mut(2).cylinder = 9;
     capture(&mut drives, |inputs| inputs.control = 0x7f);
     drives.step_cck();
     capture(&mut drives, |inputs| inputs.control = 0x5b); // DF2, upper surface, motor on.
-    let hz = config::VideoStandard::Pal.color_clock_hz();
+    let hz = VideoStandard::Pal.color_clock_hz();
     for _ in 0..hz.div_ceil(2) {
         drives.step_cck();
     }
@@ -53,57 +77,29 @@ fn an_external_drive_reports_only_its_valid_new_payloads_in_gate_order() {
         capture(&mut drives, |inputs| inputs.write_enable_high = true);
         drives.step_cck();
     }
-    let format = RecordingFormat::from_bytes(&adf).unwrap();
-    let recordings = drives
-        .take_floppy_recordings()
-        .map(|gate| format.interpret(gate));
-    assert_eq!(recordings.len(), 3);
-    let mut updated = adf.clone();
-    let offset = 19 * 11 * 512;
-    let mut expected_image = adf;
-    for (record, expected) in recordings.into_iter().zip([Some(0x73), None, Some(0x9e)]) {
-        assert_eq!(record.drive, 2);
-        if let Some(value) = expected {
-            expected_image[offset..offset + 512].fill(value);
-            assert_eq!(
-                record.sectors,
-                [RecordedSector {
-                    track: 19,
-                    sector: 0,
-                    data: [value; 512]
-                }]
-            );
-        } else {
-            assert!(
-                record.sectors.is_empty(),
-                "valid checksum for the wrong surface"
-            );
-        }
-        record.apply_to(&mut updated).unwrap();
-        assert_eq!(updated, expected_image);
-    }
-    assert!(drives.take_floppy_recordings().is_empty());
+    Ok(drives)
 }
 
 #[test]
 fn circular_track_has_exact_bit_rate_polarity_and_index_without_rounding_drift() {
-    for standard in [config::VideoStandard::Pal, config::VideoStandard::Ntsc] {
+    for (standard, lap, first, cells) in [
+        (VideoStandard::Pal, 709_379, 10, 101_339),
+        (VideoStandard::Ntsc, 715_909, 9, 102_272),
+    ] {
         let mut controller = ScheduledFloppy::new(standard);
         controller
             .drive_mut(0)
-            .insert_disk(prepare_adf(&vec![0; FORMATTED_DISK_BYTES]).unwrap());
+            .insert_disk(prepared_disk(&vec![0; FORMATTED_DISK_BYTES], standard).unwrap());
         spin_to_index(&mut controller, standard);
         let hz = u64::from(standard.color_clock_hz());
         let mut bits = Vec::new();
         let mut indices = Vec::new();
         let mut releases = Vec::new();
-        let mut cells = 0;
-        for tick in 1..=hz * 2 / 5 {
+        for tick in 1..=lap * 2 {
+            let angle = (tick - 1) % lap + 1;
             let high = controller.pins.index_high;
             controller.step_cck();
-            let elapsed_cells = tick * 500_000 / hz;
-            if elapsed_cells != cells {
-                cells = elapsed_cells;
+            if angle >= first && (angle - first) % 7 == 0 && (angle - first) / 7 < cells {
                 bits.push(!controller.pins.read_data_high);
             } else {
                 assert!(controller.pins.read_data_high, "pulse is one sampled CCK");
@@ -114,12 +110,13 @@ fn circular_track_has_exact_bit_rate_polarity_and_index_without_rounding_drift()
                 releases.push(tick);
             }
         }
-        assert_eq!(bits.len(), 200_000);
-        assert_eq!(indices, [hz / 5, hz * 2 / 5]);
+        let cells = cells as usize;
+        assert_eq!(bits.len(), 2 * cells);
+        assert_eq!(indices, [lap, lap * 2]);
         let width = (hz * 4).div_ceil(1000);
-        assert_eq!(releases, [width, hz / 5 + width]);
-        assert_eq!(&bits[..100_000], &bits[100_000..]);
-        let raw: Vec<u8> = bits[..100_000]
+        assert_eq!(releases, [width, lap + width]);
+        assert_eq!(&bits[..cells], &bits[cells..]);
+        let raw: Vec<u8> = bits[..cells]
             .chunks_exact(8)
             .map(|b| b.iter().fold(0, |v, one| (v << 1) | u8::from(*one)))
             .collect();
@@ -144,7 +141,7 @@ fn circular_track_has_exact_bit_rate_polarity_and_index_without_rounding_drift()
 
 #[test]
 fn manual_overlay_restores_each_heads_written_samples_and_rebases_the_open_recording() {
-    let standard = config::VideoStandard::Pal;
+    let standard = VideoStandard::Pal;
     let lap = standard.color_clock_hz() / 5;
     let normal = |value| vec![value; FORMATTED_DISK_BYTES];
     let raw = |value| {
@@ -167,7 +164,7 @@ fn manual_overlay_restores_each_heads_written_samples_and_rebases_the_open_recor
     for (index, bytes) in old.iter().enumerate() {
         writing
             .drive_mut(index)
-            .insert_disk(prepare_adf(bytes).unwrap());
+            .insert_disk(prepared_disk(bytes, standard).unwrap());
     }
     writing.drive_mut(2).write_protected = true;
     spin_to_index(&mut writing, standard);
@@ -191,7 +188,7 @@ fn manual_overlay_restores_each_heads_written_samples_and_rebases_the_open_recor
     let current_tracks = |index: usize| {
         current
             .get(index)
-            .map(|data| prepare_adf(data).unwrap().into_tracks())
+            .map(|data| prepared_disk(data, standard).unwrap().into_tracks())
     };
     let mut expected = ScheduledFloppy::from_state(writing.with_track_storage(current_tracks), 0);
     capture(&mut writing, |inputs| inputs.write_enable_high = false);
@@ -232,18 +229,19 @@ fn manual_overlay_restores_each_heads_written_samples_and_rebases_the_open_recor
         expected.take_floppy_recordings().is_empty(),
         "disabled observation"
     );
-    let formats = current
-        .each_ref()
-        .map(|bytes| RecordingFormat::from_bytes(bytes).unwrap());
-    let records = restored
-        .take_floppy_recordings()
-        .map(|gate| formats[gate.drive()].interpret(gate));
-    assert_eq!(records.iter().map(|r| r.drive).collect::<Vec<_>>(), [0, 1]);
-    assert!(records[1].raw.is_some());
+    let format = DiskImageFormat::from_bytes(&current[1]).unwrap();
+    let records = restored.take_floppy_recordings().into_snapshots();
+    assert_eq!(
+        records
+            .iter()
+            .map(|record| (record.drive(), record.surface()))
+            .collect::<Vec<_>>(),
+        [(0, 0), (1, 0)]
+    );
     let mut published = current[1].clone();
-    records[1].apply_to(&mut published).unwrap();
-    assert!(published != current[1]);
-    assert_eq!(&published[36 + 12_604..], &current[1][36 + 12_604..]);
+    assert!(apply_snapshot(&format, &mut published, &records[1], standard).unwrap());
+    assert_eq!(&published[24..36], &current[1][24..36]);
+    assert_eq!(&published[36 + 12_668..], &current[1][36 + 12_604..]);
     assert!(restored.take_floppy_recordings().is_empty());
 
     // Installing state without explicit progress drops the previous run's queue.
@@ -253,7 +251,9 @@ fn manual_overlay_restores_each_heads_written_samples_and_rebases_the_open_recor
 
 fn drive_at_index(adf: &[u8], standard: VideoStandard) -> Result<ScheduledFloppy, String> {
     let mut drive = ScheduledFloppy::new(standard);
-    drive.drive_mut(0).insert_disk(prepare_adf(adf)?);
+    drive
+        .drive_mut(0)
+        .insert_disk(prepared_disk(adf, standard)?);
     spin_to_index(&mut drive, standard);
     drive.enable_floppy_recording_observer();
     Ok(drive)
@@ -283,7 +283,7 @@ fn record_dma_pattern(
     drive.step_cck();
     let closed = drive.take_floppy_recordings();
     assert_eq!(
-        closed.clone().map(|gate| (gate.first_tick(), gate.count())),
+        closed.map(|gate| (gate.first_tick(), gate.count())),
         [(first_tick, raw.len() as u32 * 8 * 7)]
     );
     closed
@@ -292,25 +292,17 @@ fn record_dma_pattern(
 #[test]
 fn labeled_recording_changes_only_sector_zero_and_keeps_its_exact_final_bytes() {
     let adf = vec![0; FORMATTED_DISK_BYTES];
-    let drive = drive_at_index(&adf, VideoStandard::Pal).unwrap();
-    let format = RecordingFormat::from_bytes(&adf).unwrap();
+    let standard = VideoStandard::Pal;
+    let drive = drive_at_index(&adf, standard).unwrap();
+    let format = DiskImageFormat::from_bytes(&adf).unwrap();
     // The corresponding DMA recording starts 213 CCK after INDEX.
-    let records = record_dma_pattern(drive, 213, &labeled_write_with_mixed_tail())
-        .map(|gate| format.interpret(gate));
+    let records = record_dma_pattern(drive, 213, &labeled_write_with_mixed_tail()).into_snapshots();
     let mut data = [0xa5; 512];
     data[510..].copy_from_slice(&[0x16, 0xf3]);
     assert_eq!(records.len(), 1);
-    assert_eq!(records[0].drive, 0);
-    assert_eq!(
-        records[0].sectors,
-        [RecordedSector {
-            track: 0,
-            sector: 0,
-            data
-        }]
-    );
+    assert_eq!((records[0].drive(), records[0].surface()), (0, 0));
     let mut updated = adf.clone();
-    records[0].apply_to(&mut updated).unwrap();
+    assert!(apply_snapshot(&format, &mut updated, &records[0], standard).unwrap());
     assert_eq!(&updated[..512], &data);
     assert_eq!(&updated[512..], &adf[512..]);
 }
@@ -322,41 +314,18 @@ fn circular_recordings_validate_labels_checksums_and_unique_sector_numbers() {
     adf[11 * 512..12 * 512].fill(0x71);
     let drive = drive_at_index(&adf, standard).unwrap();
     let format = DiskImageFormat::from_bytes(&adf).unwrap();
-    let recording_format = RecordingFormat::from_bytes(&adf).unwrap();
     // The NTSC gate begins in the gap 587 CCK before the next INDEX.
     let first_tick = standard.color_clock_hz() / 5 - 587;
     for (raw, expected) in circular_writes().iter().zip([Some(0x59), None, None, None]) {
-        let closed = record_dma_pattern(drive.clone(), first_tick, raw);
-        let snapshots = closed.clone().into_snapshots();
-        let records = closed.map(|gate| recording_format.interpret(gate));
-        assert_eq!(records.len(), 1);
-        if let Some(payload) = expected {
-            assert_eq!(
-                records[0].sectors,
-                [RecordedSector {
-                    track: 0,
-                    sector: 0,
-                    data: [payload; 512]
-                }]
-            );
-        } else {
-            assert!(
-                records[0].sectors.is_empty(),
-                "label-only, corrupt or duplicate recording must retain the ADF"
-            );
-        }
+        let snapshots = record_dma_pattern(drive.clone(), first_tick, raw).into_snapshots();
         assert_eq!(snapshots.len(), 1);
         let snapshot = &snapshots[0];
         assert_eq!((snapshot.drive(), snapshot.surface()), (0, 0));
         let mut current = adf.clone();
-        format
-            .apply_track_snapshot(
-                &mut current,
-                snapshot.surface(),
-                snapshot.clock_hz(),
-                snapshot.impulse_positions(),
-            )
-            .unwrap();
+        assert_eq!(
+            apply_snapshot(&format, &mut current, snapshot, standard).unwrap(),
+            expected.is_some()
+        );
         let mut expected_image = adf.clone();
         if let Some(payload) = expected {
             expected_image[..512].fill(payload);
@@ -368,17 +337,79 @@ fn circular_recordings_validate_labels_checksums_and_unique_sector_numbers() {
 #[test]
 fn a_recording_with_overwritten_headers_and_a_trailing_gap_updates_only_sector_zero() {
     let adf = vec![0; FORMATTED_DISK_BYTES];
-    let drive = drive_at_index(&adf, VideoStandard::Pal).unwrap();
-    let format = RecordingFormat::from_bytes(&adf).unwrap();
-    let records =
-        record_dma_pattern(drive, 213, &trailing_gap_write()).map(|gate| format.interpret(gate));
+    let standard = VideoStandard::Pal;
+    let drive = drive_at_index(&adf, standard).unwrap();
+    let format = DiskImageFormat::from_bytes(&adf).unwrap();
+    let records = record_dma_pattern(drive, 213, &trailing_gap_write()).into_snapshots();
     assert_eq!(records.len(), 1);
-    assert_eq!(
-        records[0].sectors,
-        [RecordedSector {
-            track: 0,
-            sector: 0,
-            data: [0x93; 512]
-        }]
-    );
+    assert_eq!((records[0].drive(), records[0].surface()), (0, 0));
+    let mut updated = adf.clone();
+    assert!(apply_snapshot(&format, &mut updated, &records[0], standard).unwrap());
+    assert_eq!(&updated[..512], &[0x93; 512]);
+    assert_eq!(&updated[512..], &adf[512..]);
+}
+
+#[test]
+fn prepared_sector_tracks_produce_seven_clock_cells_and_a_centered_index_splice() {
+    let adf = vec![0; FORMATTED_DISK_BYTES];
+    let prefix = include_bytes!("../../floppy/tests/fixtures/zero_sector_surface_0.bin");
+    for (standard, lap, first, count, aperture) in [
+        (VideoStandard::Pal, 709_379, 10, 101_339, 14_188),
+        (VideoStandard::Ntsc, 715_909, 9, 102_272, 14_319),
+    ] {
+        let mut drive = ScheduledFloppy::new(standard);
+        drive
+            .drive_mut(0)
+            .insert_disk(prepared_disk(&adf, standard).unwrap());
+        spin_to_index(&mut drive, standard);
+        for _ in 0..2 {
+            for tick in 1..=lap {
+                drive.step_cck();
+                let expected_pulse = tick >= first && (tick - first) % 7 == 0 && {
+                    let cell = ((tick - first) / 7) as usize;
+                    cell < count
+                        && prefix
+                            .get(cell / 8)
+                            .map_or(cell % 2 == 0, |byte| *byte & (0x80 >> (cell % 8)) != 0)
+                };
+                assert_eq!(
+                    !drive.pins.read_data_high, expected_pulse,
+                    "{standard:?} transition at {tick}"
+                );
+                assert_eq!(!drive.pins.index_high, tick < aperture || tick == lap);
+            }
+        }
+    }
+}
+
+#[test]
+fn packed_gate_closures_ignore_invalid_circular_sectors() {
+    let standard = VideoStandard::Ntsc;
+    let mut image = vec![0; FORMATTED_DISK_BYTES];
+    image[11 * 512..12 * 512].fill(0x71);
+    let mut drive = ScheduledFloppy::new(standard);
+    drive
+        .drive_mut(0)
+        .insert_disk(prepared_disk(&image, standard).unwrap());
+    drive.enable_floppy_recording_observer();
+    spin_to_index(&mut drive, standard);
+
+    let format = DiskImageFormat::from_bytes(&image).unwrap();
+    let first_tick = 715_909 - 587;
+    for (raw, expected) in circular_writes().iter().zip([Some(0x59), None, None, None]) {
+        let snapshots = record_dma_pattern(drive.clone(), first_tick, raw).into_snapshots();
+        assert_eq!(snapshots.len(), 1);
+        let snapshot = &snapshots[0];
+        assert_eq!((snapshot.drive(), snapshot.surface()), (0, 0));
+        let mut current = image.clone();
+        assert_eq!(
+            apply_snapshot(&format, &mut current, snapshot, standard).unwrap(),
+            expected.is_some()
+        );
+        let mut expected_image = image.clone();
+        if let Some(payload) = expected {
+            expected_image[..512].fill(payload);
+        }
+        assert_eq!(current, expected_image);
+    }
 }

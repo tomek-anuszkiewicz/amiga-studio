@@ -466,7 +466,7 @@ pub fn inspect(app: &mut EmulatorApp) -> Box<HostInspection> {
 pub fn snapshot_json(app: &mut EmulatorApp) -> String {
     let reply = command(app, HostCommand::SaveSnapshot);
     let Ok(HostValue::Snapshot(snapshot)) = reply.value else {
-        panic!("Missing machine snapshot");
+        panic!("Missing machine snapshot: {:?}", reply.value);
     };
     snapshot.json
 }
@@ -619,3 +619,17 @@ impl TestRenderer for ScreenCaptureRenderer {
 }
 
 pub mod keyboard;
+
+/// Compare the observed drive against tracks prepared for the fixture's receiving clock.
+pub fn drive_matches_adf(
+    state: &MachineObservation,
+    drive: usize,
+    bytes: &[u8],
+    video: exchange::machine_config::VideoStandard,
+) -> bool {
+    let expected = gui::disk_storage::prepare_disk(bytes, video, None).unwrap();
+    state
+        .drive(drive)
+        .matches_prepared_tracks(Some(&expected))
+        .unwrap()
+}

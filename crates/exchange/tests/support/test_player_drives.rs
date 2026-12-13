@@ -1,6 +1,13 @@
 #![allow(clippy::unwrap_used, clippy::panic)]
 
-#[cfg(not(target_arch = "wasm32"))]
+#[path = "disk_host_fixture.rs"]
+mod disk_host_fixture;
+
+use disk_host_fixture::{
+    disk_file, execute_request, prepare_disk, run_with_host, submit_recording, take_media_host,
+    ObservePublication, PrepareDisk,
+};
+
 #[path = "player_drives/extended_copy.rs"]
 mod extended_copy;
 
@@ -10,21 +17,17 @@ mod native_write_access;
 #[path = "player_drives/unique_mounts.rs"]
 mod unique_mounts;
 
+use super::MachineOwner;
 use crate::commands::EditRegister;
 use crate::commands::{
-    DiskFile, GameStartup, HostCommand, HostReply, HostRequest, HostValue, RestoreMedia,
-    StudioCommand, StudioValue,
+    GameStartup, HostCommand, HostReply, HostValue, RestoreMedia, StudioCommand, StudioValue,
 };
 #[cfg(not(target_arch = "wasm32"))]
 use crate::host_runtime::{Frontend, Lifecycle, Startup, Wake};
-use crate::machine_config::DeviceKind;
-use crate::media::{MachineSetup, StartupDisk};
-use crate::save_metadata::SaveAssociation;
+use crate::media::StartupDisk;
 use crate::test_support::indexed_sector_write;
 use crate::video::VideoExchange;
-use crate::worker::MachineOwner;
 use debugger::DebuggerSession;
-use floppy_image::tracks_match_adf;
 use physical_memory::{AddressBus, BusResult};
 use std::{fs, path::Path};
 
@@ -48,7 +51,8 @@ fn request(owner: &mut MachineOwner, command: HostCommand) -> HostReply {
             owner.advance(time + 0.02, || 0.0);
         }
     }
-    let reply = owner.execute(owner.status().request(1, command));
+    let request = owner.status().request(1, command);
+    let reply = execute_request(owner, request);
     settle_delivered(owner);
     reply
 }
@@ -56,21 +60,29 @@ fn request(owner: &mut MachineOwner, command: HostCommand) -> HostReply {
 fn settle_delivered(owner: &mut MachineOwner) -> usize {
     let tracks = owner.take_closed_tracks();
     let count = tracks.len();
-    if count > 0 {
-        let (send, receive) = async_channel::unbounded();
-        let mut service = crate::host::media::DiskWriteService::default();
-        for track in tracks {
-            let send = send.clone();
-            service.submit(track, move |result| {
-                send.try_send(result).unwrap();
-            });
-        }
-        for _ in 0..count {
-            owner.complete_disk_write(receive.recv_blocking().unwrap());
-        }
+    let outcomes: Vec<_> = tracks
+        .into_iter()
+        .map(|track| submit_recording(owner, track))
+        .collect();
+    for response in outcomes {
+        owner.complete_disk_write(response.recv_blocking().unwrap());
     }
     count
 }
+
+fn tracks_match_adf(drive: &machine_loop::floppy::FloppyDrive, bytes: &[u8]) -> Option<bool> {
+    let expected = prepare_disk(bytes, crate::machine_config::VideoStandard::Pal, None).ok()?;
+    let actual = drive.tracks().as_ref()?;
+    Some(
+        actual.len() == expected.tracks.len()
+            && actual.iter().zip(expected.tracks).all(|(track, expected)| {
+                expected
+                    .into_core()
+                    .is_ok_and(|expected| crate::worker::machine::tracks_match(track, &expected))
+            }),
+    )
+}
+
 fn cia_write(session: &mut DebuggerSession, address: u32, value: u8) {
     for _ in 0..12 {
         if session.machine.memory_bus().write_byte(address, value) == BusResult::Ready(()) {
@@ -81,54 +93,6 @@ fn cia_write(session: &mut DebuggerSession, address: u32, value: u8) {
     }
     panic!("CIA write not accepted");
 }
-fn finish(session: &mut DebuggerSession) -> Vec<(u64, u16)> {
-    let mut result = Vec::new();
-    let mut pointer = session.machine.agnus.dskpt;
-    for _ in 0..1_000_000 {
-        session.machine.step_cck();
-        let next = session.machine.agnus.dskpt;
-        if next != pointer {
-            assert_eq!(next, pointer + 2);
-            result.push((
-                session.machine.cck,
-                session
-                    .machine
-                    .physical_memory
-                    .read_chip_word_debug(pointer),
-            ));
-            pointer = next;
-        }
-        if !session.machine.paula.dma_active {
-            return result;
-        }
-    }
-    panic!("Disk DMA timed out");
-}
-
-fn prepare_steady_read(session: &mut DebuggerSession, drive: usize) {
-    let clock_hz = session.machine.config.video_standard().color_clock_hz();
-    let mut drive_cck = session.machine.cck;
-    let floppy = &mut session.machine.floppy;
-    for _ in 0..clock_hz.div_ceil(2) {
-        if floppy.drive(drive).is_ready() {
-            break;
-        }
-        drive_cck = drive_cck.wrapping_add(1);
-        floppy.step_at(drive_cck);
-    }
-    assert!(floppy.drive(drive).is_ready(), "DF{drive} spin-up");
-    for _ in 0..clock_hz.div_ceil(5) {
-        let released = floppy.pins.index_high;
-        drive_cck = drive_cck.wrapping_add(1);
-        floppy.step_at(drive_cck);
-        if released && !floppy.pins.index_high {
-            floppy.rebase_cck(session.machine.cck);
-            return;
-        }
-    }
-    panic!("DF{drive} did not reach INDEX");
-}
-
 const ADF_BYTES: usize = 901_120;
 // The sector needs up to 541 raw words after sync. Request one spare because
 // Paula can omit the final DMA word when its read FIFO is empty.
@@ -197,6 +161,7 @@ fn session_with_latched_motors(connections: [bool; 4]) -> Box<DebuggerSession> {
 }
 
 fn mount(owner: &mut MachineOwner, drive: usize, id: Option<&str>, source: Option<u8>) {
+    let video = owner.video_standard();
     execute(
         owner,
         HostCommand::MountDisk {
@@ -205,7 +170,7 @@ fn mount(owner: &mut MachineOwner, drive: usize, id: Option<&str>, source: Optio
             name: None,
             drive,
             disk_id: id.map(str::to_owned),
-            bytes: source.map(|fill| vec![fill; ADF_BYTES]),
+            prepared: source.map(|fill| prepare_disk(&vec![fill; ADF_BYTES], video, None).unwrap()),
         },
     );
 }
@@ -425,9 +390,14 @@ struct DiskRuntime {
 fn start_floppy_log(owner: MachineOwner, data_directory: &Path) -> DiskRuntime {
     let status = owner.status();
     let (frontend, worker) = crate::queues(Wake::new(|_| {}));
-    let mut startup = Startup::from_owner(owner);
-    startup.floppy_log_directory = Some(Some(data_directory.to_owned()));
-    let lifecycle = crate::start(worker, startup).unwrap();
+    let startup = Startup {
+        view: status.view,
+        floppy_log_directory: Some(Some(data_directory.to_owned())),
+        prepared: Some(Box::new(owner)),
+        ..Startup::default()
+    };
+    let lifecycle =
+        crate::host_runtime::start_with_media(worker, startup, take_media_host()).unwrap();
     DiskRuntime {
         frontend,
         lifecycle,
@@ -479,7 +449,10 @@ fn finish_floppy_log(mut runtime: DiskRuntime, data_directory: &Path) -> String 
         assert!(Instant::now() < deadline, "Shutdown did not finish");
         std::thread::sleep(Duration::from_millis(1));
     }
-    fs::read_to_string(data_directory.join("floppy-errors.log")).unwrap()
+    match fs::read_to_string(data_directory.join("floppy-errors.log")) {
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => String::new(),
+        result => result.unwrap(),
+    }
 }
 
 fn snapshot_json(owner: &mut MachineOwner) -> String {
@@ -507,8 +480,8 @@ fn file_mount(drive: usize, id: &str, path: &Path) -> HostCommand {
         read_only: true,
         drive,
         disk_id: Some(id.into()),
-        file: Some(DiskFile::native(path.to_owned())),
-        bytes: None,
+        file: Some(disk_file(path.to_owned())),
+        prepared: None,
         name: path
             .file_name()
             .map(|name| name.to_string_lossy().into_owned()),
@@ -521,7 +494,7 @@ fn quick_load(owner: &MachineOwner, disks: &[(&str, &Path)]) -> HostCommand {
         media: RestoreMedia {
             disk_files: disks
                 .iter()
-                .map(|(id, path)| ((*id).into(), DiskFile::native((*path).to_owned())))
+                .map(|(id, path)| ((*id).into(), disk_file((*path).to_owned())))
                 .collect(),
             ..RestoreMedia::default()
         },
@@ -553,12 +526,12 @@ fn game_reset(disks: [Option<(&str, &Path)>; 4]) -> HostCommand {
     HostCommand::ResetPlayer(Some(GameStartup {
         read_only: [true; 4],
         game_id: "game".into(),
-        disk_files: disks.map(|disk| disk.map(|(_, path)| DiskFile::native(path.to_owned()))),
+        disk_files: disks.map(|disk| disk.map(|(_, path)| disk_file(path.to_owned()))),
         disks: disks.map(|disk| {
             disk.map(|(id, _)| StartupDisk {
                 name: None,
                 id: id.into(),
-                bytes: None,
+                prepared: None,
             })
         }),
     }))
@@ -613,7 +586,6 @@ fn write_sector_on_surface(owner: &mut MachineOwner, surface: u8, data: &[u8; 51
     );
 }
 
-#[test]
 fn player_reset_keeps_unchanged_writable_media_and_reopens_changed_startup_assignments() {
     let directory = tempfile::tempdir().unwrap();
     let paths = ["a.adf", "b.adf", "c.adf"].map(|name| directory.path().join(name));
@@ -723,7 +695,6 @@ fn player_reset_keeps_unchanged_writable_media_and_reopens_changed_startup_assig
     assert_eq!(guest_read_adf_payload(&mut owner, 2), [0x2222_2222; 128]);
 }
 
-#[test]
 fn mounts_exclude_the_same_file_with_either_protection_setting() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("shared.adf");
@@ -779,7 +750,6 @@ fn assert_complete_adf(path: &Path, expected: &[u8]) {
 }
 
 #[cfg(windows)]
-#[test]
 fn failed_atomic_publication_reports_once_and_does_not_replay() {
     use std::os::windows::fs::OpenOptionsExt;
 
@@ -859,7 +829,6 @@ fn failed_atomic_publication_reports_once_and_does_not_replay() {
     assert!(owner.status().drives[0].read_only);
 }
 
-#[test]
 fn native_reservation_follows_publication_and_survives_write_protection() {
     let directory = tempfile::tempdir().unwrap();
     let disk = directory.path().join("managed.adf");
@@ -904,7 +873,6 @@ fn competing_writer(path: &Path) -> std::io::Result<fs::File> {
     Ok(file)
 }
 
-#[test]
 fn refused_replacement_ejects_the_drive_and_refused_startup_releases_only_candidates() {
     let directory = tempfile::tempdir().unwrap();
     let paths =
@@ -931,8 +899,8 @@ fn refused_replacement_ejects_the_drive_and_refused_startup_releases_only_candid
         drive,
         disk_id: Some(id.into()),
         name: Some(id.into()),
-        file: Some(DiskFile::native(path.to_owned())),
-        bytes: None,
+        file: Some(disk_file(path.to_owned())),
+        prepared: None,
         read_only: false,
     };
     let contended = competing_writer(&paths[2]).unwrap();
@@ -992,32 +960,6 @@ fn refused_replacement_ejects_the_drive_and_refused_startup_releases_only_candid
     assert_eq!(fs::read(&paths[2]).unwrap(), vec![0x56; ADF_BYTES]);
 }
 
-#[test]
-fn manual_disk_selection_restores_saved_sources_after_swapping_live_drives() {
-    let mut owner = owner_with_latched_motors();
-    mount(&mut owner, 0, Some("a"), Some(0x11));
-    mount(&mut owner, 1, Some("b"), Some(0x22));
-    execute(&mut owner, HostCommand::QuickSave);
-    mount(&mut owner, 0, Some("b"), Some(0x22));
-    mount(&mut owner, 1, Some("a"), Some(0x11));
-    let load = quick_load(&owner, &[]);
-    execute(&mut owner, load);
-    assert_eq!(
-        owner
-            .sources
-            .disks
-            .each_ref()
-            .map(|source| source.as_ref().map(|image| image.bytes.as_slice())),
-        [
-            Some(vec![0x11; ADF_BYTES].as_slice()),
-            Some(vec![0x22; ADF_BYTES].as_slice()),
-            None,
-            None
-        ]
-    );
-}
-
-#[test]
 fn manual_quick_load_rejects_an_unavailable_later_drive_and_retries_the_same_slot() {
     let directory = tempfile::tempdir().unwrap();
     let early = directory.path().join("early.adf");
@@ -1060,16 +1002,18 @@ fn manual_quick_load_rejects_an_unavailable_later_drive_and_retries_the_same_slo
         media: RestoreMedia {
             disks: vec![(
                 "late".into(),
-                crate::media::SourceImage {
-                    name: late.to_str().map(str::to_owned),
-                    bytes: original_late.clone(),
-                },
+                prepare_disk(
+                    &original_late,
+                    crate::machine_config::VideoStandard::Pal,
+                    late.to_str().map(str::to_owned),
+                )
+                .unwrap(),
             )],
             disk_files: vec![
-                ("early".into(), DiskFile::native(early.clone())),
-                ("late".into(), DiskFile::native(late.clone())),
-                ("copy".into(), DiskFile::native(old_copy.clone())),
-                ("live".into(), DiskFile::native(live.clone())),
+                ("early".into(), disk_file(early.clone())),
+                ("late".into(), disk_file(late.clone())),
+                ("copy".into(), disk_file(old_copy.clone())),
+                ("live".into(), disk_file(live.clone())),
             ],
             ..RestoreMedia::default()
         },
@@ -1139,313 +1083,53 @@ fn manual_quick_load_rejects_an_unavailable_later_drive_and_retries_the_same_slo
     assert_eq!(fs::read(&live).unwrap(), current_live);
 }
 
-#[test]
-fn four_owner_mounted_disks_supply_distinct_guest_dma_data_and_resume_in_flight() {
-    let sources = save_state::MediaSources {
-        rom: Some(save_state::SourceImage {
-            name: None,
-            bytes: rom(),
-        }),
-        disks: std::array::from_fn(|i| {
-            Some(save_state::SourceImage {
-                name: None,
-                bytes: vec![((i + 1) * 0x11) as u8; ADF_BYTES],
-            })
-        }),
-    };
-    let setup = MachineSetup {
-        config: crate::machine_config::MachineConfig::default(),
-        ports: [DeviceKind::Mouse, DeviceKind::Joystick],
-        drives: [true; 4],
-        rom: sources.rom.as_ref().unwrap().bytes.clone(),
-        disks: sources
-            .disks
-            .each_ref()
-            .map(|disk| disk.as_ref().map(|image| image.bytes.clone())),
-    };
-    let mut owner = MachineOwner::from_debugger(
-        *Box::new(DebuggerSession::new()),
-        crate::commands::ViewMode::Developer,
-    );
-    execute(
-        &mut owner,
-        HostCommand::Launch {
-            read_only: [true; 4],
-            disk_files: Default::default(),
-            rom_name: None,
-            disk_names: [None, None, None, None],
-            setup,
-            association: SaveAssociation::default(),
-        },
-    );
-    assert!(owner
-        .status()
-        .drives
-        .iter()
-        .all(|drive| drive.connected && drive.inserted));
-    let mounted_state = captured_state(&mut owner);
-    // The owner exports the exact mounted state through its production codec.
-    let HostValue::Snapshot(snapshot) = execute(&mut owner, HostCommand::SaveSnapshot) else {
-        panic!("Missing snapshot");
-    };
-    let mut session = DebuggerSession::new();
-    session
-        .load_state_from_json_with_sources(&snapshot.json, sources.clone())
-        .unwrap();
-    assert_eq!(session.machine.save_state(), *mounted_state);
-    assert!(session
-        .machine
-        .floppy
-        .drives()
-        .iter()
-        .all(|drive| drive.disk_change_flip_flop));
-    cia_write(&mut session, 0xbfd100, 0xff);
-    cia_write(&mut session, 0xbfd300, 0xff);
-    for drive in 0..4 {
-        let select = 1 << (drive + 3);
-        cia_write(&mut session, 0xbfd100, 0x7f);
-        cia_write(&mut session, 0xbfd100, 0x7f & !select);
-        session.machine.step_cycles(3); // CIA falling-edge capture and connector delivery.
-        assert_eq!(
-            session.machine.floppy.drives().map(|unit| unit.selected),
-            std::array::from_fn(|unit| unit == drive),
-            "DF{drive} selection for DMA read"
-        );
-        cia_write(&mut session, 0xbfd100, 0x7f & !select & !1);
-        cia_write(&mut session, 0xbfd100, 0x7f & !select);
-        session.machine.step_cycles(3);
-        assert!(!session.machine.floppy.drive(drive).disk_change_flip_flop);
-        prepare_steady_read(&mut session, drive);
-        assert!(session.machine.memory_bus().write_custom_word(
-            config::custom_reg::agnus::REGISTER_DSKPTH,
-            0,
-            "DMA"
-        ));
-        assert!(session.machine.memory_bus().write_custom_word(
-            config::custom_reg::agnus::REGISTER_DSKPTL,
-            0x2000,
-            "DMA"
-        ));
-        assert!(session.machine.paula.set_dsksync(0x4489));
-        assert!(session.machine.paula.set_adkcon(0x8500));
-        assert!(session.machine.memory_bus().write_custom_word(
-            config::custom_reg::agnus::REGISTER_DMACON,
-            0x8210,
-            "DMA"
-        ));
-        assert!(session.machine.paula.set_dsklen(0x8000 | 540));
-        session.machine.step_cycles(3);
-        assert!(session.machine.paula.set_dsklen(0x8000 | 540));
-        session.machine.step_cycles(3);
-        if drive == 0 {
-            while session.machine.agnus.dskpt < 0x2040 {
-                session.machine.step_cck();
-            }
-            // Advance into a partially received word before the file capture.
-            while serde_json::to_value(&session.machine.paula.disk).unwrap()["word_bits"] == 0 {
-                session.machine.step_cck();
-            }
-            let saved = session.save_state_to_json().unwrap();
-            let document: serde_json::Value = serde_json::from_str(&saved).unwrap();
-            assert_ne!(
-                document["state"]["floppy"]["drives"][drive]["cell_phase"],
-                0
-            );
-            assert!(!session.machine.floppy.drive(drive).disk_change_flip_flop);
-            let mut restored = DebuggerSession::new();
-            restored
-                .load_state_from_json_with_sources(&saved, sources.clone())
-                .unwrap();
-            assert_eq!(session.machine.save_state(), restored.machine.save_state());
-            session.machine.step_cck();
-            restored.machine.step_cck();
-            assert_eq!(
-                session.machine.floppy.pins.read_data_high,
-                restored.machine.floppy.pins.read_data_high
-            );
-            assert_eq!(finish(&mut session), finish(&mut restored));
-            assert_eq!(session.machine.agnus.dskpt, 0x2000 + 540 * 2);
-            assert_eq!(session.machine.paula.dsklen & 0x3fff, 0);
-            assert_ne!(session.machine.paula.intreqr_debug() & 0x02, 0);
-            assert_eq!(session.machine.save_state(), restored.machine.save_state());
-        } else {
-            finish(&mut session);
+/// Run a native disk scenario on the host adapter supplied by the owning UI.
+pub fn run_player_disk_scenario(
+    name: &str,
+    new_media: impl FnOnce(ObservePublication) -> Box<dyn crate::host_runtime::MediaHost>,
+    disk_file: fn(std::path::PathBuf) -> crate::media::DiskSource,
+    prepare_disk: PrepareDisk,
+) -> Result<(), String> {
+    run_with_host(
+        || {
+            match name {
+            "player_reset_keeps_unchanged_writable_media_and_reopens_changed_startup_assignments" => player_reset_keeps_unchanged_writable_media_and_reopens_changed_startup_assignments(),
+            "mounts_exclude_the_same_file_with_either_protection_setting" => mounts_exclude_the_same_file_with_either_protection_setting(),
+            #[cfg(windows)]
+            "failed_atomic_publication_reports_once_and_does_not_replay" => failed_atomic_publication_reports_once_and_does_not_replay(),
+            "native_reservation_follows_publication_and_survives_write_protection" => native_reservation_follows_publication_and_survives_write_protection(),
+            "refused_replacement_ejects_the_drive_and_refused_startup_releases_only_candidates" => refused_replacement_ejects_the_drive_and_refused_startup_releases_only_candidates(),
+            "manual_quick_load_rejects_an_unavailable_later_drive_and_retries_the_same_slot" => manual_quick_load_rejects_an_unavailable_later_drive_and_retries_the_same_slot(),
+            "id_only_replacement_reopens_the_previously_authorized_file" => native_write_access::id_only_replacement_reopens_the_previously_authorized_file(),
+            "replacement_at_the_mounted_path_protects_the_guest_and_preserves_both_files" => native_write_access::replacement_at_the_mounted_path_protects_the_guest_and_preserves_both_files(),
+            "a_host_read_only_file_protects_the_guest_and_keeps_its_reservation" => native_write_access::a_host_read_only_file_protects_the_guest_and_keeps_its_reservation(),
+            #[cfg(windows)]
+            "denied_file_access_prevents_writes_at_mount_toggle_and_publication" => native_write_access::denied_file_access_prevents_writes_at_mount_toggle_and_publication(),
+            #[cfg(windows)]
+            "denied_destination_open_protects_the_guest_and_keeps_its_reservation" => native_write_access::denied_destination_open_protects_the_guest_and_keeps_its_reservation(),
+            "refused_manual_quick_load_rolls_back_candidate_writers_and_retries_the_slot" => native_write_access::refused_manual_quick_load_rolls_back_candidate_writers_and_retries_the_slot(),
+            "refused_library_restore_rolls_back_candidate_writers_and_retries_the_save" => native_write_access::refused_library_restore_rolls_back_candidate_writers_and_retries_the_save(),
+            "refused_library_quick_load_rolls_back_candidate_writers_and_retries_the_save" => native_write_access::refused_library_quick_load_rolls_back_candidate_writers_and_retries_the_save(),
+            "protected_library_mount_keeps_its_reservation_and_writes_after_rename" => native_write_access::protected_library_mount_keeps_its_reservation_and_writes_after_rename(),
+            #[cfg(windows)]
+            "protection_settles_the_recording_and_keeps_its_reservation" => native_write_access::protection_settles_the_recording_and_keeps_its_reservation(),
+            #[cfg(windows)]
+            "eject_invalidates_the_recording_and_releases_its_writer" => native_write_access::eject_invalidates_the_recording_and_releases_its_writer(),
+            #[cfg(windows)]
+            "replacement_attributes_the_invalidated_recording_to_its_original_disk" => native_write_access::replacement_attributes_the_invalidated_recording_to_its_original_disk(),
+            #[cfg(windows)]
+            "replacement_logs_the_old_disks_failed_recording_once" => native_write_access::replacement_logs_the_old_disks_failed_recording_once(),
+            #[cfg(windows)]
+            "reset_settles_the_recording_and_keeps_its_writer" => native_write_access::reset_settles_the_recording_and_keeps_its_writer(),
+            "rejects_same_file_at_startup_without_replacing_the_live_session" => unique_mounts::rejects_same_file_at_startup_without_replacing_the_live_session(),
+            "rejects_same_file_at_reset_without_protecting_the_retained_writer" => unique_mounts::rejects_same_file_at_reset_without_protecting_the_retained_writer(),
+            "rejects_same_file_at_restore_and_can_retry_with_distinct_equal_bytes" => unique_mounts::rejects_same_file_at_restore_and_can_retry_with_distinct_equal_bytes(),
+            name => return extended_copy::run_case(name),
         }
-        let long = |address| {
-            (u32::from(
-                session
-                    .machine
-                    .physical_memory
-                    .read_chip_word_debug(address),
-            ) << 16)
-                | u32::from(
-                    session
-                        .machine
-                        .physical_memory
-                        .read_chip_word_debug(address + 2),
-                )
-        };
-        // WORDSYNC starts after the first sync word, so the second one is transferred.
-        assert_eq!(
-            session.machine.physical_memory.read_chip_word_debug(0x2000),
-            0x4489
-        );
-        let decoded = ((long(0x203a) & 0x55555555) << 1) | (long(0x223a) & 0x55555555);
-        assert_eq!(
-            decoded,
-            u32::from_be_bytes([((drive + 1) * 0x11) as u8; 4]),
-            "DF{drive} data selection"
-        );
-        cia_write(&mut session, 0xbfd100, 0xff);
-    }
-}
-
-#[test]
-fn rejected_player_restore_preserves_machine_generation_and_game_association() {
-    let mut owner = MachineOwner::from_debugger(
-        *Box::new(DebuggerSession::new()),
-        crate::commands::ViewMode::Developer,
-    );
-    execute(
-        &mut owner,
-        HostCommand::Launch {
-            read_only: [true; 4],
-            disk_files: Default::default(),
-            rom_name: None,
-            disk_names: [None, None, None, None],
-            setup: MachineSetup {
-                config: crate::machine_config::MachineConfig::default(),
-                ports: [DeviceKind::Mouse, DeviceKind::Joystick],
-                drives: [true, false, false, false],
-                rom: rom(),
-                disks: std::array::from_fn(|_| None),
-            },
-            association: SaveAssociation {
-                game_id: Some("current".into()),
-                mounted: [None, None, None, None],
-            },
+            Ok(())
         },
-    );
-    execute(&mut owner, HostCommand::Reset);
-    execute(
-        &mut owner,
-        HostCommand::Studio(StudioCommand::SetRegister {
-            register: crate::commands::EditRegister::D(7),
-            value: 0x12345678,
-        }),
-    );
-    let HostValue::Snapshot(before) = execute(&mut owner, HostCommand::SaveSnapshot) else {
-        panic!("snapshot");
-    };
-    let generation = owner.status().generation;
-    for (game_id, ports, expected) in [(
-        Some("foreign".into()),
-        [DeviceKind::Mouse, DeviceKind::Joystick],
-        "different game",
-    )] {
-        let reply = owner.execute(HostRequest {
-            id: 2,
-            generation,
-            view_epoch: 0,
-            command: HostCommand::RestorePlayer {
-                show_game: false,
-                media: crate::commands::RestoreMedia::default(),
-                json: before.json.clone(),
-                game_id,
-                ports,
-                resume: true,
-            },
-        });
-        assert!(reply.value.unwrap_err().contains(expected));
-        assert_eq!(owner.status().generation, generation);
-        let HostValue::Snapshot(after) = execute(&mut owner, HostCommand::SaveSnapshot) else {
-            panic!("snapshot");
-        };
-        let before = save_state::SaveState::from_json(&before.json).unwrap();
-        let mut after = save_state::SaveState::from_json(&after.json).unwrap();
-        after.header.timestamp = before.header.timestamp;
-        assert_eq!(after, before);
-        assert!(!owner.status().running);
-    }
-}
-
-#[test]
-fn player_restore_accepts_changed_endpoints_and_preserves_saved_progress() {
-    let mut session = DebuggerSession::new();
-    session.machine.cpu.state.set_d_long(7, 0x12345678);
-    session.machine.game_ports.apply_mouse_delta(0, 5, -3);
-    session
-        .machine
-        .game_ports
-        .set_mouse_buttons(0, true, true, false);
-    session.machine.game_ports.set_joystick(1, [true; 6]);
-    let mut saved = save_state::SaveState::capture(&session.machine, &session.sources).unwrap();
-    saved.header.association.game_id = Some("current".into());
-    let mut owner = MachineOwner::from_debugger(
-        *Box::new(DebuggerSession::new()),
-        crate::commands::ViewMode::Developer,
-    );
-    execute(
-        &mut owner,
-        HostCommand::RestorePlayer {
-            show_game: false,
-            media: crate::commands::RestoreMedia::default(),
-            json: saved.to_json().unwrap(),
-            game_id: Some("current".into()),
-            ports: [DeviceKind::Joystick, DeviceKind::Disconnected],
-            resume: false,
-        },
-    );
-    assert_eq!(
-        owner.status().ports,
-        [DeviceKind::Joystick, DeviceKind::Disconnected]
-    );
-    let HostValue::Snapshot(snapshot) = execute(&mut owner, HostCommand::SaveSnapshot) else {
-        panic!("snapshot");
-    };
-    let restored = save_state::SaveState::from_json(&snapshot.json).unwrap();
-    assert_eq!(restored.header.association, saved.header.association);
-    let mut expected = session.machine.save_state();
-    let restored = restored
-        .restore(&save_state::MediaSources::default())
-        .unwrap();
-    expected.game_ports.state.port1 = restored.game_ports.state.port1;
-    expected.game_ports.state.port2 = restored.game_ports.state.port2;
-    assert_eq!(*restored, expected);
-}
-
-#[test]
-fn mount_eject_and_byte_reads_leave_a_selected_drive_idle() {
-    let mut session = DebuggerSession::new();
-    for (address, value) in [
-        (0xbfd100, 0xff),
-        (0xbfd300, 0xff),
-        (0xbfd100, 0x7f),
-        (0xbfd100, 0x77),
-    ] {
-        cia_write(&mut session, address, value);
-    }
-    session.machine.step_cycles(2);
-    assert!(session.machine.floppy.drive(0).motor_on);
-    assert_eq!(session.machine.floppy.take_activity(), [false; 4]);
-    session.machine.paula.dskbytr = 0x8001;
-    session.machine.paula.read_dskbytr();
-    assert_eq!(session.machine.floppy.take_activity(), [false; 4]);
-    save_state::machine::mount(
-        &mut session.machine,
-        &mut session.sources,
-        0,
-        Some(&vec![0; 901120]),
+        new_media,
+        disk_file,
+        prepare_disk,
     )
-    .unwrap();
-    assert_eq!(session.machine.floppy.take_activity(), [false; 4]);
-    session.machine.paula.dskbytr = 0x8001;
-    session.machine.paula.read_dskbytr();
-    assert_eq!(session.machine.floppy.take_activity(), [false; 4]);
-    save_state::machine::mount(&mut session.machine, &mut session.sources, 0, None).unwrap();
-    session.machine.paula.dskbytr = 0x8001;
-    session.machine.paula.read_dskbytr();
-    assert_eq!(session.machine.floppy.take_activity(), [false; 4]);
-    assert!(session.machine.floppy.drive(0).selected);
-    assert!(session.machine.floppy.drive(0).motor_on);
 }

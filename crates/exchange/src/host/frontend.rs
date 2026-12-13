@@ -1,5 +1,6 @@
 //! Send commands and receive events and pictures on the frontend.
 
+use super::disk_dispatch::is_media_event;
 use crate::commands::{FrontendEvent, HostCommand, HostEvent, HostRequest, HOST_QUEUE_CAPACITY};
 use crate::shared::queues::{
     CommandSender, CommandWork, EventReceiver, HostBusy, HostRuntimeError, Mailboxes,
@@ -34,6 +35,29 @@ impl CommandSender {
     }
 
     pub fn try_send(&mut self, request: HostRequest) -> Result<(), HostBusy> {
+        let completion = match request.command {
+            HostCommand::MediaPrepared(_) | HostCommand::DiskWriteFinished(_) => true,
+            #[cfg(not(target_arch = "wasm32"))]
+            HostCommand::RestoreRomPrepared(_) => true,
+            _ => false,
+        };
+        if completion {
+            if self.shared.failure.is_failed()
+                || self.shared.stopped.load(Ordering::Acquire)
+                || self.shared.stop.load(Ordering::Acquire)
+            {
+                return Err(HostBusy(request.command));
+            }
+            let Ok(mut mailboxes) = self.shared.mailboxes.try_lock() else {
+                return Err(HostBusy(request.command));
+            };
+            mailboxes
+                .push_media_completion(request.command)
+                .map_err(HostBusy)?;
+            drop(mailboxes);
+            self.shared.wake_worker();
+            return Ok(());
+        }
         let Some(mut mailboxes) = self.try_command_mailboxes() else {
             return Err(HostBusy(request.command));
         };
@@ -77,26 +101,16 @@ impl EventReceiver {
                 return Ok(None);
             }
         };
-        if matches!(
-            boxes.events.front(),
-            Some(HostEvent::ClosedTrack(_) | HostEvent::ReadMedia(_))
-        ) {
+        if boxes.events.front().is_some_and(is_media_event) {
             // The platform adapter drains these in closure order even when draws stop.
             return Ok(None);
         }
-        let event = boxes.events.pop_front().and_then(|event| match event {
-            HostEvent::Frontend(FrontendEvent::Reply(mut reply)) => {
-                if let Some(errors) = boxes.adf_errors.remove(&reply.id) {
-                    crate::host::media::append_preparation_failures(&mut reply, errors);
-                }
-                Some(FrontendEvent::Reply(reply))
-            }
-            HostEvent::Frontend(event) => Some(event),
+        let event = boxes.events.pop_front().map(|event| match event {
+            HostEvent::Frontend(event) => event,
             HostEvent::RunningSample(status) => {
                 boxes.periodic_pending = false;
-                Some(FrontendEvent::StatusChanged(status))
+                FrontendEvent::StatusChanged(status)
             }
-            HostEvent::ClosedTrack(_) | HostEvent::ReadMedia(_) => None,
         });
         if matches!(event, Some(FrontendEvent::Reply(_))) {
             boxes.outstanding_replies -= 1;

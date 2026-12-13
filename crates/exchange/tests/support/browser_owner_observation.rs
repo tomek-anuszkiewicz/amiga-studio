@@ -3,7 +3,6 @@
 use super::machine::MachineOwner;
 use crate::commands::HostStatus;
 use crate::video::FrameInfo;
-use machine_loop::floppy::TRACK_BITS;
 
 #[derive(Default, serde::Serialize)]
 pub(super) struct VideoObservation {
@@ -126,15 +125,9 @@ pub(super) fn capture(owner: &MachineOwner) -> Result<String, String> {
     .map_err(|error| error.to_string())
 }
 
-pub(super) fn df0_track_zero(owner: &MachineOwner) -> Result<Vec<u8>, String> {
-    let track = owner
+pub(super) fn df0_track_zero(owner: &MachineOwner) -> Result<Vec<u32>, String> {
+    let (track, clock_hz) = owner
         .df0_track_zero()
         .ok_or("DF0 has no surface zero to observe")?;
-    (0..TRACK_BITS as usize)
-        .map(|cell| {
-            track
-                .nominal_cell_samples(cell)
-                .ok_or("DF0 surface zero has no nominal cell samples".into())
-        })
-        .collect()
+    Ok(track.impulse_positions(clock_hz))
 }

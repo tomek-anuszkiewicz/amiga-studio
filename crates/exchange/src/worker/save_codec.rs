@@ -1,8 +1,9 @@
 //! Convert dispatched protocol values to and from the machine save codec.
 
 use crate::machine_config::DeviceKind;
-use crate::media::{MachineSetup, SourceImage};
+use crate::media::{MachineSetup, PreparedDisk, PreparedTrack, SourceImage};
 use crate::save_metadata::{SaveAssociation, SaveDocumentReply, SaveDocumentRequest, SaveMetadata};
+use machine_loop::floppy::Track;
 
 pub fn edit_save_document(request: SaveDocumentRequest) -> Result<SaveDocumentReply, String> {
     match request {
@@ -44,13 +45,48 @@ impl SourceImage {
 }
 
 impl MachineSetup {
-    pub(in crate::worker) fn into_core(self) -> save_state::machine::MachineSetup {
-        save_state::machine::MachineSetup {
+    pub(in crate::worker) fn into_core(self) -> Result<save_state::machine::MachineSetup, String> {
+        let mut disks: [Option<save_state::machine::PreparedDisk>;
+            crate::machine_config::FLOPPY_DRIVE_COUNT] = Default::default();
+        for (drive, (disk, prepared)) in self.disks.into_iter().zip(&mut disks).enumerate() {
+            *prepared = disk
+                .map(PreparedDisk::into_core)
+                .transpose()
+                .map_err(|error| format!("Disk for DF{drive}: {error}"))?;
+        }
+        Ok(save_state::machine::MachineSetup {
             config: self.config.into_core(),
             ports: self.ports.map(DeviceKind::into_core),
             drives: self.drives,
             rom: self.rom,
-            disks: self.disks,
+            disks,
+        })
+    }
+}
+
+impl PreparedDisk {
+    pub(in crate::worker) fn into_core(self) -> Result<save_state::machine::PreparedDisk, String> {
+        let tracks = self
+            .tracks
+            .into_iter()
+            .map(PreparedTrack::into_core)
+            .collect::<Result<_, _>>()?;
+        save_state::machine::PreparedDisk::from_tracks(tracks, self.name)
+    }
+}
+
+impl PreparedTrack {
+    pub(in crate::worker) fn into_core(self) -> Result<Track, String> {
+        match self {
+            Self::Empty => Ok(Track::silent()),
+            Self::Sector {
+                clock_hz,
+                packed_bits,
+            } => Track::from_seven_cck_cells(clock_hz, packed_bits),
+            Self::Raw {
+                bit_count,
+                packed_bits,
+            } => Track::from_packed_revolution(bit_count, packed_bits),
         }
     }
 }

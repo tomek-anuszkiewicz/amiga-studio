@@ -1,13 +1,14 @@
 //! Prepare one native benchmark game in its own Library.
 
 use super::{check_running_game, validate_speed, BOOT_SPEED};
-use crate::game_library::LibraryGame;
+use crate::disk_storage::disk_file;
+use crate::game_library::{is_adf, LibraryGame};
 use crate::library_catalog::CatalogWrite;
 use crate::library_edit::{GameDraft, StartupDisk};
 use crate::player_config::{ConfigurationCatalog, LaunchConfiguration};
 use crate::EmulatorApp;
-use exchange::commands::DiskFile;
 use exchange::machine_config::{A500Preset, VideoStandard, FLOPPY_DRIVE_COUNT};
+use exchange::media::DiskSource;
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -18,7 +19,7 @@ const DRIVES: [bool; FLOPPY_DRIVE_COUNT] = [true, false, false, false];
 pub(super) struct Media {
     game: LibraryGame,
     profile: LaunchConfiguration,
-    disk: DiskFile,
+    disk: DiskSource,
     relative_disk: PathBuf,
 }
 
@@ -63,7 +64,7 @@ impl Media {
         if !adf
             .file_name()
             .and_then(|name| name.to_str())
-            .is_some_and(crate::disk_import::is_adf)
+            .is_some_and(is_adf)
         {
             return Err("Select the benchmark ADF file".into());
         }
@@ -91,7 +92,7 @@ impl Media {
         Ok(Self {
             game,
             profile: launch,
-            disk: DiskFile::native(disk),
+            disk: disk_file(disk),
             relative_disk,
         })
     }

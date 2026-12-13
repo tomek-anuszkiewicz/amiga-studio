@@ -6,7 +6,9 @@ mod restore;
 
 use crate::machine::MediaSources;
 use encoding::{Bytes, Optional, Pixels, Required};
-use machine_loop::config::{A500Config, FastRamSize, SlowRamSize, FLOPPY_DRIVE_COUNT};
+use machine_loop::config::{
+    A500Config, FastRamSize, SlowRamSize, VideoStandard, FLOPPY_DRIVE_COUNT,
+};
 use machine_loop::denise::{
     frame_builder::{FrameBuilder, FRAME_BUFFER_CAPACITY},
     Denise,
@@ -93,8 +95,7 @@ type FileMemory = PhysicalMemory<
 type FileDisplay = Denise<FrameBuilder<Pixels>>;
 type FileMachine = A500State<FileMemory, FileDisplay, SavedFloppy>;
 
-/// File metadata and guest state. The codec validates the ROM and resolved
-/// disk images before producing a full machine snapshot.
+/// File metadata and guest state, restored with a matching ROM and prepared disks.
 #[derive(Debug, Clone, PartialEq)]
 pub struct SaveState {
     pub header: SaveStateHeader,
@@ -164,7 +165,7 @@ impl fmt::Display for SaveStateError {
 impl std::error::Error for SaveStateError {}
 
 impl SaveState {
-    /// Captures a preview and the current guest state against known source images.
+    /// Captures a preview and current guest state using validated source metadata.
     pub fn capture(machine: &A500Machine, sources: &MediaSources) -> Result<Self, SaveStateError> {
         let display = machine.denise.clone();
         let frame = &display.frame_builder;
@@ -204,6 +205,10 @@ impl SaveState {
 
     pub fn cck(&self) -> u64 {
         self.state.cck
+    }
+
+    pub fn video_standard(&self) -> VideoStandard {
+        self.state.config.video_standard()
     }
 
     pub fn cpu(&self) -> &machine_loop::cpu::CpuState {

@@ -3,11 +3,9 @@
 #[cfg(feature = "fps-benchmark")]
 pub mod fps;
 #[cfg(not(target_arch = "wasm32"))]
-pub use host::media::{read_native_adf, read_native_kickstart, same_native_file};
+pub use host::media::read_native_kickstart;
 mod host;
 pub mod host_runtime;
-#[cfg(not(target_arch = "wasm32"))]
-pub use host::library;
 mod shared;
 mod worker;
 pub use host_runtime::{

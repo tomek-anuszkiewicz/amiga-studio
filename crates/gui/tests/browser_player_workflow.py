@@ -203,7 +203,11 @@ def observe_player_context(context):
         observation = """
     globalThis.observedGeneration = Number(generation);
     globalThis.observedInput = {mouse, gamepads};"""
-        source = source.replace(marker, marker + observation)
+        route.fulfill(response=response, body=source.replace(marker, marker + observation))
+
+    def observe_disk_storage(route):
+        response = route.fetch()
+        source = response.text()
         marker = "export async function read_host_adf(file, writable) {"
         assert source.count(marker) == 1
         # Capture the owner before the bridge looks up the requested package
@@ -238,6 +242,7 @@ def observe_player_context(context):
         route.fulfill(response=response, body=source)
 
     context.route("**/host_bridge.js", observe_bridge)
+    context.route("**/disk_storage.js", observe_disk_storage)
     context.add_init_script("""
         const OriginalWorker = Worker;
         let machineWorker;
@@ -262,7 +267,29 @@ def observe_player_context(context):
         window.observeMachineVideo = () => observeMachineWorker('observe-video').then(JSON.parse);
         window.observeDf0TrackZero = () => observeMachineWorker('observe-df0-track-zero').then(cells => Array.from(cells));
         window.observeGuestDiskRead = () => observeMachineWorker('observe-guest-disk-read').then(JSON.parse);
-        window.takeAdfIngress = () => observeMachineWorker('observe-adf-ingress');
+        const preparedImages = [];
+        window.observeHostAdfPreparation = (request, generation, drive, disk, bytes) => {
+            if (!(bytes instanceof Uint8Array)) throw new Error('Expected typed image bytes');
+            let binary = '';
+            for (let offset = 0; offset < bytes.length; offset += 32768) {
+                binary += String.fromCharCode(...bytes.subarray(offset, offset + 32768));
+            }
+            preparedImages.push({phase: 'image', request, generation, drive, disk, bytes: btoa(binary)});
+            if (preparedImages.length > 32) preparedImages.shift();
+        };
+        window.takeAdfIngress = async () => {
+            const worker = await observeMachineWorker('observe-adf-ingress');
+            const images = preparedImages.splice(0);
+            const ordered = [];
+            for (const event of worker) {
+                if (event.phase === 'reply') {
+                    const image = images.findIndex(entry => entry.request === event.request);
+                    if (image >= 0) ordered.push(...images.splice(image, 1));
+                }
+                ordered.push(event);
+            }
+            return ordered.concat(images);
+        };
         window.startRecordingGateObservation = () => observeMachineWorker('start-recording-gates');
         window.takeRecordingGates = () => observeMachineWorker('observe-recording-gates').then(JSON.parse);
         window.workerReport = {outputs: 0, wakes: 0, failures: [], startups: 0, adfMessages: []};
@@ -1158,16 +1185,22 @@ def check_pending_disk_commit(page, output, rom, disk, disk_id, original, expect
 
 
 def assert_extended_recordings(original, commits, gates):
-    # Project both guarded MFM writes onto the raw file grid using the start
-    # of each gate observed before storage. A pulse from just outside a gate
-    # can share a file bit with the guard inside it.
-    bits, turn, fast = 101340, 3546895 // 5, 7
+    # The first accepted sample keeps the source prefix on the PAL write
+    # grid and trims the last source cell. Later gates use the same grid.
+    turn, fast = extended_adf.PAL_REVOLUTION_CCK, extended_adf.WRITE_CELL_CCK
+    recorded_bits = extended_adf.WRITTEN_CELLS
     start = 12 + 160 * 12
-    size = ((bits + 15) // 16) * 2
-    raw = original[start:start+size]
-    pulses = {(turn * (i + 1) + bits - 1) // bits % turn for i in range(bits)
-              if raw[i // 8] & (0x80 >> (i % 8))}
-    assert len(gates) == len(commits) == 2, gates
+    size = (recorded_bits + 15) // 16 * 2
+    raw = original[start:start + size]
+    pulses = {
+        extended_adf.FIRST_WRITTEN_CELL_BOUNDARY_CCK + index * fast
+        for index in extended_adf.transition_cells(raw, recorded_bits)
+    }
+    descriptor_end = 12 + 12
+    allocation = original[descriptor_end - 8:descriptor_end - 4]
+    assert allocation == pack(">I", size)
+    descriptors = original[:descriptor_end - 4] + pack(">I", recorded_bits) + original[descriptor_end:start]
+    assert len(gates) == len(commits), gates
     for (sector, observed), gate in zip(commits, gates, strict=True):
         written = bytes(2) + encode_sector_zero(sector) + bytes(2)
         phase = gate["first_tick"]
@@ -1175,14 +1208,19 @@ def assert_extended_recordings(original, commits, gates):
         assert gate["drive"] == 0 and gate["surface"] == 0, gate
         assert 0 <= phase < turn and gate["ticks"] == duration, gate
         pulses = {tick for tick in pulses if (tick - phase) % turn >= duration}
-        pulses.update((phase + i * fast) % turn for i in range(len(written) * 8)
-                      if written[i // 8] & (0x80 >> (i % 8)))
+        pulses.update((phase + index * fast) % turn
+                      for index in extended_adf.transition_cells(written, len(written) * 8))
+        # Map the complete mounted revolution to the uniform file grid and
+        # keep the unused low bits that already existed in the allocation.
         track = bytearray(size)
-        track[-1] = raw[-1] & ((1 << (8 - bits % 8)) - 1)
+        track[-1] = raw[-1] & ((1 << (8 - recorded_bits % 8)) - 1)
         for tick in pulses:
-            index = ((tick * bits + turn // 2) // turn - 1) % bits
-            track[index // 8] |= 0x80 >> (index % 8)
-        expected = original[:start] + track + original[start + size:]
+            index = ((tick * recorded_bits + turn // 2) // turn - 1) % recorded_bits
+            flag = 0x80 >> (index % 8)
+            assert not track[index // 8] & flag, ("Overlapping transitions", gate, index)
+            track[index // 8] |= flag
+        assert track != raw, gate
+        expected = descriptors + track + original[start + size:]
         assert observed == expected, f"The ADF differs from the complete expected recording at gate {gate}"
 
 
@@ -1564,15 +1602,7 @@ def add_adf_ingress_observation(dist):
     handler = """            if (event.data?.type === 'observe-adf-ingress') {
                 const {id} = event.data;
                 try {
-                    const value = host_worker_take_adf_observations().map(({bytes, ...entry}) => {
-                        if (!bytes) return entry;
-                        if (!(bytes instanceof Uint8Array)) throw new Error('Expected typed image bytes');
-                        let binary = '';
-                        for (let offset = 0; offset < bytes.length; offset += 32768) {
-                            binary += String.fromCharCode(...bytes.subarray(offset, offset + 32768));
-                        }
-                        return {...entry, bytes: btoa(binary)};
-                    });
+                    const value = host_worker_take_adf_observations();
                     postMessage({type: 'owner-observation', id, value});
                 } catch (error) {
                     postMessage({type: 'owner-observation', id, error: String(error)});
@@ -1602,7 +1632,7 @@ def assert_adf_exchange(observations, generation, disk_id, expected, *, replacem
         assert ready["drive"] == 0 and ready["disk"] == disk_id, ready
     received = decode_base64(image["bytes"])
     assert len(received) == len(expected), (disk_id, len(received), len(expected))
-    assert received == expected, f"The queued image for {disk_id} differs from the fixture"
+    assert received == expected, f"The host image for {disk_id} differs from the fixture"
     assert reply["accepted"] is (error is None), reply
     if error is not None:
         assert error in reply["error"], reply
@@ -1623,7 +1653,7 @@ def hold_adf_replacement_read(page, generation, option, disk_id, file):
     assert ready[0]["drive"] == 0 and ready[0]["disk"] == disk_id, ready
     for boundary in (page.evaluate("adfTransactions.lookup"), observe_owner(page)):
         assert_rejected_adf_boundary(boundary, generation)
-    assert page.evaluate("takeAdfIngress()") == [], "Image reached the worker while its read was held"
+    assert page.evaluate("takeAdfIngress()") == [], "The host prepared an image while its read was held"
     return ready[0]
 
 
@@ -1696,7 +1726,7 @@ def check_browser_adf_ingress(chromium, executable, output, *, visible):
             assert storage_panel_region(page) == no_report, "Read failure produced a runtime storage report"
             assert page.evaluate("workerReport.adfMessages") == []
             remaining = page.evaluate("takeAdfIngress()")
-            assert all(entry["phase"] != "image" for entry in remaining), "Aborted read queued an image"
+            assert all(entry["phase"] != "image" for entry in remaining), "Aborted read supplied an image for preparation"
             assert len(remaining) <= 1 and all(
                 entry["phase"] == "reply" and entry["accepted"] is False
                 and entry["request"] == ready["request"] and entry["generation"] == str(generation)
@@ -1825,8 +1855,8 @@ def run_short_extended_recording(context, url, errors, case, rom, disk, original
     assert before["state"]["cpu"]["d"][2] == extended_adf.READY
     assert not before["state"]["paula"]["interrupts"]["intreq"] & 2, "Stale DSKBLK before trigger"
     assert extended_screen_color(page, case / "before.png") == (51, 51, 51)
-    first_cells = bytes(page.evaluate("observeDf0TrackZero()"))
-    assert first_cells == extended_adf.cell_samples(extended_adf.ORIGINAL_TRACK)
+    first_pulses = page.evaluate("observeDf0TrackZero()")
+    assert first_pulses == extended_adf.original_pulses()
     row_before = disk_record(page, GAME_ID, "recording")
     puts_before = page.evaluate("adfTransactions.puts")
     assert row_before is None and puts_before == 0
@@ -1870,19 +1900,19 @@ def run_short_extended_recording(context, url, errors, case, rom, disk, original
     assert clocks["result"] - clocks["trigger"] <= extended_adf.GUEST_BUDGET_CCK, clocks
     assert bool(cpu["d"][1] & 8) == (not protected), f"Unexpected CIA-A PA3: {cpu['d'][1]:#04x}"
     assert readback == (extended_adf.PROTECTED_READ if protected else extended_adf.WRITABLE_READ)
-    final_cells = bytes(page.evaluate("observeDf0TrackZero()"))
+    final_pulses = page.evaluate("observeDf0TrackZero()")
 
     if protected:
-        assert final_cells == first_cells, "Protected recording changed the live raw revolution"
+        assert final_pulses == first_pulses, "Protected recording changed the live raw revolution"
         assert gates == []
         assert disk_record(page, GAME_ID, "recording") == row_before
         assert page.evaluate("adfTransactions.puts === 0 && adfTransactions.commits === 0")
     else:
         assert readback != extended_adf.PROTECTED_READ
-        assert final_cells == extended_adf.cell_samples(extended_adf.WRITTEN_TRACK)
+        assert final_pulses == extended_adf.recorded_pulses()
         assert len(gates) == 1 and gates[0]["drive"] == gates[0]["surface"] == 0, gates
         gate = gates[0]
-        assert gate["ticks"] == extended_adf.WRITE_WORDS * 16 * 7, gate
+        assert gate["ticks"] == extended_adf.WRITE_WORDS * 16 * extended_adf.WRITE_CELL_CCK, gate
         first = gate["first_tick"] * extended_adf.TRACK_CELLS / extended_adf.PAL_REVOLUTION_CCK
         last = first + gate["ticks"] * extended_adf.TRACK_CELLS / extended_adf.PAL_REVOLUTION_CCK
         assert 95 < first < 160 and 224 < last < 296, gate
@@ -1891,7 +1921,7 @@ def run_short_extended_recording(context, url, errors, case, rom, disk, original
         page.evaluate("adfTransactions.release()")
         page.wait_for_function("adfTransactions.commits === 1", timeout=30000)
         row = disk_record(page, GAME_ID, "recording")
-        assert row["bytes"] == extended_adf.image(extended_adf.WRITTEN_TRACK)
+        assert row["bytes"] == extended_adf.recorded_image()
         assert row["base"] == sha256(original).hexdigest() and row["revision"] == 1 and row["request"]
         assert page.evaluate("adfTransactions.puts") == 1
     assert disk.read_bytes() == original
@@ -1965,7 +1995,7 @@ def check_browser_disk_write_back(chromium, executable, output, *, visible=True,
                 page.evaluate("delay => Object.assign(adfTransactions, {hold: true, delayAck: delay})",
                               variant == "ordinary")
                 page.evaluate("hold => adfTransactions.holdSecond = hold", ordered)
-                if ordered and extended:
+                if extended:
                     page.evaluate("startRecordingGateObservation()")
                 if variant == "aborted":
                     before_write = disk_record(page, GAME_ID, disk_id)
@@ -2024,13 +2054,9 @@ def check_browser_disk_write_back(chromium, executable, output, *, visible=True,
                     assert page.evaluate("adfTransactions.puts") == 1
                     assert storage_panel_region(page) == no_report, "Delayed acknowledgment produced a false report"
                     assert_no_report_export(page, downloads)
-                if extended:
-                    track = 12 + 160 * 12
-                    after_track = track + (101340 + 15) // 16 * 2
-                    persisted = committed["bytes"]
-                    assert persisted[:track] == original[:track]
-                    assert persisted[track:after_track] != original[track:after_track]
-                    assert persisted[after_track:] == original[after_track:]
+                if extended and not ordered:
+                    gates = page.evaluate("takeRecordingGates()")
+                    assert_extended_recordings(original, [(changed_sector, committed["bytes"])], gates)
                 assert disk.read_bytes() == original
                 assert_single_worker(page, errors)
 

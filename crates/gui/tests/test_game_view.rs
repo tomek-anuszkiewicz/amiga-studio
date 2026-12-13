@@ -80,20 +80,18 @@ impl ViewQueue {
 }
 
 fn game_startup() -> Startup {
-    Startup {
-        view: ViewMode::ScreenOnly,
-        ..Startup::default()
-            .with_native_fixture(NativeFixture::default().program(0x1000, &[0x60, 0xfe]))
-    }
+    let mut startup = Startup::default()
+        .with_native_fixture(NativeFixture::default().program(0x1000, &[0x60, 0xfe]));
+    startup.view = ViewMode::ScreenOnly;
+    startup
 }
 
 #[test]
 fn cold_game_rejects_studio_commands_and_preserves_machine_until_acknowledged() {
     let gate = ExecutionGate::closed();
-    let (mut owner, game) = ViewQueue::start(Startup {
-        execution_gate: Some(gate.clone()),
-        ..game_startup()
-    });
+    let mut startup = game_startup();
+    startup.execution_gate = Some(gate.clone());
+    let (mut owner, game) = ViewQueue::start(startup);
     let rejected = owner.command(game, HostCommand::Studio(StudioCommand::Inspect));
     assert!(rejected.value.is_err());
     assert_eq!(rejected.status, game);
@@ -351,10 +349,9 @@ fn physical_step_waits_for_studio_and_advances_one_color_clock_after_acknowledge
             0x60, 0xf8, // BRA.S back to the COLOR00 write
         ],
     );
-    let app = EmulatorApp::with_startup(Startup {
-        view: ViewMode::ScreenOnly,
-        ..Startup::default().with_native_fixture(fixture)
-    });
+    let mut startup = Startup::default().with_native_fixture(fixture);
+    startup.view = ViewMode::ScreenOnly;
+    let app = EmulatorApp::with_startup(startup);
     const PAL_SIZE: [usize; 2] = [720, 568];
     let mut harness = Harness::builder()
         .with_size(egui::vec2(1280.0, 720.0))

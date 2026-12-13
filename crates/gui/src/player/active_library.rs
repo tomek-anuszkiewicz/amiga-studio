@@ -37,7 +37,7 @@ impl EmulatorApp {
         if paths_changed {
             let disk_files = disks
                 .iter()
-                .filter_map(|disk| Some((disk.id.clone(), disk.file.clone()?)))
+                .filter_map(|disk| Some((disk.id.clone(), disk.file?)))
                 .collect();
             self.host.queue(HostCommand::RelocateLibraryDisks {
                 game_id: game.manifest.id.clone(),

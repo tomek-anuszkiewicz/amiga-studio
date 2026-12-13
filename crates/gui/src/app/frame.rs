@@ -43,6 +43,9 @@ impl EmulatorApp {
         } else {
             self.update_session_view(ui, first_pass)
         };
+        if self.file_error.is_none() {
+            crate::layout::render_disk_clock_warning(ctx, &mut self.host.disk_clock_warnings);
+        }
         self.finish_ui_pass(ctx, first_pass, capture_requested);
         #[cfg(target_arch = "wasm32")]
         if self.player.browser.overlap {

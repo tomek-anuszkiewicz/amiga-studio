@@ -1,7 +1,7 @@
 //! Bounded host-side loading of plain ADFs and regular ADF members of archives.
 
-pub use exchange::library::{is_adf, validate_disk_filename};
-use exchange::media::{validate_adf, MAX_ADF_BYTES};
+use crate::game_library::{is_adf, validate_disk_filename};
+use floppy_image::{validate_adf, MAX_ADF_BYTES};
 use std::borrow::Cow;
 use std::io::{Cursor, Read};
 
@@ -17,7 +17,7 @@ pub struct DiskImage {
     source: String,
     member: Option<String>,
     pub bytes: Vec<u8>,
-    pub(crate) file: Option<crate::host_commands::DiskFile>,
+    pub(crate) file: Option<exchange::media::DiskSource>,
 }
 
 impl DiskImage {
@@ -109,7 +109,7 @@ pub fn read_disk_path(path: &std::path::Path) -> DiskSelection {
         if is_adf(filename) {
             if let Some(image) = selection.images.first_mut() {
                 let path = std::path::absolute(path).map_err(|error| error.to_string())?;
-                image.file = Some(crate::host_commands::DiskFile::native(path));
+                image.file = Some(crate::disk_storage::disk_file(path));
             }
         }
         Ok(selection)

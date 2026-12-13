@@ -2,7 +2,8 @@
 
 use super::adf::{encode_sector_bytes, SECTOR_TRACK_BYTES};
 use super::magnetic::{raw_bit_at, raw_bit_location};
-use super::{MAX_ADF_BYTES, TRACK_BITS};
+use super::track::{clear_padding, PreparedTrack};
+use super::MAX_ADF_BYTES;
 use std::ops::Range;
 
 const HEADER_BYTES: usize = 12;
@@ -20,9 +21,14 @@ const MAX_DD_BYTES: usize = 20_000;
 const MAX_DD_BITS: u32 = (MAX_DD_BYTES * 8) as u32;
 
 pub struct Entry {
-    normal: bool,
-    bits: u32,
+    kind: EntryKind,
     data: Range<usize>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EntryKind {
+    Sector,
+    Raw(u32),
 }
 
 pub fn parse(bytes: &[u8]) -> Result<Vec<Entry>, String> {
@@ -76,8 +82,11 @@ pub fn parse(bytes: &[u8]) -> Result<Vec<Entry>, String> {
             return Err(invalid("raw track exceeds supported DD density"));
         }
         entries.push(Entry {
-            normal,
-            bits,
+            kind: if normal {
+                EntryKind::Sector
+            } else {
+                EntryKind::Raw(bits)
+            },
             data: offset..end,
         });
         offset = end;
@@ -89,25 +98,33 @@ pub fn parse(bytes: &[u8]) -> Result<Vec<Entry>, String> {
 }
 
 impl Entry {
-    pub(super) fn bit_count(&self) -> u32 {
-        if self.normal || self.bits == 0 {
-            TRACK_BITS
-        } else {
-            self.bits
-        }
+    pub(super) fn kind(&self) -> EntryKind {
+        self.kind
     }
 
-    pub(super) fn grid(&self, surface: usize, bytes: &[u8]) -> (u32, Vec<u8>) {
-        let data = &bytes[self.data.clone()];
-        if self.normal {
-            (
-                TRACK_BITS,
-                encode_sector_bytes(surface as u8, &data[..SECTOR_TRACK_BYTES]),
-            )
-        } else if self.bits == 0 {
-            (TRACK_BITS, vec![0; (TRACK_BITS / 8) as usize])
-        } else {
-            (self.bits, data[..self.bits.div_ceil(8) as usize].to_vec())
+    pub(super) fn data<'a>(&self, bytes: &'a [u8]) -> &'a [u8] {
+        &bytes[self.data.clone()]
+    }
+
+    pub(super) fn prepare(&self, surface: usize, bytes: &[u8], sector_bits: u32) -> PreparedTrack {
+        let data = self.data(bytes);
+        match self.kind {
+            EntryKind::Sector => PreparedTrack::Sector {
+                packed_bits: encode_sector_bytes(
+                    surface as u8,
+                    &data[..SECTOR_TRACK_BYTES],
+                    sector_bits,
+                ),
+            },
+            EntryKind::Raw(0) => PreparedTrack::Empty,
+            EntryKind::Raw(bit_count) => {
+                let mut packed_bits = data[..bit_count.div_ceil(u8::BITS) as usize].to_vec();
+                clear_padding(&mut packed_bits, bit_count);
+                PreparedTrack::Raw {
+                    bit_count,
+                    packed_bits,
+                }
+            }
         }
     }
 }
@@ -145,8 +162,19 @@ pub fn write_raw_track(
     Ok(())
 }
 
-pub fn complete_raw_bits(positions: &[u32], lap: u32, bits: u32) -> Result<Vec<u8>, u32> {
-    let mut payload = vec![0; bits.div_ceil(8) as usize];
+pub fn project_raw_bits(
+    packed_grid: &[u8],
+    positions: &[u32],
+    lap: u32,
+    bits: u32,
+) -> Result<Vec<u8>, u32> {
+    // The centered splice keeps each seven-CCK boundary closest to the
+    // same-numbered uniform boundary. Only exceptional pulses need projection.
+    project(packed_grid.to_vec(), positions, lap, bits)
+}
+
+fn project(mut payload: Vec<u8>, positions: &[u32], lap: u32, bits: u32) -> Result<Vec<u8>, u32> {
+    clear_padding(&mut payload, bits);
     let mut conflict = None;
     for &tick in positions {
         let bit = raw_bit_at(tick, lap, bits);

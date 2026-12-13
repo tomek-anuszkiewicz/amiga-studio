@@ -3,19 +3,8 @@
 #![allow(dead_code)]
 
 use super::common::capture;
-use super::recording::{FloppyRecording, RecordingFormat};
 use config::VideoStandard;
-use floppy::ScheduledFloppy;
-
-pub fn take_changes(
-    controller: &mut ScheduledFloppy,
-    source: &[u8],
-) -> Result<Vec<FloppyRecording>, String> {
-    let format = RecordingFormat::from_bytes(source)?;
-    Ok(controller
-        .take_floppy_recordings()
-        .map(|gate| format.interpret(gate)))
-}
+use machine_loop::floppy::ScheduledFloppy;
 
 pub fn nominal_index(controller: &mut ScheduledFloppy, standard: VideoStandard) {
     capture(controller, |inputs| inputs.control = 0x7f);

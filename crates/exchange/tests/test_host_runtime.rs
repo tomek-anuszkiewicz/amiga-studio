@@ -34,17 +34,15 @@ fn session() -> (Controls, PictureReceiver) {
     for (bytes, word) in rom[0x100..].chunks_exact_mut(2).zip(code) {
         bytes.copy_from_slice(&word.to_be_bytes());
     }
-    let startup = Startup {
-        view: ViewMode::Developer,
-        boot: Some(MachineSetup {
-            rom,
-            config: Default::default(),
-            ports: [DeviceKind::Mouse, DeviceKind::Joystick],
-            drives: [true, false, false, false],
-            disks: Default::default(),
-        }),
-        ..Startup::default()
-    };
+    let mut startup = Startup::default();
+    startup.view = ViewMode::Developer;
+    startup.boot = Some(MachineSetup {
+        rom,
+        config: Default::default(),
+        ports: [DeviceKind::Mouse, DeviceKind::Joystick],
+        drives: [true, false, false, false],
+        disks: Default::default(),
+    });
     let status = startup.initial_status();
     let (
         Frontend {
@@ -84,6 +82,13 @@ impl Controls {
             FrontendEvent::StorageFailure(failure) => {
                 panic!("unexpected storage error: {failure:?}")
             }
+            event @ (FrontendEvent::ReadMedia(_)
+            | FrontendEvent::CompletedTrack(_)
+            | FrontendEvent::MountAccepted(_)
+            | FrontendEvent::MountRetired(_)
+            | FrontendEvent::BindingRejected(_)
+            | FrontendEvent::MediaClockWarning { .. }
+            | FrontendEvent::ReadRestoreRom(_)) => panic!("unexpected media event: {event:?}"),
         }
     }
 

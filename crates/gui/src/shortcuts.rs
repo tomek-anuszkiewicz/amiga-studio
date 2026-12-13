@@ -143,6 +143,7 @@ impl EmulatorApp {
         let host = self.host_keyboard_state(ctx);
         let dialog = self.editing_save_description()
             || self.file_error.is_some()
+            || !self.host.disk_clock_warnings.is_empty()
             || host.dialog_open
             || ctx.memory(|memory| memory.top_modal_layer().is_some());
         let additional_guest_positions = self

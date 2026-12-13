@@ -870,7 +870,6 @@ dependencies = [
  "config",
  "cpu",
  "disassembler",
- "floppy_image",
  "machine_loop",
  "physical_memory",
  "save_state",
@@ -1275,7 +1274,6 @@ dependencies = [
  "config",
  "cpu",
  "debugger",
- "floppy_image",
  "gilrs",
  "js-sys",
  "keyboard",
@@ -1290,8 +1288,6 @@ dependencies = [
  "wasm-bindgen",
  "wasm-bindgen-futures",
  "web-sys",
- "winapi-util",
- "windows 0.101.0",
 ]
 
 [[package]]
@@ -1369,7 +1365,7 @@ name = "floppy_image"
 version = "0.1.0"
 dependencies = [
  "config",
- "floppy",
+ "machine_loop",
 ]
 
 [[package]]
@@ -1705,6 +1701,7 @@ dependencies = [
  "egui",
  "egui_kittest",
  "exchange",
+ "floppy_image",
  "getrandom",
  "image",
  "js-sys",
@@ -2253,6 +2250,7 @@ dependencies = [
  "cpu",
  "denise",
  "floppy",
+ "floppy_image",
  "game_ports",
  "keyboard",
  "memory_bus",
@@ -2261,6 +2259,7 @@ dependencies = [
  "rtc",
  "serde",
  "serde_json",
+ "sha2",
  "wasm-bindgen",
 ]
 
@@ -3428,13 +3427,11 @@ dependencies = [
  "base64",
  "config",
  "flate2",
- "floppy_image",
  "image",
  "machine_loop",
  "serde",
  "serde_json",
  "sha2",
- "wasm-bindgen",
 ]
 
 [[package]]

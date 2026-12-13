@@ -32,7 +32,7 @@ class FpsBuildTests(unittest.TestCase):
                     "inject_scripts": False,
                 })
                 dist.mkdir()
-                (dist / "save_state_bg.wasm").write_bytes(module)
+                (dist / "machine_loop_bg.wasm").write_bytes(module)
 
             digest = execution.web_build(dist, execution.WEB_FLOPPY, root=root, execute=build)
             self.assertEqual(digest, hashlib.sha256(module).hexdigest())

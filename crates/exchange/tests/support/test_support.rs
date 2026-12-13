@@ -25,6 +25,36 @@ mod disk_write;
 ))]
 pub use disk_write::indexed_sector_write;
 
+#[cfg(feature = "native-test-observation")]
+pub use crate::worker::machine::run_player_disk_scenario;
+
+/// Build one detached recording for a native host-storage fixture.
+#[cfg(feature = "native-test-observation")]
+pub fn completed_track(
+    mount: crate::commands::MountAccepted,
+    sequence: u64,
+    surface: usize,
+    clock_hz: u32,
+    packed_bits: Vec<u8>,
+    exceptional_positions: Vec<u32>,
+) -> crate::commands::CompletedTrack {
+    let turn_cck = machine_loop::floppy::nominal_turn_cck(clock_hz);
+    crate::commands::CompletedTrack {
+        mount_id: mount.mount_id,
+        binding: Some(mount.binding),
+        sequence,
+        drive: mount.drive,
+        name: mount.disk_id.clone(),
+        disk_id: mount.disk_id,
+        surface,
+        clock_hz,
+        turn_cck,
+        bit_count: turn_cck / 7,
+        packed_bits,
+        exceptional_positions,
+    }
+}
+
 #[path = "test_support/input.rs"]
 mod input;
 pub use input::{MouseObservation, PortInputs};

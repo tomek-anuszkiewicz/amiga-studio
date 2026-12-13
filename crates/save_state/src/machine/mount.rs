@@ -1,63 +1,46 @@
-//! Prepare disk images and update the worker's mounted sources.
+//! Install prepared magnetic media and track its source identity.
 
-use super::{MediaSources, SourceImage};
-use floppy_image::{prepare_with_format, DiskImageFormat};
-use machine_loop::config::FLOPPY_DRIVE_COUNT;
-use machine_loop::floppy::FloppyDisk;
+use super::{DiskSource, MediaSources};
+use machine_loop::config::{VideoStandard, FLOPPY_DRIVE_COUNT};
+use machine_loop::floppy::{FloppyDisk, Track};
 use machine_loop::A500Machine;
 
-/// Validated tracks and the corresponding source for subsequent player saves.
-#[derive(Debug)]
+/// A detached disk with its source locator and validated track geometry.
+#[derive(Debug, Clone)]
 pub struct PreparedDisk {
     medium: FloppyDisk,
-    source: SourceImage,
-    format: DiskImageFormat,
+    source: DiskSource,
 }
 
-pub fn prepare_disk(source: SourceImage) -> Result<PreparedDisk, String> {
-    let (medium, format) = prepare_with_format(&source.bytes)?;
-    Ok(PreparedDisk {
-        medium,
-        source,
-        format,
-    })
-}
-
-pub fn mount(
-    machine: &mut A500Machine,
-    sources: &mut MediaSources,
-    drive: usize,
-    bytes: Option<&[u8]>,
-) -> Result<(), String> {
-    mount_with_name(machine, sources, drive, bytes, None)
-}
-
-/// Mounts an ADF and records the frontend's source locator for file saves.
-pub fn mount_with_name(
-    machine: &mut A500Machine,
-    sources: &mut MediaSources,
-    index: usize,
-    bytes: Option<&[u8]>,
-    locator: Option<&str>,
-) -> Result<(), String> {
-    let disk = bytes
-        .map(|bytes| {
-            prepare_disk(SourceImage {
-                name: locator.map(str::to_owned),
-                bytes: bytes.to_vec(),
-            })
+impl PreparedDisk {
+    pub fn from_tracks(tracks: Vec<Track>, locator: Option<String>) -> Result<Self, String> {
+        Ok(Self {
+            medium: FloppyDisk::from_tracks(tracks)?,
+            source: DiskSource { locator },
         })
-        .transpose()?;
-    mount_prepared(machine, sources, index, disk).map(|_| ())
+    }
+
+    pub fn locator(&self) -> Option<&str> {
+        self.source.locator.as_deref()
+    }
+
+    pub(super) fn source(&self) -> &DiskSource {
+        &self.source
+    }
+
+    pub(crate) fn into_tracks(mut self, video: VideoStandard) -> Vec<Track> {
+        self.medium.prepare_for_video(video);
+        self.medium.into_tracks()
+    }
 }
 
-/// Install a validated medium after preparation of the whole startup assignment.
+/// Validates the installation before changing the drive or its source.
 pub fn mount_prepared(
     machine: &mut A500Machine,
     sources: &mut MediaSources,
     index: usize,
     disk: Option<PreparedDisk>,
-) -> Result<Option<DiskImageFormat>, String> {
+) -> Result<(), String> {
     if index >= FLOPPY_DRIVE_COUNT {
         return Err("Invalid drive number".into());
     }
@@ -65,7 +48,7 @@ pub fn mount_prepared(
         return if disk.is_some() {
             Err("Drive is disconnected; edit the configuration".into())
         } else {
-            Ok(None)
+            Ok(())
         };
     }
     machine.floppy.finish_floppy_recording(index);
@@ -73,10 +56,9 @@ pub fn mount_prepared(
     if let Some(disk) = disk {
         drive.insert_disk(disk.medium);
         sources.disks[index] = Some(disk.source);
-        Ok(Some(disk.format))
     } else {
         drive.eject_disk();
         sources.disks[index] = None;
-        Ok(None)
     }
+    Ok(())
 }

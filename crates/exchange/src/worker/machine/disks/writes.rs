@@ -1,46 +1,77 @@
 //! Deliver magnetic closures at field and stop boundaries and settle dependent commands.
 
 use super::{MachineOwner, PlayerDisks};
-use crate::commands::HostCommand;
-use crate::shared::storage::{ClosedTrack, DiskWriteFinished, WriteMount};
+use crate::commands::{
+    CompletedTrack, DiskWriteFinished, FrontendEvent, HostCommand, MountAccepted, MountRetired,
+};
+use crate::media::DiskBindingId;
 use config::FLOPPY_DRIVE_COUNT;
+use machine_loop::floppy::{nominal_turn_cck, MagneticRecordings};
 
 #[derive(Debug)]
 pub(super) struct OutstandingWrites {
+    drive: usize,
+    binding: Option<DiskBindingId>,
     first: u64,
     last: u64,
     completed: std::collections::BTreeMap<u64, DiskWriteFinished>,
 }
 
+#[derive(Debug)]
+pub(super) struct WriteMount {
+    id: u64,
+    disk_id: String,
+    name: String,
+    sequence: u64,
+    binding: Option<DiskBindingId>,
+}
+
 impl PlayerDisks {
     pub(super) fn invalidate_mount(&mut self, drive: usize) {
         if let Some(mount) = self.mounts[drive].take() {
-            mount.invalidate();
+            if let Some(binding) = mount.binding {
+                self.lifecycle
+                    .push(FrontendEvent::MountRetired(MountRetired {
+                        mount_id: mount.id,
+                        binding,
+                    }));
+            }
         }
     }
 
-    fn mount_for_write(
+    pub(super) fn mount_for_write(
         &mut self,
         drive: usize,
         disk: Option<&str>,
-        image_name: Option<&str>,
+        locator: Option<&str>,
     ) -> &mut WriteMount {
         self.mounts[drive].get_or_insert_with(|| {
             self.next_mount += 1;
-            let binding = self.mounted[drive].as_ref();
-            let name = binding.map_or_else(
-                || image_name.or(disk).unwrap_or("Unnamed disk").to_owned(),
-                |file| file.name(),
-            );
-            let disk = disk.unwrap_or(&name).to_owned();
-            WriteMount::new(
-                self.next_mount,
-                disk,
+            let stored = self.mounted[drive].as_ref();
+            let disk_id = disk
+                .or(locator)
+                .or_else(|| stored.map(|binding| binding.name.as_str()))
+                .unwrap_or("Unnamed disk")
+                .to_owned();
+            let name = stored.map_or_else(|| disk_id.clone(), |binding| binding.name.clone());
+            let binding = stored.map(|stored| stored.id);
+            let mount_id = self.next_mount;
+            if let Some(binding) = binding {
+                self.lifecycle
+                    .push(FrontendEvent::MountAccepted(MountAccepted {
+                        mount_id,
+                        binding,
+                        drive,
+                        disk_id: disk_id.clone(),
+                    }));
+            }
+            WriteMount {
+                id: mount_id,
+                disk_id,
                 name,
-                drive,
-                self.mounted_formats[drive].as_ref(),
+                sequence: 0,
                 binding,
-            )
+            }
         })
     }
 }
@@ -48,6 +79,10 @@ impl PlayerDisks {
 impl MachineOwner {
     pub(super) fn stage_disk_writes(&mut self) {
         let batch = self.machine.floppy.take_floppy_recordings();
+        self.stage_recordings(batch);
+    }
+
+    fn stage_recordings(&mut self, batch: MagneticRecordings) {
         if batch.is_empty() {
             return;
         }
@@ -55,18 +90,44 @@ impl MachineOwner {
         crate::host_runtime::observe_disk_recording_gates(&batch);
         for snapshot in batch.into_snapshots() {
             let drive = snapshot.drive();
-            let name = self.sources.disks[drive]
+            let locator = self.sources.disks[drive]
                 .as_ref()
-                .and_then(|image| image.name.as_deref());
-            let mount =
-                self.disks
-                    .mount_for_write(drive, self.association.mounted[drive].as_deref(), name);
-            let event = mount.close_track(snapshot);
+                .and_then(|disk| disk.locator.as_deref());
+            let mount = self.disks.mount_for_write(
+                drive,
+                self.association.mounted[drive].as_deref(),
+                locator,
+            );
+            mount.sequence += 1;
+            let clock_hz = snapshot.clock_hz();
+            let track = snapshot.track();
+            let Some((bit_count, packed_bits)) = track.packed_cells() else {
+                config::fatal_emulation_error(format_args!(
+                    "Changed floppy surface {} on DF{drive} has no recording cell grid",
+                    snapshot.surface()
+                ));
+            };
+            let event = CompletedTrack {
+                mount_id: mount.id,
+                binding: mount.binding,
+                sequence: mount.sequence,
+                drive,
+                disk_id: mount.disk_id.clone(),
+                name: mount.name.clone(),
+                surface: snapshot.surface(),
+                clock_hz,
+                turn_cck: nominal_turn_cck(clock_hz),
+                bit_count,
+                packed_bits: packed_bits.to_vec(),
+                exceptional_positions: track.exceptional_positions(),
+            };
             let outstanding = self
                 .disks
                 .outstanding
                 .entry(event.mount_id())
                 .or_insert_with(|| OutstandingWrites {
+                    drive,
+                    binding: event.binding(),
                     first: event.sequence(),
                     last: event.sequence(),
                     completed: Default::default(),
@@ -81,18 +142,23 @@ impl MachineOwner {
         self.disks.ready.append(&mut self.disks.staged);
     }
 
-    pub(crate) fn take_closed_tracks(&mut self) -> Vec<ClosedTrack> {
+    pub(crate) fn take_closed_tracks(&mut self) -> Vec<CompletedTrack> {
         std::mem::take(&mut self.disks.ready)
     }
 
     pub(crate) fn complete_disk_write(&mut self, outcome: DiskWriteFinished) {
         let id = outcome.mount_id;
-        // A newly delivered stale event can finish before an older in-flight
-        // attempt. Keep the original result order, including for retired mounts.
+        // A newly delivered stale event can finish before an older in-flight attempt.
         let Some(pending) = self.disks.outstanding.get_mut(&id) else {
             return;
         };
-        pending.completed.insert(outcome.sequence, outcome);
+        if outcome.binding != pending.binding
+            || outcome.drive != pending.drive
+            || !(pending.first..=pending.last).contains(&outcome.sequence)
+        {
+            return;
+        }
+        pending.completed.entry(outcome.sequence).or_insert(outcome);
         while let Some(pending) = self.disks.outstanding.get_mut(&id) {
             let Some(result) = pending.completed.remove(&pending.first) else {
                 break;
@@ -110,36 +176,23 @@ impl MachineOwner {
         let drive = outcome.drive;
         let current = self.disks.mounts[drive]
             .as_ref()
-            .is_some_and(|mount| mount.id == outcome.mount_id);
+            .is_some_and(|mount| mount.id == outcome.mount_id && mount.binding == outcome.binding);
         if current {
-            if let (Some(binding), Some(update)) =
-                (self.disks.mounted[drive].as_mut(), outcome.binding)
+            if let (Some(binding), Some(writable)) =
+                (&mut self.disks.mounted[drive], outcome.writable)
             {
-                binding.apply_update(update);
-                let authorization = binding.authorization_copy();
-                self.disks.authorize(
-                    self.association.mounted[drive].as_deref(),
-                    Some(&authorization),
-                );
+                binding.writable = writable;
+                self.refresh_disk_protection();
             }
-            self.refresh_disk_protection();
         }
-        match outcome.result {
-            Ok(bytes) if current => {
-                if let Some(source) = self.sources.disks[drive].as_mut() {
-                    source.bytes = bytes;
-                }
+        if let Err(failure) = outcome.result {
+            if current {
+                self.disks.write_failed[drive] = true;
             }
-            Err(failure) => {
-                if current {
-                    self.disks.write_failed[drive] = true;
-                }
-                self.report_storage_failure(failure);
-                if !self.machine.running {
-                    self.collect_disk_writes();
-                }
+            self.report_storage_failure(failure);
+            if !self.machine.running {
+                self.collect_disk_writes();
             }
-            Ok(_) => {}
         }
         self.revision = self.revision.wrapping_add(1);
     }
@@ -175,7 +228,6 @@ impl MachineOwner {
     pub(in crate::worker::machine) fn observe_disk_settlement(
         &self,
         drive: usize,
-        media_word_offsets: [Option<usize>; 2],
     ) -> Result<crate::commands::HostValue, String> {
         let mount = self
             .disks
@@ -183,17 +235,10 @@ impl MachineOwner {
             .get(drive)
             .ok_or("Invalid floppy drive index")?
             .as_ref();
-        // The source is updated by the successful publication acknowledgment.
-        let media_words = media_word_offsets.map(|offset| {
-            let bytes = &self.sources.disks[drive].as_ref()?.bytes;
-            let word = bytes.get(offset?..)?.first_chunk()?;
-            Some(u32::from_be_bytes(*word))
-        });
         Ok(crate::commands::HostValue::DiskSettlement {
             mount_id: mount.map(|mount| mount.id),
-            recordings: mount.map_or(0, WriteMount::recordings),
+            recordings: mount.map_or(0, |mount| mount.sequence),
             pending: self.disk_write_pending(drive) || self.machine.floppy.recording_pending(drive),
-            media_words,
         })
     }
 

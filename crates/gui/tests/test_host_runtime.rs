@@ -150,11 +150,9 @@ fn library_navigation_pauses_the_outgoing_machine_while_restore_waits() {
     use gui::player::PlayerScreen;
 
     let gate = ExecutionGate::closed();
-    let startup = exchange::Startup {
-        view: gui::ViewMode::ScreenOnly,
-        execution_gate: Some(gate.clone()),
-        ..Default::default()
-    };
+    let mut startup = exchange::Startup::default();
+    startup.view = gui::ViewMode::ScreenOnly;
+    startup.execution_gate = Some(gate.clone());
     let fixture = NativeFixture::default().program(0x1000, &[0x60, 0xfe]);
     let mut app = gui::EmulatorApp::with_startup(startup.with_native_fixture(fixture));
     app.player.screen = PlayerScreen::Session;
@@ -253,10 +251,8 @@ fn app_with_unread_pictures() -> (
     use exchange::Startup;
 
     let gate = ExecutionGate::closed();
-    let startup = Startup {
-        execution_gate: Some(gate.clone()),
-        ..Default::default()
-    };
+    let mut startup = Startup::default();
+    startup.execution_gate = Some(gate.clone());
     let fixture = NativeFixture::default()
         .program(0x1000, &[0x4e, 0x71, 0x60, 0xfc])
         .picture_color(0xff3d6aa9);

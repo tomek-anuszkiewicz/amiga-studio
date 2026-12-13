@@ -10,9 +10,11 @@ use config::{
     },
     A500Config, VideoStandard,
 };
-use floppy_image::tracks_match_adf;
+#[path = "../../save_state/tests/support/sector_disk.rs"]
+mod sector_disk;
+
 use machine_loop::A500Machine;
-use save_state::machine::{DeviceKind, MachineSetup};
+use save_state::machine::{DeviceKind, MachineSetup, PreparedDisk};
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 use std::{
@@ -314,12 +316,18 @@ fn run(input_root: &Path, title_fields_after_read: u32) -> (PathBuf, CaptureDige
     prepare(input_root, &dir);
     let rom = fs::read(dir.join("kickstart.rom")).unwrap();
     let disk = fs::read(dir.join("mounted.adf")).unwrap();
+    let expected_tracks = sector_disk::tracks(VideoStandard::Pal, &disk);
     let mut machine = MachineSetup {
         config: A500Config::standard_1mb(VideoStandard::Pal),
         ports: [DeviceKind::Mouse, DeviceKind::Joystick],
         drives: [true, false, false, false],
         rom: rom.clone(),
-        disks: [Some(disk.clone()), None, None, None],
+        disks: [
+            Some(PreparedDisk::from_tracks(expected_tracks.clone(), None).unwrap()),
+            None,
+            None,
+            None,
+        ],
     }
     .prepare()
     .unwrap()
@@ -332,10 +340,7 @@ fn run(input_root: &Path, title_fields_after_read: u32) -> (PathBuf, CaptureDige
     let slow = slow.as_deref().unwrap();
     assert_eq!((chip.len(), slow.len()), (RAM_BYTES, RAM_BYTES));
     assert!(chip.iter().chain(slow).all(|&byte| byte == 0));
-    assert_eq!(
-        tracks_match_adf(&machine.floppy.drive(0), &disk),
-        Some(true)
-    );
+    assert_eq!(machine.floppy.tracks(0).as_ref(), Some(&expected_tracks));
     let digests = capture(&mut machine, &dir, title_fields_after_read);
     fs::write(
         dir.join("digests.json"),
@@ -344,7 +349,7 @@ fn run(input_root: &Path, title_fields_after_read: u32) -> (PathBuf, CaptureDige
     .unwrap();
     let drive = &machine.floppy.drive(0);
     assert!(drive.write_protected);
-    assert_eq!(tracks_match_adf(drive, &disk), Some(true));
+    assert_eq!(drive.tracks().as_ref(), Some(&expected_tracks));
     for (path, expected) in [
         (dir.join("mounted.adf"), &disk),
         (input_root.join(DISK), &disk),

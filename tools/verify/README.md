@@ -48,7 +48,7 @@ for associating a report with a task execution.
 | `check english removals PATH` | Read-only validation of the combined effect of the proposed removals |
 | `check code\|hardware\|formatting\|clippy` | One quality gate |
 | `check compile [crate NAME]` | Cargo compilation check; workspace by default |
-| `check web` | Build the browser application through Trunk and nightly; Cargo lint warnings fail |
+| `check web` | Build the browser Player and check the floppy media API from native and browser consumers |
 | `check unused dependencies` | Check dependency declarations in all workspace packages |
 | `check unused dependencies crate NAME` | Check dependency declarations in one workspace package |
 | `check unused public crate NAME` | Find candidate unused public functions in one workspace package |
@@ -290,6 +290,15 @@ The launcher sets `CARGO_BUILD_WARNINGS=deny`, so Cargo lint warnings such as
 unused workspace dependencies fail both ordinary web builds and the gate.
 This does not change the centrally reviewed Clippy permissions. Non-lint Cargo
 warnings are outside this Cargo setting's scope.
+
+`check web`, `check all` and the `commit` build phase also run the floppy
+media API check. It compiles downstream libraries with native and Wasm
+production features. The GUI probe checks that it can send prepared media
+through Exchange and read completed recordings. Other probes check that
+direct access to the emulator, mounted disks, the GUI or the codec fails at
+the marked Rust expression. The check builds in temporary directories outside
+the checkout. `check architecture` reads source and Cargo declarations without
+compiling Rust.
 
 The browser build requires Python, Trunk and nightly Rust with `rust-src` and
 the `wasm32-unknown-unknown` target. Follow the
@@ -599,7 +608,7 @@ media and writes no reports. The commit profile runs these phases in order.
 
 1. Check Obsidian frontmatter, formatting, architecture, hardware quality and
    code quality.
-2. Check the Clippy invariants and build the production WebAssembly application.
+2. Check the Clippy invariants, build the production WebAssembly application and check the floppy media API.
 3. Run the ordinary workspace Rust tests once with Nextest, including integration
    tests and excluding `cpu_tests`. Bare `commit` instruments the build and
    writes the [coverage reports](#coverage-guided-testing) for this run.

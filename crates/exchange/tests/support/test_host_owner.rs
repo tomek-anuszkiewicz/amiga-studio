@@ -166,7 +166,7 @@ fn targeted_owner_reads_preserve_machine_state_and_reject_obsolete_generations()
     assert_eq!(
         *save_state::SaveState::from_json(&snapshot.json)
             .unwrap()
-            .restore(&save_state::MediaSources::default())
+            .restore(save_state::RestoreSources::default())
             .unwrap(),
         exact
     );

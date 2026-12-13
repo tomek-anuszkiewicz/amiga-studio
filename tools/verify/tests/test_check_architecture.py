@@ -20,7 +20,11 @@ FPS_CARGO_TARGETS = (
     ("machine_loop", "example", "mixed_load_fps_wasm", "tests/fps/mixed_load_fps/benchmark/browser/mixed_load_fps_wasm.rs"),
     ("gui", "test", "test_game_fps", "tests/fps/runners/gui/tests/test_game_fps.rs"),
     ("machine_loop", "test", "test_mixed_load_fps_loader", "tests/fps/mixed_load_fps/tests/test_mixed_load_fps_loader.rs"),
-    ("save_state", "test", "test_sample", "tests/fps/floppy_fps/tests/test_sample.rs"),
+    ("machine_loop", "test", "test_sample", "tests/fps/floppy_fps/tests/test_sample.rs"),
+)
+FLOPPY_FPS_EXAMPLE_TARGETS = (
+    ("machine_loop", "example", "floppy_fps", "tests/fps/floppy_fps/benchmark/native/windowless.rs"),
+    ("machine_loop", "example", "floppy_fps_wasm", "tests/fps/floppy_fps/benchmark/browser/floppy_fps_wasm.rs"),
 )
 FPS_TEST_MODULES = (
     "tests/fps/runners/gui/tests/test_focus.rs",
@@ -104,6 +108,53 @@ edition = "2021"
     def test_cargo_metadata_failure_does_not_pass_dependency_check(self):
         self.write("Cargo.toml", "[workspace\n")
         self.check("test_workspace_crate_dependencies_follow_approved_rules", False, "Cargo metadata failed")
+
+    def test_production_floppy_dependencies_preserve_gui_and_emulator_separation(self):
+        self.write("Cargo.toml", '''[workspace]
+resolver = "2"
+members = ["crates/*"]
+[workspace.dependencies]
+codec = { package = "floppy_image", path = "crates/floppy_image" }
+emulator = { package = "machine_loop", path = "crates/machine_loop" }
+''')
+        manifests = {
+            name: f'[package]\nname = "{name}"\nversion = "0.1.0"\nedition = "2021"\n'
+            for name in ("config", "debugger", "exchange", "floppy", "floppy_image", "gui", "machine_loop", "save_state")
+        }
+        for name in manifests:
+            self.write(f"crates/{name}/src/lib.rs", "")
+        production = {
+            "exchange": '[dependencies]\nemulator.workspace = true\n',
+            "floppy_image": '[dependencies]\nconfig = { path = "../config" }\n',
+            "gui": '[dependencies]\nexchange = { path = "../exchange" }\ncodec.workspace = true\n',
+            "machine_loop": '[dependencies]\nfloppy = { path = "../floppy" }\n',
+            "save_state": '[dependencies]\nemulator.workspace = true\n',
+        }
+        development = {
+            "floppy_image": '[dev-dependencies]\nemulator.workspace = true\n',
+            "machine_loop": '[dev-dependencies]\ncodec.workspace = true\n',
+        }
+        for name, manifest in manifests.items():
+            self.write(f"crates/{name}/Cargo.toml", manifest + production.get(name, "") + development.get(name, ""))
+        check = "test_workspace_crate_dependencies_follow_approved_rules"
+        self.check(check, True)
+
+        for source, target, declaration, kind in (
+            ("machine_loop", "floppy_image", '[target.\'cfg(target_arch = "wasm32")\'.dependencies]\n'
+             'codec.workspace = true\n', 'normal, cfg(target_arch = "wasm32")'),
+            ("machine_loop", "gui", 'gui = { path = "../gui" }\n', "normal, all targets"),
+            ("gui", "machine_loop", 'emulator.workspace = true\n', "normal, all targets"),
+            ("exchange", "floppy_image", 'codec.workspace = true\n', "normal, all targets"),
+            ("save_state", "floppy_image", 'codec.workspace = true\n', "normal, all targets"),
+            ("floppy_image", "floppy", 'floppy = { path = "../floppy" }\n', "normal, all targets"),
+            ("debugger", "floppy_image", '[dev-dependencies]\ncodec.workspace = true\n', "dev, all targets"),
+        ):
+            with self.subTest(source=source, target=target):
+                path = f"crates/{source}/Cargo.toml"
+                ordinary = manifests[source] + production.get(source, "")
+                self.write(path, ordinary + declaration)
+                self.check(check, False, f"{source} -> {target} ({kind})")
+                self.write(path, ordinary + development.get(source, ""))
 
     def test_source_line_limit_and_registered_exceptions(self):
         name = "test_file_size_limits"
@@ -199,7 +250,8 @@ edition = "2021"
 
     def test_required_fps_cargo_targets_preserve_names_paths_and_test_discovery(self):
         manifests = {}
-        for crate, kind, name, path in FPS_CARGO_TARGETS:
+        targets = (*FPS_CARGO_TARGETS, *FLOPPY_FPS_EXAMPLE_TARGETS)
+        for crate, kind, name, path in targets:
             entries = manifests.get(crate, "")
             manifests[crate] = entries + f'[[{kind}]]\nname = "{name}"\npath = "../../{path}"\n'
             self.write(path, "#[test]\nfn test_sample() {}\n" if kind == "test" else "")
@@ -207,7 +259,7 @@ edition = "2021"
             self.write(f"crates/{crate}/Cargo.toml", entries)
         check = "test_required_fps_cargo_targets"
         self.check(check, True)
-        for crate, kind, name, path in FPS_CARGO_TARGETS:
+        for crate, kind, name, path in targets:
             with self.subTest(target=name):
                 manifest = f"crates/{crate}/Cargo.toml"
                 self.write(manifest, manifests[crate].replace(path, f"crates/{crate}/tests/{name}.rs"))

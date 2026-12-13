@@ -1,9 +1,20 @@
 //! Physical drive deadlines in the connector's color-clock domain.
 
+use crate::media::TrackSpare;
+use crate::recording::{GATE_CAPACITY, WRITE_RESERVATION_CCKS};
 use crate::{
     DiskSignalSource, DriveConnector, DriveOutputs, FloppyController, FloppyDrive, FloppyInputs,
-    FloppyRecordingProgress, Track, FLOPPY_DRIVE_COUNT,
+    FloppyRecordingProgress, MagneticRecordings, Track, FLOPPY_DRIVE_COUNT, HEADS_PER_DISK,
+    HEAD_TRAVEL_US,
 };
+
+const MIN_HEAD_TRAVEL_CCKS: u32 = ((config::VideoStandard::Pal.color_clock_hz() as u64
+    * HEAD_TRAVEL_US as u64)
+    .div_ceil(1_000_000)) as u32;
+// Start on either side of the current cylinder and allow the first arrival on
+// the first CCK. Reset may skip settling after arrival, but never shortens travel.
+const WRITABLE_SURFACES: usize =
+    HEADS_PER_DISK as usize * (2 + (WRITE_RESERVATION_CCKS - 1) / MIN_HEAD_TRAVEL_CCKS) as usize;
 
 #[derive(Debug, Clone, Copy)]
 pub enum PhysicalAction {
@@ -84,6 +95,7 @@ pub struct ScheduledFloppy {
     sense_pending: bool,
     external_outputs: bool,
     activity: [bool; FLOPPY_DRIVE_COUNT],
+    media_spares: [TrackSpare; FLOPPY_DRIVE_COUNT],
 }
 
 impl std::ops::Deref for ScheduledFloppy {
@@ -112,12 +124,16 @@ impl std::ops::Deref for DriveEdit<'_> {
 
 impl std::ops::DerefMut for DriveEdit<'_> {
     fn deref_mut(&mut self) -> &mut FloppyDrive {
+        // The edit can replace the track or change the write eligibility.
+        self.floppy.controller.finish_floppy_recording(self.index);
+        self.floppy.controller.detach_closed_recordings();
         &mut self.floppy.controller.drives[self.index]
     }
 }
 
 impl Drop for DriveEdit<'_> {
     fn drop(&mut self) {
+        self.floppy.prepare_media_spares();
         self.floppy.after_host_edit(self.index);
     }
 }
@@ -127,7 +143,10 @@ impl ScheduledFloppy {
         Self::from_state(FloppyController::new(video), 0)
     }
 
-    pub fn from_state(controller: FloppyController, cck: u64) -> Self {
+    pub fn from_state(mut controller: FloppyController, cck: u64) -> Self {
+        for drive in &mut controller.drives {
+            drive.prepare_track_clocks();
+        }
         let drives = core::array::from_fn(|i| DriveTiming {
             last: cck,
             output: controller.drives[i].current_outputs(&controller.pins, i),
@@ -144,6 +163,7 @@ impl ScheduledFloppy {
             sense_pending: true,
             external_outputs,
             activity: [false; FLOPPY_DRIVE_COUNT],
+            media_spares: Default::default(),
         };
         for index in 0..FLOPPY_DRIVE_COUNT {
             unit.predict(index, cck);
@@ -163,6 +183,7 @@ impl ScheduledFloppy {
                 .unwrap_or(0);
             unit.schedule_media_change(index);
         }
+        unit.prepare_media_spares();
         unit
     }
 
@@ -261,6 +282,7 @@ impl ScheduledFloppy {
             }
         }
         self.controller.set_connections(connected)?;
+        self.prepare_media_spares();
         for (index, changed) in affected.into_iter().enumerate() {
             if changed {
                 self.after_host_edit(index);
@@ -270,16 +292,23 @@ impl ScheduledFloppy {
     }
 
     pub fn enable_floppy_recording_observer(&mut self) {
-        match self.recording_storage() {
-            None => self.controller.start_floppy_recording_observer(),
-            // An adopted session can already hold completed gates. Keep their
-            // results in order and give the new owner a full collection interval.
-            Some(storage) if storage.gates != 0 => self.controller.detach_closed_recordings(),
-            Some(_) => {}
+        self.enable_floppy_recording_observer_with_capacity(GATE_CAPACITY);
+    }
+
+    /// Reserve a fixed number of closed gates. A smaller reserve can test overflow.
+    pub fn enable_floppy_recording_observer_with_capacity(&mut self, gate_capacity: usize) {
+        if self.recording_storage().is_none() {
+            self.controller
+                .start_floppy_recording_observer(gate_capacity);
+        } else {
+            self.controller.detach_closed_recordings();
         }
     }
 
-    pub fn take_floppy_recordings(&mut self) -> crate::MagneticRecordings {
+    /// Collect completed versions and refill the write reserve outside emulated clocks.
+    pub fn take_floppy_recordings(&mut self) -> MagneticRecordings {
+        self.prepare_media_spares();
+        self.controller.detach_closed_recordings();
         self.controller.take_floppy_recordings()
     }
 
@@ -455,10 +484,20 @@ impl ScheduledFloppy {
         }
     }
 
-    /// Clock both phases when the connector runs independently of the motherboard.
+    fn prepare_media_spares(&mut self) {
+        for (drive, spare) in self.controller.drives.iter().zip(&mut self.media_spares) {
+            if drive.needs_track_reserve() {
+                spare.prepare(drive.motion.clock_hz, WRITABLE_SURFACES);
+            } else {
+                *spare = TrackSpare::default();
+            }
+        }
+    }
+
+    /// Clock an independent connector.
     pub fn step_cck(&mut self) {
         self.sample_input_pins();
-        self.step_at(self.cck.wrapping_add(1))
+        self.step_at(self.cck.wrapping_add(1));
     }
 
     /// Attach an independently clocked mechanism to the motherboard at this instant.
@@ -524,6 +563,7 @@ impl ScheduledFloppy {
         timing.output = drive.step_outputs(
             &self.controller.connector.pins,
             &mut self.controller.recording,
+            &mut self.media_spares[index],
             index,
             &mut self.activity[index],
         );

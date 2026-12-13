@@ -87,8 +87,11 @@ fn scheduled_drives_match_individual_ticks_across_motor_changes_and_reselection(
         // Both motors were selected while empty. Mounting starts their ramps.
         // Both drives stay on cylinder 0, side 0. Mount the packed surface
         // prepared from the original ADF filled with $35 at c4b56858.
-        let track =
-            Track::from_nominal_cells(include_bytes!("fixtures/schedule_surface_0.bin")).unwrap();
+        let track = Track::from_packed_revolution(
+            100_000,
+            include_bytes!("fixtures/schedule_surface_0.bin").to_vec(),
+        )
+        .unwrap();
         for index in 0..2 {
             scheduled
                 .drive_mut(index)

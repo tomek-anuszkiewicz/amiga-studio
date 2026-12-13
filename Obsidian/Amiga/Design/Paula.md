@@ -6,7 +6,7 @@ category: "Design"
 subsystem: "paula"
 status: "active"
 created: 2026-09-06
-updated: 2026-12-04
+updated: 2026-12-12
 related: ["[Audio.md](Audio.md)", "[Interrupts.md](Interrupts.md)", "[Floppy.md](Floppy.md)", "[Game Ports.md](Game%20Ports.md)", "[Agnus.md](Agnus.md)", "[DMA.md](DMA.md)", "[Machine Loop.md](Machine%20Loop.md)"]
 tracked_paths:
   - "crates/paula"
@@ -246,12 +246,18 @@ word without counting it. Sub-CCK precompensation and the manual's
 reported loss of the final write bits remain uncalibrated. ADKCON retains
 the precompensation control bits. The model provides no measurement of pulse shifts.
 
-Paula handles raw MFM words and does not decode them into sectors. The
-autonomous floppy read stream delivers nominal two-microsecond cells
-through the existing connector. The separator re-anchors on transitions
-despite seven/eight-CCK cell quantization. The
-[floppy boot observations](Floppy.md#autonomous-adf-reads-and-continuation)
-cover reads. Analog PLL calibration and writes to media need separate checks.
+Paula transfers raw MFM words. The GUI's image codec handles sector
+encoding and decoding. The drive sends READ DATA pulses through the
+connector, and the separator re-anchors on each falling pulse. At full
+spindle speed the interior of a synthesized sector has seven-CCK cells.
+An untouched raw track uses the count declared in its image and can
+deliver different spacing. Both streams use the same separator.
+[Floppy reads](Floppy.md#autonomous-adf-reads-and-continuation)
+
+The write serializer takes the selected period from ADKCON and advances
+by seven CCKs in FAST mode or fourteen in slow mode. The drive records
+the actual angular position of each accepted pulse.
+[Disk cell timing and evidence](Platform%20Quirks%20and%20Invariants%20Catalog.md#disk-cell-timing-for-synthesized-tracks)
 
 The [floppy drive](Floppy.md#spindle-heads-and-magnetic-recording) observes the
 physical READ and write samples for the player's activity light.

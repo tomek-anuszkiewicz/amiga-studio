@@ -84,12 +84,12 @@ impl LibraryGame {
             disks: selected.map(|disk| {
                 disk.map(|disk| StartupDisk {
                     id: disk.id.clone(),
-                    bytes: None,
+                    prepared: None,
                     name: Some(disk.label.clone()),
                 })
             }),
             read_only: selected.map(|disk| disk.is_none_or(|disk| disk.read_only)),
-            disk_files: selected.map(|disk| disk.and_then(|disk| disk.file.clone())),
+            disk_files: selected.map(|disk| disk.and_then(|disk| disk.file)),
         })
     }
 }
@@ -179,7 +179,7 @@ impl EmulatorApp {
                 let mut media = self.player.restore_media();
                 media.disk_files = disks
                     .iter()
-                    .filter_map(|disk| Some((disk.id.clone(), disk.file.clone()?)))
+                    .filter_map(|disk| Some((disk.id.clone(), disk.file?)))
                     .collect();
                 if let Some(root) = library_root.as_deref() {
                     // The active profile supplies committed controls. The current
@@ -241,7 +241,7 @@ impl EmulatorApp {
                         .and_then(|id| disks.iter().find(|disk| &disk.id == id))
                 });
                 let disk_names = selected_disks.map(|disk| disk.map(|disk| disk.label.clone()));
-                let disk_files = selected_disks.map(|disk| disk.and_then(|disk| disk.file.clone()));
+                let disk_files = selected_disks.map(|disk| disk.and_then(|disk| disk.file));
                 LaunchCommand::Boot(HostCommand::Launch {
                     setup: MachineSetup {
                         config: MachineConfig {

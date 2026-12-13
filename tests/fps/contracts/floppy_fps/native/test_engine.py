@@ -27,7 +27,7 @@ class FloppyNativeEngineTests(unittest.TestCase):
             result = engine.build_example()
 
         run.assert_called_once_with(
-            ["cargo", "build", "--locked", "--release", "-p", "save_state",
+            ["cargo", "build", "--locked", "--release", "-p", "machine_loop",
              "--example", "floppy_fps", "--message-format=json-render-diagnostics"],
             cwd=execution.REPO_ROOT, env=None, timeout=execution.BUILD_TIMEOUT, capture_output=True,
         )

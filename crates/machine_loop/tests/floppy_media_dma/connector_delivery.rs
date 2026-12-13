@@ -10,7 +10,7 @@ fn capture_deselection_and_write_gate() -> A500Machine {
     let mut m = A500Machine::new(config::A500Config::standard_1mb(standard));
     m.cpu.state.set_stopped(true);
     let raw = floppy::Track::from_packed_revolution(100_000, vec![0xff; 12_500]).unwrap();
-    let silent = floppy::Track::from_packed_revolution(100_000, vec![0; 12_500]).unwrap();
+    let silent = floppy::Track::silent();
     let mut tracks = vec![silent; 160];
     tracks[0] = raw;
     m.floppy
@@ -68,13 +68,11 @@ fn capture_deselection_and_write_gate() -> A500Machine {
 }
 
 fn observe_delivery(m: &mut A500Machine, repeated_writes: bool) -> Vec<(u64, bool, bool)> {
-    const TRACK_BITS: u64 = 100_000;
-    let turn = u64::from(VideoStandard::Pal.color_clock_hz() / 5);
-    let boundary = |cell: u64| (cell * turn).div_ceil(TRACK_BITS);
     let recovery = (u64::from(VideoStandard::Pal.color_clock_hz()) * 1_200).div_ceil(1_000_000);
     // Tick 1 is angular tick 8 from INDEX. Gate closure starts the full recovery delay.
     let eligible = 7 + OPEN_TICKS + 1 + recovery;
-    let first_read = boundary((eligible * TRACK_BITS).div_ceil(turn)) - 7;
+    // The first accepted sample places the old bits on the PAL seven-CCK grid.
+    let first_read = 10 + (eligible - 10).div_ceil(7) * 7 - 7;
     let mut edges = Vec::new();
     let mut levels = (true, true);
     for tick in 1..=first_read + 2 {
@@ -152,14 +150,14 @@ fn simultaneous_selection_and_gate_delivery_survives_clone_and_full_snapshot() {
     assert_eq!(original.floppy.tracks(1), &original_df1);
     assert_ne!(original.floppy.tracks(0), &original_df1);
     // Read the same physical positions after one turn, separately for each
-    // drive. DF0 must have the new off-boundary pulse and three erased ones.
+    // drive. DF0 retains the new pulse and resumes at its normalized boundary.
     for (index, select) in [(0, DF0), (1, 0x6f)] {
         let mut m = original.clone();
         common::cia::write_byte(&mut m, REGISTER_PRB, select);
         m.step_cycles(2);
         align_to_index(&mut m, VideoStandard::Pal);
         let mut pulses = Vec::new();
-        for angle in 1..=30 {
+        for angle in 1..=31 {
             m.step_cck();
             if !m.floppy.pins.read_data_high {
                 pulses.push(angle);
@@ -168,7 +166,7 @@ fn simultaneous_selection_and_gate_delivery_survives_clone_and_full_snapshot() {
         assert_eq!(
             pulses,
             if index == 0 {
-                vec![9, 29]
+                vec![9, 31]
             } else {
                 vec![8, 15, 22, 29]
             }

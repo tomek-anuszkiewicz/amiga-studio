@@ -3,9 +3,9 @@
 use super::MachineObservation;
 use crate::inspection::CpuInspection;
 use crate::machine_config::{A500Preset, FLOPPY_DRIVE_COUNT};
-use crate::media::{MachineSetup, SourceImage};
+use crate::media::{MachineSetup, PreparedDisk, PreparedTrack, SourceImage};
 use crate::save_metadata::{SaveAssociation, SaveMetadata};
-use floppy_image::{prepare_adf, tracks_match_adf};
+use crate::worker::machine::tracks_match;
 use machine_loop::floppy::FloppyDrive;
 use std::borrow::Cow;
 
@@ -84,21 +84,29 @@ impl DriveObservation<'_> {
         self.0.disk_inserted
     }
 
-    pub fn tracks_match_adf(&self, bytes: &[u8]) -> Option<bool> {
-        tracks_match_adf(self.0, bytes)
-    }
-
     pub fn same_tracks(&self, other: &Self) -> bool {
         self.0.tracks() == other.0.tracks()
     }
 
     /// Compares the exact tracks with the prepared fixture, including an empty drive.
-    pub fn matches_prepared_tracks(&self, bytes: Option<&[u8]>) -> Result<bool, String> {
-        let expected = bytes
-            .map(prepare_adf)
-            .transpose()?
-            .map(|disk| disk.into_tracks());
-        Ok(self.0.tracks() == &expected)
+    pub fn matches_prepared_tracks(&self, disk: Option<&PreparedDisk>) -> Result<bool, String> {
+        let (actual, expected) = match (self.0.tracks(), disk) {
+            (None, None) => return Ok(true),
+            (Some(actual), Some(expected)) => (actual, &expected.tracks),
+            _ => return Ok(false),
+        };
+        if actual.len() != expected.len() {
+            return Ok(false);
+        }
+        let expected: Vec<_> = expected
+            .iter()
+            .cloned()
+            .map(PreparedTrack::into_core)
+            .collect::<Result<_, _>>()?;
+        Ok(actual
+            .iter()
+            .zip(expected)
+            .all(|(track, expected)| tracks_match(track, &expected)))
     }
 }
 
@@ -123,7 +131,7 @@ impl TestSave {
         association: SaveAssociation,
         d7: u32,
     ) -> Result<Self, String> {
-        let mut prepared = setup.into_core().prepare()?;
+        let mut prepared = setup.into_core()?.prepare()?;
         prepared.machine.cpu.state.set_d_long(7, d7);
         let save = save_state::SaveState::capture(&prepared.machine, &prepared.sources)
             .map_err(|error| error.to_string())?;
@@ -171,13 +179,17 @@ impl TestSave {
     }
 
     pub fn restore(self, sources: TestMediaSources) -> Result<MachineObservation, String> {
-        let sources = save_state::MediaSources {
+        let mut disks: [_; FLOPPY_DRIVE_COUNT] = Default::default();
+        for (drive, disk) in sources.disks.into_iter().enumerate() {
+            disks[drive] = disk.map(PreparedDisk::into_core).transpose()?;
+        }
+        let sources = save_state::RestoreSources {
             rom: sources.rom.map(SourceImage::into_core),
-            disks: sources.disks.map(|disk| disk.map(SourceImage::into_core)),
+            disks,
         };
         let mut save = self.save;
         save.header = to_saved_header(self.header);
-        save.restore(&sources)
+        save.restore(sources)
             .map(MachineObservation)
             .map_err(|error| error.to_string())
     }
@@ -203,7 +215,7 @@ impl TestSave {
 #[derive(Debug)]
 pub struct TestMediaSources {
     pub rom: Option<SourceImage>,
-    pub disks: [Option<SourceImage>; FLOPPY_DRIVE_COUNT],
+    pub disks: [Option<PreparedDisk>; FLOPPY_DRIVE_COUNT],
 }
 
 fn to_saved_header(metadata: SaveMetadata) -> save_state::SaveStateHeader {

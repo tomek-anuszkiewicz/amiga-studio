@@ -1,19 +1,21 @@
-//! Identify the disk sources that must be opened before applying a command.
+//! Identify the sources that the host must prepare before applying a command.
 
 use super::{mount_rejection, MachineOwner};
-use crate::commands::{DiskFile, HostCommand};
-use crate::shared::storage::{AdfRead, AdfSource, MediaReads};
+use crate::commands::{HostCommand, HostRequest, MediaReadKind};
+use crate::shared::storage::MediaPlan;
 use save_state::SaveState;
 
 impl MachineOwner {
     pub(crate) fn plan_media_reads(
         &mut self,
-        command: &HostCommand,
+        request: &HostRequest,
         saved: Option<&SaveState>,
-    ) -> Result<MediaReads, String> {
-        let mut sources = Vec::new();
-        match command {
+    ) -> Result<MediaPlan, String> {
+        let mut plan = MediaPlan::new(request.id, request.generation);
+        let video = self.video_standard();
+        match &request.command {
             HostCommand::Launch {
+                setup,
                 disk_files,
                 disk_names,
                 association,
@@ -21,20 +23,21 @@ impl MachineOwner {
                 ..
             } => {
                 for (drive, file) in disk_files.iter().enumerate() {
-                    let Some(file) = file else { continue };
+                    let Some(source) = *file else { continue };
                     let context = if association.game_id.is_some() {
                         let name = disk_names[drive].as_deref().unwrap_or("ADF");
                         format!("Startup disk {name} for DF{drive} is unavailable")
                     } else {
                         format!("Could not open DF{drive}")
                     };
-                    sources.push(read_adf(
+                    plan.read(
                         drive,
-                        association.mounted[drive].clone(),
-                        file,
+                        association.mounted[drive].clone().unwrap_or_default(),
+                        setup.config.video,
                         read_only[drive],
+                        MediaReadKind::Open { source },
                         context,
-                    ));
+                    );
                 }
             }
             HostCommand::MountDisk {
@@ -46,117 +49,128 @@ impl MachineOwner {
                 ..
             } => {
                 self.check_disk_drive(*drive)?;
-                if self.same_mounted_disk(*drive, disk_id.as_deref(), file.as_ref()) {
-                    return Ok(self.adf_reads(sources));
+                if self.same_mounted_disk(*drive, disk_id.as_deref(), *file) {
+                    return Ok(plan);
                 }
                 let selected = name.as_deref().or(disk_id.as_deref());
-                let Some(file) = file
-                    .as_ref()
-                    .or_else(|| self.disks.authorized_file(disk_id.as_deref()))
-                    .cloned()
+                let Some(source) = file.or_else(|| self.disks.authorized_file(disk_id.as_deref()))
                 else {
-                    return Ok(self.adf_reads(sources));
+                    return Ok(plan);
                 };
                 self.eject_for_replacement(*drive)
                     .map_err(|error| mount_rejection(*drive, selected, error))?;
-                sources.push(read_adf(
+                plan.read(
                     *drive,
-                    disk_id.clone(),
-                    &file,
+                    disk_id.clone().unwrap_or_default(),
+                    video,
                     *read_only,
+                    MediaReadKind::Open { source },
                     mount_context(*drive, selected),
-                ));
+                );
             }
             #[cfg(not(target_arch = "wasm32"))]
             HostCommand::MountLibraryDisk {
                 drive,
-                game,
+                game_id,
                 disk_id,
                 name,
             } => {
                 let selected = name.as_deref().unwrap_or(disk_id);
                 let reject = |error| mount_rejection(*drive, Some(selected), error);
                 self.check_disk_drive(*drive).map_err(reject)?;
-                if self.association.game_id.as_ref() != Some(&game.game_id) {
+                if self.association.game_id.as_ref() != Some(game_id) {
                     return Err(reject(
                         "The selected disk belongs to a different game".into(),
                     ));
                 }
                 if self.same_mounted_disk(*drive, Some(disk_id), None) {
-                    return Ok(self.adf_reads(sources));
+                    return Ok(plan);
                 }
                 self.eject_for_replacement(*drive).map_err(reject)?;
-                sources.push(AdfRead {
-                    drive: *drive,
-                    id: Some(disk_id.clone()),
-                    source: AdfSource::Library(game.clone()),
-                    writable: false,
-                    error_context: mount_context(*drive, Some(selected)),
-                });
+                plan.read(
+                    *drive,
+                    disk_id.clone(),
+                    video,
+                    false,
+                    MediaReadKind::Library {
+                        game_id: game_id.clone(),
+                    },
+                    mount_context(*drive, Some(selected)),
+                );
             }
             HostCommand::ResetPlayer(Some(startup)) => {
                 if self.association.game_id.as_ref() != Some(&startup.game_id) {
                     return Err("Startup disks belong to a different game".into());
                 }
                 for (drive, (disk, file)) in
-                    startup.disks.iter().zip(&startup.disk_files).enumerate()
+                    startup.disks.iter().zip(startup.disk_files).enumerate()
                 {
                     let Some(disk) = disk else { continue };
-                    if self.same_mounted_disk(drive, Some(&disk.id), file.as_ref()) {
+                    if self.same_mounted_disk(drive, Some(&disk.id), file) {
                         continue;
                     }
                     let label = disk.name.as_deref().unwrap_or(&disk.id);
                     if !self.machine.floppy.drive(drive).connected {
                         return Err(format!("Cannot mount startup disk {label} because DF{drive} is disconnected in this session"));
                     }
-                    if let Some(file) = file
-                        .as_ref()
-                        .or_else(|| self.disks.authorized_file(Some(&disk.id)))
+                    if let Some(source) =
+                        file.or_else(|| self.disks.authorized_file(Some(&disk.id)))
                     {
-                        sources.push(read_adf(
+                        plan.read(
                             drive,
-                            Some(disk.id.clone()),
-                            file,
+                            disk.id.clone(),
+                            video,
                             startup.read_only[drive],
+                            MediaReadKind::Open { source },
                             format!("Startup disk {label} for DF{drive} is unavailable"),
-                        ));
+                        );
                     }
                 }
             }
             HostCommand::RestorePlayer { media, .. }
             | HostCommand::LoadPlayerQuick { media, .. } => {
                 let saved = saved.ok_or("The save document is unavailable")?;
-                let reads = self.adf_reads(self.adf_reads_for_file_restore(saved, media)?);
-                #[cfg(not(target_arch = "wasm32"))]
-                let reads = MediaReads {
-                    rom: self.rom_read_for_file_restore(saved, media),
-                    ..reads
-                };
-                return Ok(reads);
+                self.plan_file_restore(&mut plan, saved, media)?;
             }
-            HostCommand::QuickLoad { media, .. } => {
-                sources = self.adf_reads_for_manual_restore(media)?;
-            }
-            #[cfg(not(target_arch = "wasm32"))]
-            HostCommand::SetDiskReadOnly {
-                drive,
-                read_only: false,
-            } => {
+            HostCommand::QuickLoad { media, .. } => self.plan_manual_restore(&mut plan, media)?,
+            HostCommand::SetDiskReadOnly { drive, read_only } => {
                 if let Some(Some(binding)) = self.disks.mounted.get(*drive) {
-                    if self.machine.floppy.drive(*drive).write_protected
+                    if *read_only
+                        || self.machine.floppy.drive(*drive).write_protected
                         || self.disks.read_only[*drive]
                     {
-                        sources.push(AdfRead {
-                            drive: *drive,
-                            id: self.association.mounted[*drive].clone(),
-                            source: AdfSource::Reopen(binding.clone()),
-                            writable: true,
-                            error_context: format!(
-                                "Could not enable writes on DF{drive} ({})",
-                                binding.name()
+                        plan.read(
+                            *drive,
+                            self.association.mounted[*drive].clone().unwrap_or_default(),
+                            video,
+                            *read_only,
+                            MediaReadKind::Refresh {
+                                binding: binding.id,
+                            },
+                            format!(
+                                "Could not update write access on DF{drive} ({})",
+                                binding.name
                             ),
-                        });
+                        );
                     }
+                }
+            }
+            HostCommand::SaveSnapshot | HostCommand::QuickSave => {
+                for (drive, binding) in self.disks.mounted.iter().enumerate() {
+                    let Some(binding) = binding else { continue };
+                    plan.read(
+                        drive,
+                        self.association.mounted[drive].clone().unwrap_or_default(),
+                        video,
+                        self.disks.read_only[drive],
+                        MediaReadKind::Capture {
+                            binding: binding.id,
+                        },
+                        format!(
+                            "Could not verify DF{drive} ({}) before saving",
+                            binding.name
+                        ),
+                    );
                 }
             }
             #[cfg(not(target_arch = "wasm32"))]
@@ -164,66 +178,11 @@ impl MachineOwner {
                 game_id,
                 disk_files,
             } => {
-                let mut reads = self.adf_reads(sources);
-                reads.relocations = self.plan_relocations(game_id, disk_files)?;
-                return Ok(reads);
-            }
-            #[cfg(target_arch = "wasm32")]
-            HostCommand::SetDiskReadOnly {
-                drive,
-                read_only: false,
-            } => {
-                if let Some(Some(binding)) = self.disks.mounted.get(*drive) {
-                    if !self.disks.write_access(*drive) {
-                        sources.push(read_adf(
-                            *drive,
-                            self.association.mounted[*drive].clone(),
-                            &binding.file,
-                            false,
-                            mount_context(*drive, Some(&binding.name())),
-                        ));
-                    }
-                }
+                self.plan_relocations(&mut plan, game_id, disk_files)?;
             }
             _ => {}
         }
-        Ok(self.adf_reads(sources))
-    }
-
-    fn adf_reads(&self, sources: Vec<AdfRead>) -> MediaReads {
-        MediaReads {
-            #[cfg(not(target_arch = "wasm32"))]
-            rom: None,
-            #[cfg(not(target_arch = "wasm32"))]
-            current: if sources.is_empty() {
-                Vec::new()
-            } else {
-                self.disks.mounted.iter().flatten().cloned().collect()
-            },
-            #[cfg(not(target_arch = "wasm32"))]
-            relocations: Vec::new(),
-            sources,
-        }
-    }
-}
-
-pub(in crate::worker::machine) fn read_adf(
-    drive: usize,
-    id: Option<String>,
-    file: &DiskFile,
-    read_only: bool,
-    error_context: String,
-) -> AdfRead {
-    AdfRead {
-        drive,
-        id,
-        source: AdfSource::File(file.clone()),
-        writable: !read_only,
-        #[cfg(target_arch = "wasm32")]
-        allow_contention: false,
-        #[cfg(target_arch = "wasm32")]
-        expected_base: None,
-        error_context,
+        Ok(plan)
     }
 }
 

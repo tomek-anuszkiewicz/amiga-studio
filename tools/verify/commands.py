@@ -102,7 +102,7 @@ def e2e_phases(args):
 
 def browser_build_phases():
     return [
-        ("Build checks", check_commands("web", [])),
+        ("Build checks", [item for item in select_quality_commands() if item[0] == WEB_BUILD]),
         ("Build checks", [("Browser observation build",
                            [sys.executable, "tests/e2e/browser_support.py", "build"], {})]),
     ]
@@ -156,6 +156,10 @@ def coverage_selection(words):
     raise ValueError(forms)
 
 
+WEB_BUILD = "WebAssembly build"
+WEB_QUALITY_CHECKS = {WEB_BUILD, "Floppy media public API"}
+
+
 def select_quality_commands():
     """Declare external quality commands; the verifier only runs them."""
 
@@ -166,7 +170,8 @@ def select_quality_commands():
         ("Obsidian Frontmatter", script("check_obsidian_frontmatter"), {}),
         ("Formatting", ["cargo", "fmt", "--all", "--", "--check"], {}),
         ("Clippy Invariants", script("check_clippy_policy"), {}),
-        ("WebAssembly build", [sys.executable, "tools/app.py", "browser", "build"], {}),
+        (WEB_BUILD, [sys.executable, "tools/app.py", "browser", "build"], {}),
+        ("Floppy media public API", script("check_floppy_image_api"), {}),
         ("Architecture Rules", script("check_architecture"), {}),
         ("Hardware Quality", script("audit_hardware_quality"), {}),
         ("Code Quality", script("audit_code_quality"), {}),
@@ -437,8 +442,7 @@ def unused_commands(words, results_dir):
 def check_commands(name, words, results_dir=None):
     from cli import keyword_values
     labels = {"frontmatter": "Obsidian Frontmatter", "formatting": "Formatting", "clippy": "Clippy Invariants",
-              "architecture": "Architecture Rules", "hardware": "Hardware Quality", "code": "Code Quality",
-              "web": "WebAssembly build"}
+              "architecture": "Architecture Rules", "hardware": "Hardware Quality", "code": "Code Quality"}
     if name == "all" and not words:
         return [*check_commands("english", []), *select_quality_commands()]
     if name == "unused":
@@ -458,7 +462,8 @@ def check_commands(name, words, results_dir=None):
         values = keyword_values(words, ("crate",))
         target = ["-p", values["crate"]] if values else ["--workspace"]
         return [("Rust compilation", ["cargo", "check", *target], {})]
-    selected = [item for item in select_quality_commands() if item[0] == labels.get(name)]
+    selected_labels = WEB_QUALITY_CHECKS if name == "web" else {labels.get(name)}
+    selected = [item for item in select_quality_commands() if item[0] in selected_labels]
     if words:
         if name == "architecture":
             values = keyword_values(words, ("case",))
@@ -631,7 +636,7 @@ def select_phases(args, changes=(), *, results_dir=None):
             ]
         harness = standard_harness(REPO_ROOT)
         quality = select_quality_commands()
-        build_checks = {"Clippy Invariants", "WebAssembly build"}
+        build_checks = {"Clippy Invariants", *WEB_QUALITY_CHECKS}
         if args.no_coverage:
             tests = ["cargo", "nextest", "run", "--no-fail-fast", *ORDINARY_WORKSPACE_ARGS, *NEXTEST_RUN]
             rust_phase = ("Rust tests", [("All ordinary crate tests", tests, {})])

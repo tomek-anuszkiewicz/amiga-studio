@@ -1,6 +1,5 @@
 //! Detached protocol values and directional queue endpoints.
 
-mod bindings;
 pub mod clock;
 pub mod commands;
 pub mod failure;

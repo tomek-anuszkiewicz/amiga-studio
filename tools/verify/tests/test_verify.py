@@ -657,10 +657,11 @@ class ExecutionTests(unittest.TestCase):
     def test_commit_gate_failure_finishes_its_phase_and_reports_later_phases_missing(self):
         self.prepare_profile_checkout()
         groups = commit_inventory()
-        for failing in ('Architecture Rules', 'Clippy Invariants', 'WebAssembly build'):
+        for failing in ('Architecture Rules', 'Clippy Invariants', 'WebAssembly build', 'Floppy media public API'):
             with self.subTest(failing=failing):
                 phase, command = next((phase, command) for phase, name, command in groups if name == failing)
-                expected = groups[:5] if phase == 'Preflight' else groups[:7]
+                included = {'Preflight'} if phase == 'Preflight' else {'Preflight', 'Build checks'}
+                expected = [group for group in groups if group[0] in included]
 
                 def substitute(actual, overrides, **options):
                     return int(actual == command), 'child result', 0.25

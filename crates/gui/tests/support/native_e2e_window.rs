@@ -6,8 +6,9 @@ use egui::{
 };
 use exchange::commands::{FrontendEvent, HostCommand, HostObservation, HostValue, StudioCommand};
 use exchange::machine_config::{DeviceKind, MachineConfig};
-use exchange::media::{DiskFile, MachineSetup};
+use exchange::media::MachineSetup;
 use exchange::video::FrameInfo;
+use gui::disk_storage::native_disk_path;
 use gui::game_library::GameLibrary;
 use gui::keyboard_input::{receive_key, receive_pointer_press, PhysicalKey};
 use gui::player::PlayerScreen;
@@ -273,7 +274,7 @@ impl NativeWindow {
                         let mounted = self.app.player.mounted[index].as_ref()
                             .and_then(|id| self.app.player.disks.iter().find(|disk| &disk.id == id))
                             .and_then(|disk| disk.file.as_ref())
-                            .and_then(DiskFile::native_path);
+                            .and_then(native_disk_path);
                         json!({"connected": drive.connected, "inserted": drive.inserted,
                             "read_only": drive.read_only, "write_access": drive.write_access,
                             "write_failed": drive.write_failed,
@@ -434,14 +435,22 @@ impl NativeWindow {
                     mount_id,
                     recordings,
                     pending,
-                    media_words,
                 } = self.owner(HostCommand::Observe(HostObservation::DiskSettlement {
                     drive,
-                    media_word_offsets,
                 }))?
                 else {
                     return Err("The owner did not return disk settlement".into());
                 };
+                let current_bytes = self.app.player.mounted[drive]
+                    .as_ref()
+                    .and_then(|id| self.app.player.disks.iter().find(|disk| &disk.id == id))
+                    .and_then(|disk| disk.file.as_ref().and_then(native_disk_path))
+                    .and_then(|path| std::fs::read(path).ok());
+                let media_words = media_word_offsets.map(|offset| {
+                    let bytes = current_bytes.as_ref()?;
+                    let word = bytes.get(offset?..)?.first_chunk()?;
+                    Some(u32::from_be_bytes(*word))
+                });
                 let status = self.app.host.status;
                 return Ok(json!({
                     "field": status.field_number,

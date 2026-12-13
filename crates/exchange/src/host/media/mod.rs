@@ -1,159 +1,93 @@
-//! Authorized disk sources and ordered publication of closed magnetic tracks.
+//! Native Kickstart access for launch and restore.
 
-use crate::commands::{DiskFile, StorageFailure};
+#[cfg(not(target_arch = "wasm32"))]
+use std::fs::File;
+#[cfg(not(target_arch = "wasm32"))]
+use std::io::{self, Read};
+#[cfg(not(target_arch = "wasm32"))]
+use std::path::Path;
 
-#[cfg(target_arch = "wasm32")]
-mod browser;
 #[cfg(not(target_arch = "wasm32"))]
-mod native;
-#[cfg(target_arch = "wasm32")]
-use crate::shared::storage::Reservation;
-use crate::shared::storage::{
-    AdfSource, BindingUpdate, BoundAdf, ClosedTrack, DiskWriteFinished, MediaReads, OpenedAdf,
-    PreparedMedia, WriteJob, WriteStartup,
-};
-#[cfg(not(target_arch = "wasm32"))]
-use crate::shared::storage::{FileIdentity, PreparedRelocation, WriteLease};
-#[cfg(target_arch = "wasm32")]
-pub use browser::release_inactive_reservations;
-#[cfg(not(target_arch = "wasm32"))]
-use floppy_image::MAX_ADF_BYTES;
-#[cfg(not(target_arch = "wasm32"))]
-use native as platform;
-#[cfg(not(target_arch = "wasm32"))]
-pub use native::read_native_adf;
-#[cfg(not(target_arch = "wasm32"))]
-pub use native::{read_native_kickstart, same_native_file};
+pub fn read_native_kickstart(path: &Path) -> Result<crate::media::SourceImage, String> {
+    use crate::machine_config::{validate_kickstart_size, KICKSTART_ROM_SIZE};
 
-impl MediaReads {
-    #[cfg(not(target_arch = "wasm32"))]
-    pub(crate) fn read_on_host(
-        self,
-        relocation_errors: &mut Vec<String>,
-    ) -> Result<PreparedMedia, String> {
-        let mut prepared = PreparedMedia {
-            rom: self.rom.map(|rom| rom.read_on_host()).transpose()?,
-            ..PreparedMedia::default()
-        };
-        for source in self.sources {
-            let mut opened = (|| {
-                let (file, writable) = match source.source {
-                    AdfSource::File(file) => (file, source.writable),
-                    AdfSource::Reopen(binding) => return binding.reopen_on_host(),
-                    AdfSource::Library(game) => {
-                        let game = game.current()?;
-                        let disk = game
-                            .manifest
-                            .disks
-                            .iter()
-                            .find(|disk| Some(&disk.id) == source.id.as_ref())
-                            .ok_or("This disk is missing from the game's manifest")?;
-                        (
-                            DiskFile::native(disk.asset_path(&game.directory)?),
-                            disk.allow_writing,
-                        )
-                    }
-                };
-                native::open_on_host(&file, writable, self.current.iter())
-            })()
-            .map_err(|error: String| format!("{}: {error}", source.error_context))?;
-            opened.disk_id = source.id;
-            prepared.drives[source.drive] = Some(opened);
+    let location = path.display();
+    let read = || -> io::Result<_> {
+        let file = File::open(path)?;
+        let metadata = file.metadata()?;
+        if !metadata.is_file() {
+            return Err(io::Error::other("expected a file"));
         }
-        for entry in self.relocations {
-            let name = entry.binding.name();
-            let opened = match entry.binding.relocate_on_host(entry.destination) {
-                Ok(opened) => Some(opened),
-                Err(cause) => {
-                    relocation_errors.push(format!("Could not open the moved ADF {name}: {cause}"));
-                    None
+        Ok((file, metadata.len()))
+    };
+    let (file, size) = read().map_err(|error| {
+        if error.kind() == io::ErrorKind::NotFound {
+            format!("Could not read Kickstart {location}: file is missing")
+        } else {
+            format!("Could not read Kickstart {location}: {error}")
+        }
+    })?;
+    let validate = |size| {
+        if usize::try_from(size).is_ok_and(|value| validate_kickstart_size(value).is_ok()) {
+            return Ok(());
+        }
+        Err(format!("Unsupported Kickstart {location}: expected {KICKSTART_ROM_SIZE} bytes (256 KiB), got {size} bytes."))
+    };
+    validate(size)?;
+    let mut bytes = Vec::with_capacity(KICKSTART_ROM_SIZE);
+    file.take(size + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|error| format!("Could not read Kickstart {location}: {error}"))?;
+    validate(bytes.len() as u64)?;
+    Ok(crate::media::SourceImage {
+        name: path
+            .file_name()
+            .map(|name| name.to_string_lossy().into_owned()),
+        bytes,
+    })
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+impl crate::commands::ReadRestoreRom {
+    pub(super) fn read_on_host(self) -> Result<crate::media::SourceImage, String> {
+        use sha2::{Digest, Sha256};
+        let asset = self.name.as_ref().map_or_else(
+            || "Kickstart ROM".into(),
+            |name| format!("Kickstart ROM ({name})"),
+        );
+        let has_saved_digest =
+            |candidate: &crate::media::RomFile| candidate.sha256.as_ref() == Some(&self.sha256);
+        let candidates = self.candidates.iter();
+        let matching = candidates
+            .clone()
+            .filter(|candidate| has_saved_digest(candidate));
+        let unindexed = candidates
+            .clone()
+            .filter(|candidate| candidate.sha256.is_none());
+        let remaining = candidates
+            .filter(|candidate| candidate.sha256.is_some() && !has_saved_digest(candidate));
+        let mut failure = None;
+        for candidate in matching.chain(unindexed).chain(remaining) {
+            match read_native_kickstart(candidate.path()) {
+                Ok(image)
+                    if Sha256::digest(&image.bytes)
+                        .iter()
+                        .map(|byte| format!("{byte:02x}"))
+                        .collect::<String>()
+                        == self.sha256 =>
+                {
+                    return Ok(image)
                 }
-            };
-            prepared.relocations.push(PreparedRelocation {
-                mounted_drive: entry.mounted_drive,
-                disk_id: entry.disk_id,
-                opened,
-            });
+                Ok(_) => {
+                    failure
+                        .get_or_insert_with(|| format!("{asset} content does not match the save"));
+                }
+                Err(error) if has_saved_digest(candidate) => {
+                    failure.get_or_insert(error);
+                }
+                Err(_) => {}
+            }
         }
-        Ok(prepared)
-    }
-
-    #[cfg(target_arch = "wasm32")]
-    pub(crate) async fn read_on_host(self) -> Result<PreparedMedia, String> {
-        let mut prepared = PreparedMedia::default();
-        for source in self.sources {
-            let AdfSource::File(file) = source.source;
-            let mut opened = browser::open_on_host(
-                &file,
-                source.writable,
-                source.allow_contention,
-                source.expected_base.as_deref(),
-            )
-            .await
-            .map_err(|error| format!("{}: {error}", source.error_context))?;
-            opened.disk_id = source.id;
-            prepared.drives[source.drive] = Some(opened);
-        }
-        Ok(prepared)
-    }
-}
-
-pub fn append_preparation_failures(
-    reply: &mut crate::commands::HostReply,
-    mut errors: Vec<String>,
-) {
-    if errors.is_empty() {
-        return;
-    }
-    if let Err(worker) = &reply.value {
-        errors.extend(worker.lines().map(str::to_owned));
-    }
-    errors.sort();
-    errors.dedup();
-    reply.value = Err(errors.join("\n"));
-}
-
-/// Each active binding owns its own storage task and ordered attempts.
-/// Dropping the last mount or event sender releases its file reservation.
-#[derive(Default, Debug)]
-pub struct DiskWriteService {
-    #[cfg(target_arch = "wasm32")]
-    writers: [Option<browser::PageWriter>; crate::machine_config::FLOPPY_DRIVE_COUNT],
-}
-
-impl DiskWriteService {
-    pub(crate) fn submit(
-        &mut self,
-        mut track: ClosedTrack,
-        complete: impl FnOnce(DiskWriteFinished) + Send + 'static,
-    ) {
-        let jobs = track.jobs.clone();
-        let startup = track.startup.take();
-        #[cfg(target_arch = "wasm32")]
-        let drive = track.drive();
-        let job = WriteJob {
-            track,
-            completed: Box::new(complete),
-        };
-        if let Err(failure) = job.track.authorize() {
-            job.finish(None, Err(failure));
-            return;
-        }
-        if let Err(error) = jobs.try_send(job) {
-            error.into_inner().finish(
-                None,
-                Err(StorageFailure::unpublished(
-                    "Write disk recording",
-                    "The original disk mount is no longer authorized",
-                )),
-            );
-            return;
-        }
-        #[cfg(not(target_arch = "wasm32"))]
-        if let Some(startup) = startup {
-            platform::start(startup);
-        }
-        #[cfg(target_arch = "wasm32")]
-        browser::PageWriter::schedule(&mut self.writers[drive], startup);
+        Err(failure.unwrap_or_else(|| format!("{asset} source is unavailable")))
     }
 }

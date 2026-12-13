@@ -286,16 +286,15 @@ fn breakpoint_refreshes_the_first_stopped_frame_and_reset_load_invalidate_data()
         name: None,
         bytes: rom.clone(),
     };
-    let mut replacement = EmulatorApp::with_startup(Startup {
-        boot: Some(MachineSetup {
-            config: Default::default(),
-            ports: [DeviceKind::Mouse, DeviceKind::Joystick],
-            drives: [true, false, false, false],
-            rom: rom.clone(),
-            disks: std::array::from_fn(|_| None),
-        }),
-        ..Default::default()
+    let mut startup = Startup::default();
+    startup.boot = Some(MachineSetup {
+        config: Default::default(),
+        ports: [DeviceKind::Mouse, DeviceKind::Joystick],
+        drives: [true, false, false, false],
+        rom: rom.clone(),
+        disks: std::array::from_fn(|_| None),
     });
+    let mut replacement = EmulatorApp::with_startup(startup);
     let replacement_json = common::snapshot_json(&mut replacement);
     drop(replacement);
     let generation = app.host.status.generation;

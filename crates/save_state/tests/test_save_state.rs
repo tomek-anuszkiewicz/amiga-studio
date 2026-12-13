@@ -1,15 +1,22 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
+#[path = "support/prepared_disk.rs"]
+mod prepared_disk;
+#[path = "support/sector_disk.rs"]
+mod sector_disk;
+
 use base64::{engine::general_purpose::STANDARD, Engine};
 use config::{A500Config, A500Preset, VideoStandard};
 use machine_loop::denise::frame_builder::{
     allocate_exchange_buffer, FRAME_BUFFER_CAPACITY, OPAQUE_BLACK,
 };
-use machine_loop::floppy::{DiskSignalSource, FloppyInputs};
+use machine_loop::floppy::{DiskSignalSource, FloppyInputs, Track, TRACKS_PER_DISK};
 use machine_loop::{A500Machine, A500State};
+use prepared_disk::{marked_tracks, prepared};
+use save_state::machine::{mount_prepared, PreparedDisk};
 use save_state::{
-    read_metadata, replace_description, MediaSources, SaveAssociation, SaveState, SaveStateError,
-    SourceImage,
+    read_metadata, replace_description, MediaSources, RestoreSources, SaveAssociation, SaveState,
+    SaveStateError, SourceImage,
 };
 use serde_json::{json, Value};
 
@@ -18,7 +25,7 @@ fn capture_synthetic(machine: &A500Machine) -> SaveState {
 }
 
 fn restore_synthetic(saved: SaveState) -> Box<A500State> {
-    saved.restore(&MediaSources::default()).unwrap()
+    saved.restore(RestoreSources::default()).unwrap()
 }
 
 fn roundtrip_synthetic(machine: &A500Machine) -> Box<A500State> {
@@ -27,9 +34,6 @@ fn roundtrip_synthetic(machine: &A500Machine) -> Box<A500State> {
 }
 
 const ROM_BYTES: usize = 262_144;
-use floppy_image::{mfm::decode_amiga_sector, prepare_adf, tracks_match_adf};
-
-const ADF_BYTES: usize = 901_120;
 
 fn send_disk_word(machine: &mut A500Machine, word: u16) {
     for bit in (0..16).rev() {
@@ -256,36 +260,39 @@ fn denise_display_controls_roundtrip_with_a_pending_mode_change() {
 }
 
 #[test]
-fn file_restore_validates_external_media_before_producing_a_machine() {
-    let mut machine = A500Machine::new(A500Config::default());
+fn file_restore_validates_external_media_before_producing_a_machine() -> Result<(), String> {
+    let mut machine = A500Machine::new(A500Config::standard_1mb(VideoStandard::Pal));
     let rom = image("fixture.rom", patterned_bytes(ROM_BYTES, 25));
-    let disk = image("fixture.adf", patterned_bytes(ADF_BYTES, 49));
+    let locator = "fixture.adf";
     machine
         .physical_memory
         .write_bytes_debug(config::address_map::KICKSTART_BASE, &rom.bytes)
         .unwrap();
-    machine
-        .floppy
-        .drive_mut(0)
-        .insert_disk(prepare_adf(&disk.bytes).unwrap());
-    let mut sources = MediaSources {
+    let mut sources = RestoreSources {
         rom: Some(rom),
-        disks: [Some(disk), None, None, None],
+        disks: [Some(prepared(49, Some(locator))?), None, None, None],
     };
+    mount_prepared(
+        &mut machine,
+        &mut sources.media_sources(),
+        0,
+        sources.disks[0].clone(),
+    )
+    .unwrap();
     let before = machine.save_state();
-    let bytes = SaveState::capture(&machine, &sources)
+    let bytes = SaveState::capture(&machine, &sources.media_sources())
         .unwrap()
         .to_json()
         .unwrap();
     let saved = SaveState::from_bytes(bytes.as_bytes()).unwrap();
     let correct_rom = sources.rom.take();
-    let error = saved.clone().restore(&sources).unwrap_err();
+    let error = saved.clone().restore(sources.clone()).unwrap_err();
     assert!(matches!(error, SaveStateError::MediaUnavailable(_)));
     assert!(error.to_string().contains("Kickstart ROM"));
 
     for size in [0, 262_143, 524_288] {
         sources.rom = Some(image("fixture.rom", vec![0; size]));
-        let error = saved.clone().restore(&sources).unwrap_err();
+        let error = saved.clone().restore(sources.clone()).unwrap_err();
         assert!(matches!(error, SaveStateError::MediaUnavailable(_)));
         assert!(error
             .to_string()
@@ -295,7 +302,7 @@ fn file_restore_validates_external_media_before_producing_a_machine() {
             .contains(&format!("received {size} bytes")));
     }
     sources.rom = Some(image("fixture.rom", vec![0; ROM_BYTES]));
-    let error = saved.clone().restore(&sources).unwrap_err();
+    let error = saved.clone().restore(sources.clone()).unwrap_err();
     assert!(matches!(error, SaveStateError::MediaUnavailable(_)));
     assert!(error
         .to_string()
@@ -303,81 +310,62 @@ fn file_restore_validates_external_media_before_producing_a_machine() {
     sources.rom = correct_rom;
 
     let correct_disk = sources.disks[0].take();
-    let error = SaveState::capture(&machine, &sources).unwrap_err();
+    let error = SaveState::capture(&machine, &sources.media_sources()).unwrap_err();
     assert!(matches!(error, SaveStateError::MediaUnavailable(_)));
-    assert_eq!(error.to_string(), "ADF for DF0 source is unavailable");
+    assert_eq!(error.to_string(), "Disk for DF0 source is unavailable");
 
-    let error = saved.clone().restore(&sources).unwrap_err();
+    let error = saved.clone().restore(sources.clone()).unwrap_err();
     assert!(matches!(error, SaveStateError::MediaUnavailable(_)));
     assert!(error
         .to_string()
-        .contains("ADF for DF0 (fixture.adf) source is unavailable"));
-    sources.disks[0] = Some(image("fixture.adf", vec![0; ADF_BYTES - 1]));
-    let error = SaveState::capture(&machine, &sources).unwrap_err();
-    assert!(matches!(error, SaveStateError::MediaUnavailable(_)));
-    assert_eq!(
-        error.to_string(),
-        "ADF for DF0: Unsupported ADF length: 901119 bytes"
-    );
-
-    let error = saved.clone().restore(&sources).unwrap_err();
-    assert!(matches!(error, SaveStateError::MediaUnavailable(_)));
-    assert!(error
-        .to_string()
-        .contains("ADF for DF0 (fixture.adf): Unsupported ADF length: 901119 bytes"));
-    let current_bytes = patterned_bytes(ADF_BYTES, 83);
-    sources.disks[0] = Some(image("fixture.adf", current_bytes.clone()));
+        .contains("Disk for DF0 (fixture.adf) source is unavailable"));
+    sources.disks[0] = Some(prepared(83, Some(locator))?);
     let mut expected = before.clone();
-    let current_tracks = prepare_adf(&current_bytes).unwrap().into_tracks();
+    let current_tracks = marked_tracks(83)?;
     assert!(before.floppy.drives[0].tracks().as_ref() != Some(&current_tracks));
     expected.floppy.drives[0] = expected.floppy.drives[0].with_tracks(Some(current_tracks));
     for decoded in [saved.clone(), SaveState::from_json(&bytes).unwrap()] {
         let restored = decoded
-            .restore(&sources)
-            .expect("The current bytes at the saved disk source should load");
+            .restore(sources.clone())
+            .expect("The current tracks at the saved disk source should load");
         assert!(*restored == expected);
     }
-    // One raw surface holds a non-byte-aligned stream and all further entries are empty.
-    let mut extended = b"UAE-1ADF".to_vec();
-    extended.extend_from_slice(&[0, 0, 0, 160]);
-    extended.extend_from_slice(&[0, 0, 0, 1]);
-    extended.extend_from_slice(&12_602u32.to_be_bytes());
-    extended.extend_from_slice(&100_806u32.to_be_bytes());
-    for _ in 1..160 {
-        extended.extend_from_slice(&[0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0]);
-    }
-    extended.extend(std::iter::repeat_n(0x49, 12_602));
-    sources.disks[0] = Some(image("fixture.adf", extended.clone()));
-    let rebuilt = saved.clone().restore(&sources).unwrap();
+    // One raw surface holds a non-byte-aligned stream and all further surfaces are silent.
+    let mut raw = vec![0x49; 12_601];
+    *raw.last_mut().unwrap() &= 0xfc;
+    let mut raw_tracks = vec![Track::silent(); TRACKS_PER_DISK];
+    raw_tracks[0] = Track::from_packed_revolution(100_806, raw.clone()).unwrap();
+    sources.disks[0] =
+        Some(PreparedDisk::from_tracks(raw_tracks.clone(), Some(locator.into())).unwrap());
+    let rebuilt = saved.clone().restore(sources.clone()).unwrap();
     assert_eq!(
-        tracks_match_adf(&rebuilt.floppy.drives[0], &extended),
-        Some(true)
+        rebuilt.floppy.drives[0].tracks().as_ref(),
+        Some(&raw_tracks)
     );
     let mut raw_machine = A500Machine::new(machine.config.clone());
     raw_machine.load_owned_state(*rebuilt);
-    let raw_file = SaveState::capture(&raw_machine, &sources)
+    let raw_file = SaveState::capture(&raw_machine, &sources.media_sources())
         .unwrap()
         .to_json()
         .unwrap();
     let raw_save = SaveState::from_json(&raw_file).unwrap();
-    let mut changed = extended.clone();
-    let final_used_byte = changed.len() - 2;
-    changed[final_used_byte] ^= 0x80;
-    sources.disks[0] = Some(image("fixture.adf", changed.clone()));
-    let rebuilt = raw_save.restore(&sources).unwrap();
-    assert_eq!(
-        tracks_match_adf(&rebuilt.floppy.drives[0], &extended),
-        Some(false)
+    *raw.last_mut().unwrap() ^= 0x80;
+    let mut changed = raw_tracks.clone();
+    changed[0] = Track::from_packed_revolution(100_806, raw).unwrap();
+    sources.disks[0] =
+        Some(PreparedDisk::from_tracks(changed.clone(), Some(locator.into())).unwrap());
+    let rebuilt = raw_save.restore(sources.clone()).unwrap();
+    assert_ne!(
+        rebuilt.floppy.drives[0].tracks().as_ref(),
+        Some(&raw_tracks)
     );
-    assert_eq!(
-        tracks_match_adf(&rebuilt.floppy.drives[0], &changed),
-        Some(true)
-    );
+    assert_eq!(rebuilt.floppy.drives[0].tracks().as_ref(), Some(&changed));
 
     sources.disks[0] = correct_disk;
 
-    assert!(*saved.restore(&sources).unwrap() == before);
+    assert!(*saved.restore(sources).unwrap() == before);
     assert!(machine.save_state() == before);
+    Ok(())
 }
 
 #[test]
@@ -471,7 +459,7 @@ fn test_save_state_bytes_roundtrip() {
     assert_eq!(state, restored);
 }
 #[test]
-fn test_save_state_file_persistence() {
+fn test_save_state_file_persistence() -> Result<(), String> {
     let config = A500Config::standard_1mb(VideoStandard::Pal);
     let mut machine = A500Machine::new(config.clone());
     machine.cpu.state.set_stopped(true);
@@ -479,8 +467,6 @@ fn test_save_state_file_persistence() {
     machine.cpu.state.set_d_long(3, 0x1234_abcd);
 
     let rom = image("original.rom", patterned_bytes(ROM_BYTES, 25));
-    let first_disk = image("first.adf", patterned_bytes(ADF_BYTES, 49));
-    let second_disk = image("second.adf", patterned_bytes(ADF_BYTES, 157));
     let memory = &mut machine.physical_memory;
     memory
         .write_bytes_debug(config::address_map::KICKSTART_BASE, &rom.bytes)
@@ -504,22 +490,23 @@ fn test_save_state_file_persistence() {
         .floppy
         .set_connections([true, true, true, false])
         .unwrap();
-    machine
-        .floppy
-        .drive_mut(0)
-        .insert_disk(prepare_adf(&first_disk.bytes).unwrap());
-    machine
-        .floppy
-        .drive_mut(0)
-        .insert_disk(prepare_adf(&second_disk.bytes).unwrap());
-    machine
-        .floppy
-        .drive_mut(1)
-        .insert_disk(prepare_adf(&first_disk.bytes).unwrap());
     let mut sources = MediaSources {
         rom: Some(rom),
-        disks: [Some(second_disk), Some(first_disk), None, None],
+        ..MediaSources::default()
     };
+    for (drive, marker, name) in [
+        (0, 49, "first.adf"),
+        (0, 157, "second.adf"),
+        (1, 49, "first.adf"),
+    ] {
+        mount_prepared(
+            &mut machine,
+            &mut sources,
+            drive,
+            Some(prepared(marker, Some(name))?),
+        )
+        .unwrap();
+    }
     let mut saved = SaveState::capture(&machine, &sources).unwrap();
     saved.header.timestamp = 1_700_001_234;
     let association = SaveAssociation {
@@ -549,10 +536,8 @@ fn test_save_state_file_persistence() {
     std::fs::remove_file(&temp_path).unwrap();
     assert_eq!(file, pretty.as_bytes());
 
-    // The codec receives sources after the caller resolves the saved locators.
+    // The caller can resolve the saved locators to renamed sources.
     sources.rom.as_mut().unwrap().name = Some("moved.rom".into());
-    sources.disks[0].as_mut().unwrap().name = Some("renamed-second.adf".into());
-    sources.disks[1].as_mut().unwrap().name = Some("renamed-first.adf".into());
     let original = machine.save_state();
     for bytes in [
         saved.to_json().unwrap().into_bytes(),
@@ -637,7 +622,17 @@ fn test_save_state_file_persistence() {
             assert_eq!(parsed.saved_drives()[1].locator, Some("first.adf"));
             assert_eq!(parsed.saved_drives()[2].locator, None);
             assert_eq!(parsed.saved_drives()[3].locator, None);
-            let restored = parsed.restore(&sources).unwrap();
+            let restored = parsed
+                .restore(RestoreSources {
+                    rom: sources.rom.clone(),
+                    disks: [
+                        Some(prepared(157, Some("renamed-second.adf"))?),
+                        Some(prepared(49, Some("renamed-first.adf"))?),
+                        None,
+                        None,
+                    ],
+                })
+                .unwrap();
             assert_eq!(restored.cpu.d_long(3), 0x1234_abcd);
             assert!(
                 *restored == original,
@@ -651,6 +646,7 @@ fn test_save_state_file_persistence() {
             );
         }
     }
+    Ok(())
 }
 
 #[test]
@@ -785,7 +781,7 @@ fn state_first_document_ignores_unknown_header_members() {
 }
 
 #[test]
-fn invalid_current_fields_fail_both_file_readers() {
+fn invalid_current_fields_fail_both_file_readers() -> Result<(), String> {
     const PREVIEW: &str = "/header/screenshot_png";
     const CHIP: &str = "/state/physical_memory/chip_ram";
     const SLOW: &str = "/state/physical_memory/slow_ram";
@@ -800,19 +796,13 @@ fn invalid_current_fields_fail_both_file_readers() {
         .floppy
         .set_connections([true, true, false, false])
         .unwrap();
-    let disk = SourceImage {
-        name: None,
-        bytes: patterned_bytes(ADF_BYTES, 49),
+    let sources = RestoreSources {
+        disks: [None, Some(prepared(49, None)?), None, None],
+        ..RestoreSources::default()
     };
-    machine
-        .floppy
-        .drive_mut(1)
-        .insert_disk(prepare_adf(&disk.bytes).unwrap());
-    let sources = MediaSources {
-        disks: [None, Some(disk), None, None],
-        ..MediaSources::default()
-    };
-    let original = serde_json::to_value(SaveState::capture(&machine, &sources).unwrap()).unwrap();
+    let mut media = MediaSources::default();
+    mount_prepared(&mut machine, &mut media, 1, sources.disks[1].clone()).unwrap();
+    let original = serde_json::to_value(SaveState::capture(&machine, &media).unwrap()).unwrap();
     let reference = original.pointer(INSERTED_DISK).unwrap();
     assert_eq!(reference, &json!({"locator": null}));
     let mut disk_with_digest = reference.clone();
@@ -984,7 +974,8 @@ fn invalid_current_fields_fail_both_file_readers() {
     assert!(decoded.header.screenshot_png.is_empty());
     assert!(decoded.saved_drives()[1].inserted);
     assert_eq!(decoded.saved_drives()[1].locator, None);
-    assert!(*decoded.restore(&sources).unwrap() == machine.save_state());
+    assert!(*decoded.restore(sources).unwrap() == machine.save_state());
+    Ok(())
 }
 
 #[test]
@@ -1343,23 +1334,32 @@ fn file_roundtrip_resumes_disk_write_fifo_and_partial_bit_cell() {
 #[test]
 fn only_full_memory_restores_a_guest_pulse_in_the_track_gap() {
     const CELL_HZ: u64 = 500_000;
-    const TRACK_CELLS: u64 = 100_000;
     // Each of the 11 sectors occupies 1088 raw bytes. This cell is in the gap.
     const GAP_CELL: u64 = 12_200 * 8 + 1;
 
     let standard = VideoStandard::Pal;
     let clock_hz = u64::from(standard.color_clock_hz());
+    let revolution_ticks = clock_hz / 5;
+    let grid_phase = (revolution_ticks % 7) / 2;
+    let gap_tick = grid_phase + (GAP_CELL + 1) * 7 + 2;
     let mut machine = A500Machine::new(A500Config::standard_1mb(standard));
     machine.cpu.state.set_stopped(true);
     machine.step_cycles(150);
-    let adf = patterned_bytes(ADF_BYTES, 49);
-    let sources = MediaSources {
-        rom: None,
-        disks: [Some(image("gap.adf", adf.clone())), None, None, None],
+    let payload = patterned_bytes(sector_disk::DISK_PAYLOAD_BYTES, 49);
+    let clean_tracks = sector_disk::tracks(standard, &payload);
+    let sources = RestoreSources {
+        disks: [
+            Some(PreparedDisk::from_tracks(clean_tracks, Some("gap.adf".into())).unwrap()),
+            None,
+            None,
+            None,
+        ],
+        ..RestoreSources::default()
     };
+    let mut media = MediaSources::default();
+    mount_prepared(&mut machine, &mut media, 0, sources.disks[0].clone()).unwrap();
 
     let floppy = &mut machine.floppy;
-    floppy.drive_mut(0).insert_disk(prepare_adf(&adf).unwrap());
     assert!(floppy.drive(0).disk_change_flip_flop);
     let clean_tracks = floppy.tracks(0).clone();
     // Select DF0 with the motor on. An outward step clears the latch at track zero.
@@ -1388,13 +1388,13 @@ fn only_full_memory_restores_a_guest_pulse_in_the_track_gap() {
         }
     }
     assert!(found_index, "index pulse must recur after one revolution");
-    for _ in 0..(GAP_CELL * clock_hz).div_ceil(CELL_HZ) + 2 {
+    for _ in 1..gap_tick {
         floppy.step_cck();
     }
 
     let expected_reference = json!({"locator": "gap.adf"});
     let clean_document =
-        serde_json::to_value(SaveState::capture(&machine, &sources).unwrap()).unwrap();
+        serde_json::to_value(SaveState::capture(&machine, &media).unwrap()).unwrap();
     assert_eq!(
         clean_document["state"]["floppy"]["drives"][0]["track_data"],
         expected_reference
@@ -1410,25 +1410,23 @@ fn only_full_memory_restores_a_guest_pulse_in_the_track_gap() {
 
     let written = machine.save_state();
     assert_eq!(written.cck, 150);
-    let text = SaveState::capture(&machine, &sources)
+    let text = SaveState::capture(&machine, &media)
         .unwrap()
         .to_json()
         .unwrap();
     let document: Value = serde_json::from_str(&text).unwrap();
     let drive = &document["state"]["floppy"]["drives"][0];
     assert_eq!(document["state"]["cck"], 150);
-    assert_eq!(drive["rotation_bit"], GAP_CELL);
     assert_eq!(drive["disk_change_flip_flop"], false);
     let phase = drive["cell_phase"].as_u64().unwrap();
-    assert!(
-        (3..=4).contains(&(phase / CELL_HZ)),
-        "pulse must be inside the cell"
-    );
+    let angle = drive["rotation_bit"].as_u64().unwrap() * clock_hz + phase;
+    assert_eq!(angle / CELL_HZ, gap_tick);
+    assert_eq!((gap_tick - grid_phase) % 7, 2, "pulse must be off grid");
     assert_eq!(drive["track_data"], expected_reference);
 
     let restored = SaveState::from_bytes(text.as_bytes())
         .unwrap()
-        .restore(&sources)
+        .restore(sources)
         .unwrap();
     let mut expected = written.clone();
     expected.floppy.drives[0] = expected.floppy.drives[0].with_tracks(clean_tracks);
@@ -1461,7 +1459,6 @@ fn only_full_memory_restores_a_guest_pulse_in_the_track_gap() {
     let mut file_floppy =
         machine_loop::floppy::ScheduledFloppy::from_state(restored.floppy, restored.cck);
     let mut sector = [0u8; 1088];
-    let revolution_ticks = TRACK_CELLS * clock_hz / CELL_HZ;
     for tick in 1..=revolution_ticks {
         for target in [&mut machine.floppy, &mut resumed.floppy, &mut file_floppy] {
             target.capture_inputs(FloppyInputs {
@@ -1480,18 +1477,19 @@ fn only_full_memory_restores_a_guest_pulse_in_the_track_gap() {
             assert_eq!(file_floppy.pins, machine.floppy.pins);
         }
 
-        let angle = phase + tick * CELL_HZ;
-        if angle % clock_hz < CELL_HZ {
-            let cell = ((GAP_CELL + angle / clock_hz - 1) % TRACK_CELLS) as usize;
+        let angle = (gap_tick + tick) % revolution_ticks;
+        if angle > grid_phase && (angle - grid_phase) % 7 == 0 {
+            let cell = ((angle - grid_phase) / 7 - 1) as usize;
             if cell < sector.len() * 8 && !file_floppy.pins.read_data_high {
                 sector[cell / 8] |= 0x80 >> (cell % 8);
             }
         }
     }
-    let (track, sector_number, payload) = decode_amiga_sector(&sector).unwrap();
-    assert_eq!((track, sector_number), (0, 0));
-    assert_eq!(payload.as_slice(), &adf[..512]);
-    assert_eq!(sources.disks[0].as_ref().unwrap().bytes, adf);
+    assert_eq!(sector, sector_disk::sector(0, 0, &payload[..512], false));
+    assert_eq!(
+        media.disks[0].as_ref().unwrap().locator.as_deref(),
+        Some("gap.adf")
+    );
 }
 
 #[test]

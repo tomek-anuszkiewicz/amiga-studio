@@ -1,6 +1,8 @@
 //! Visible views and widgets shared by their renderers.
 
 mod disk_selector;
+mod disk_warning;
+pub use disk_warning::render_disk_clock_warning;
 pub mod game;
 pub mod help;
 #[cfg(not(target_arch = "wasm32"))]

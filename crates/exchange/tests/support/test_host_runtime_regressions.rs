@@ -91,6 +91,13 @@ impl RuntimeFixture {
                 FrontendEvent::StorageFailure(failure) => {
                     panic!("Unexpected storage error: {failure:?}")
                 }
+                event @ (FrontendEvent::ReadMedia(_)
+                | FrontendEvent::CompletedTrack(_)
+                | FrontendEvent::MountAccepted(_)
+                | FrontendEvent::MountRetired(_)
+                | FrontendEvent::BindingRejected(_)
+                | FrontendEvent::MediaClockWarning { .. }
+                | FrontendEvent::ReadRestoreRom(_)) => panic!("Unexpected media event: {event:?}"),
             };
             if (status.revision, status.publication)
                 >= (self.status.revision, self.status.publication)

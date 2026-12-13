@@ -16,23 +16,25 @@ pub fn session(standard: VideoStandard) -> Box<DebuggerSession> {
 
 impl super::MachineOwner {
     pub fn execute(&mut self, request: HostRequest) -> HostReply {
-        let mut errors = Vec::new();
         let mut saved = Ok(None);
-        let prepared = if request.generation == self.generation
-            && self.check_view_request(&request).is_ok()
-        {
-            saved = self.decode_file_restore(&request.command).transpose();
-            match &saved {
-                Ok(saved) => self
-                    .plan_media_reads(&request.command, saved.as_ref().map(|saved| &saved.state))
-                    .and_then(|reads| reads.read_on_host(&mut errors)),
-                Err(cause) => Err(cause.clone()),
-            }
-        } else {
-            Ok(Default::default())
-        };
-        let mut reply = self.execute_prepared(request, prepared, saved.ok().flatten());
-        crate::host::media::append_preparation_failures(&mut reply, errors);
-        reply
+        let prepared =
+            if request.generation == self.generation && self.check_view_request(&request).is_ok() {
+                saved = self.decode_file_restore(&request.command).transpose();
+                match &saved {
+                    Ok(saved) => self
+                        .plan_media_reads(&request, saved.as_ref().map(|saved| &saved.state))
+                        .and_then(|plan| {
+                            if plan.is_empty() {
+                                Ok(Default::default())
+                            } else {
+                                Err("This owner fixture must supply inline prepared sources".into())
+                            }
+                        }),
+                    Err(cause) => Err(cause.clone()),
+                }
+            } else {
+                Ok(Default::default())
+            };
+        self.execute_prepared(request, prepared, saved.ok().flatten())
     }
 }

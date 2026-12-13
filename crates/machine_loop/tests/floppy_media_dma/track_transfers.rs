@@ -2,22 +2,21 @@ use super::patterns::{
     circular_writes, labeled_write_with_mixed_tail, marked_track, trailing_gap_write, zero_track,
 };
 use super::{advance_drive_clock, align_to_index, common, complete, finish_sector, mounted};
-use super::{start_dma, write_sector, A500Machine, A500State, VideoStandard};
+use super::{sector_dma_phase, start_dma, write_sector, A500Machine, A500State, VideoStandard};
 use machine_loop::floppy::{FloppyDisk, MagneticRecording, Track};
 
-fn disk_from_pattern(track_pattern: fn(u8) -> [u8; 12_500]) -> FloppyDisk {
-    FloppyDisk::from_tracks(
-        (0..160)
-            .map(|surface| Track::from_nominal_cells(&track_pattern(surface)).unwrap())
-            .collect(),
-    )
-    .unwrap()
+fn disk_with_tracks(track: impl FnMut(u8) -> Track) -> FloppyDisk {
+    FloppyDisk::from_tracks((0..160).map(track).collect()).unwrap()
+}
+
+fn sector_disk(standard: VideoStandard, track_pattern: fn(u8) -> [u8; 12_500]) -> FloppyDisk {
+    disk_with_tracks(|surface| common::sector_track(standard, &track_pattern(surface)))
 }
 
 fn reading(standard: VideoStandard, side: u8, words: u16) -> A500Machine {
-    let mut machine = mounted(standard, side, disk_from_pattern(zero_track));
-    // Keep an earlier word queued at the end of the header and wrap reads.
-    machine.agnus.hpos = 120;
+    let mut machine = mounted(standard, side, sector_disk(standard, zero_track));
+    // Keep an earlier word queued as the last word of the 13-word read arrives.
+    machine.agnus.hpos = sector_dma_phase(standard, 120, 64 + 11 * 16);
     start_dma(&mut machine, 0x2000, 0x8000 | words, 0x4489);
     machine
 }
@@ -54,7 +53,11 @@ fn assert_recorded_track(
 #[test]
 fn protected_dma_preserves_raw_media_and_restored_writable_dma_closes_once() {
     let raw = labeled_write_with_mixed_tail();
-    let mut m = mounted(VideoStandard::Pal, 0, disk_from_pattern(zero_track));
+    let mut m = mounted(
+        VideoStandard::Pal,
+        0,
+        sector_disk(VideoStandard::Pal, zero_track),
+    );
     m.floppy.enable_floppy_recording_observer();
     let mut protected = m.clone();
     protected.floppy.drive_mut(0).write_protected = true;
@@ -89,8 +92,9 @@ fn protected_dma_preserves_raw_media_and_restored_writable_dma_closes_once() {
     let mut stale = resumed.clone();
     stale.load_state(&after_write);
     assert_eq!(stale.floppy.recording_storage(), Some(receiving_storage));
-    assert!(stale.floppy.take_floppy_recordings().is_empty());
     let written = m.floppy.take_floppy_recordings();
+    assert!(stale.floppy.take_floppy_recordings() == written);
+    assert!(stale.floppy.take_floppy_recordings().is_empty());
     assert!(written == resumed.floppy.take_floppy_recordings());
     let original = &protected.floppy.tracks(0).as_ref().unwrap()[0];
     assert_eq!(
@@ -113,7 +117,7 @@ fn protected_dma_preserves_raw_media_and_restored_writable_dma_closes_once() {
 #[test]
 fn dma_writes_cross_index_and_close_once_on_the_selected_surface() {
     let standard = VideoStandard::Ntsc;
-    let mut start = mounted(standard, 0, disk_from_pattern(zero_track));
+    let mut start = mounted(standard, 0, sector_disk(standard, zero_track));
     start.floppy.enable_floppy_recording_observer();
     // Write through INDEX from the gap into sector zero.
     advance_drive_clock(&mut start, standard.color_clock_hz() / 5 - 800);
@@ -138,7 +142,11 @@ fn dma_writes_cross_index_and_close_once_on_the_selected_surface() {
 
 #[test]
 fn a_quick_slot_inside_the_trailing_gap_restores_only_the_still_open_gate() {
-    let mut m = mounted(VideoStandard::Pal, 0, disk_from_pattern(zero_track));
+    let mut m = mounted(
+        VideoStandard::Pal,
+        0,
+        sector_disk(VideoStandard::Pal, zero_track),
+    );
     m.floppy.enable_floppy_recording_observer();
     // Move logical sector zero away from INDEX and destroy three other headers.
     let raw = trailing_gap_write();
@@ -232,7 +240,12 @@ fn serialized_mid_transfer_resumes_media_and_exact_completion_cck() {
 
 #[test]
 fn raw_dma_crosses_track_gap_and_wrap_without_restarting_the_spindle() {
-    let mut m = reading(VideoStandard::Pal, 0, 6263);
+    let raw = disk_with_tracks(|surface| {
+        Track::from_packed_revolution(100_000, zero_track(surface).to_vec()).unwrap()
+    });
+    let mut m = mounted(VideoStandard::Pal, 0, raw);
+    m.agnus.hpos = 120;
+    start_dma(&mut m, 0x2000, 0x8000 | 6263, 0x4489);
     while m.agnus.dskpt < 0x2004 {
         m.step_cck();
     }
@@ -258,7 +271,7 @@ fn raw_dma_crosses_track_gap_and_wrap_without_restarting_the_spindle() {
 #[test]
 fn seek_reverse_and_side_selection_return_the_recorded_sector_on_each_surface() {
     let standard = VideoStandard::Pal;
-    let mut m = mounted(standard, 0, disk_from_pattern(marked_track));
+    let mut m = mounted(standard, 0, sector_disk(standard, marked_track));
     common::cia::write_byte(&mut m, 0xbfd100, 0x75);
     for cylinder in 1..=4 {
         m.step_cycles(10);

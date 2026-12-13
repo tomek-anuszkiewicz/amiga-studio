@@ -17,7 +17,12 @@ pub struct Startup {
     pub utc: i64,
     pub battery: crate::rtc_battery::RtcBattery,
     pub boot: Option<crate::media::MachineSetup>,
-    #[cfg(all(test, not(target_arch = "wasm32")))]
+    pub disk_bindings:
+        [Option<crate::media::DiskBinding>; crate::machine_config::FLOPPY_DRIVE_COUNT],
+    #[cfg(all(
+        not(target_arch = "wasm32"),
+        any(test, feature = "native-test-observation")
+    ))]
     pub(crate) prepared: Option<Box<dyn std::any::Any + Send>>,
     #[cfg(not(target_arch = "wasm32"))]
     pub view: crate::commands::ViewMode,
@@ -29,10 +34,15 @@ pub struct Startup {
 
 impl Startup {
     #[cfg(all(windows, feature = "native-app-tests"))]
-    pub fn for_vigilante_checkpoint(directory: std::path::PathBuf, cck: u64) -> Self {
+    pub fn for_vigilante_checkpoint(
+        directory: std::path::PathBuf,
+        cck: u64,
+        boot: crate::media::MachineSetup,
+    ) -> Self {
         Self {
             view: crate::commands::ViewMode::ScreenOnly,
             vigilante_checkpoint: Some((directory, cck)),
+            boot: Some(boot),
             ..Self::default()
         }
     }

@@ -9,7 +9,7 @@ use crate::machine_config::DeviceKind;
 use crate::test_support::binary_fixture::LoadBinaryFixture;
 use crate::worker::MachineOwner;
 use debugger::DebuggerSession;
-use save_state::{MediaSources, SaveState};
+use save_state::{RestoreSources, SaveState};
 
 fn execute(owner: &mut MachineOwner, command: HostCommand) -> HostValue {
     owner
@@ -27,12 +27,12 @@ struct Captured {
     state: Box<machine_loop::A500State>,
 }
 
-fn capture(owner: &mut MachineOwner, sources: &MediaSources) -> Captured {
+fn capture(owner: &mut MachineOwner, sources: &RestoreSources) -> Captured {
     let HostValue::Snapshot(snapshot) = execute(owner, HostCommand::SaveSnapshot) else {
         panic!("snapshot");
     };
     let file = SaveState::from_json(&snapshot.json).unwrap();
-    let state = file.clone().restore(sources).unwrap();
+    let state = file.clone().restore(sources.clone()).unwrap();
     Captured { file, state }
 }
 
@@ -98,7 +98,7 @@ fn advance_until_received(guest: &mut DebuggerSession, address: u32, expected: u
 
 #[test]
 fn held_snapshot_load_delivers_keyup_to_a_guest_during_transfer_and_with_full_queue() {
-    let sources = MediaSources::default();
+    let sources = RestoreSources::default();
     for full in [false, true] {
         let mut session = keyboard_guest();
         session.machine.keyboard.key_down(0x35);
@@ -185,16 +185,26 @@ fn stopped_reattachment_preserves_phases_registers_media_and_rejects_old_events(
         .game_ports
         .set_mouse_buttons(0, true, true, false);
     session.machine.game_ports.set_joystick(1, [true; 6]);
-    save_state::machine::mount(
+    let mut tracks =
+        vec![crate::media::PreparedTrack::Empty; machine_loop::floppy::TRACKS_PER_DISK];
+    tracks[0] = crate::media::PreparedTrack::Raw {
+        bit_count: 7,
+        packed_bits: vec![0x32],
+    };
+    let disk = crate::media::PreparedDisk { tracks, name: None };
+    let prepared = disk.clone().into_core().unwrap();
+    save_state::machine::mount_prepared(
         &mut session.machine,
         &mut session.sources,
         0,
-        Some(&vec![0x33; 901120]),
+        Some(prepared.clone()),
     )
     .unwrap();
-    // The anonymous disk provides bytes without a writable host binding.
     session.machine.floppy.drive_mut(0).write_protected = true;
-    let sources = session.sources.clone();
+    let sources = RestoreSources {
+        disks: [Some(prepared), None, None, None],
+        ..RestoreSources::default()
+    };
     let mut expected = session.machine.save_state();
     expected.keyboard.release_keys();
     expected.game_ports.release_controls();
@@ -223,7 +233,11 @@ fn stopped_reattachment_preserves_phases_registers_media_and_rejects_old_events(
     execute(
         &mut owner,
         HostCommand::QuickLoad {
-            media: RestoreMedia::default(),
+            media: RestoreMedia {
+                disks: vec![("fixture".into(), disk)],
+                manual_assignments: [Some("fixture".into()), None, None, None],
+                ..RestoreMedia::default()
+            },
             ports: [DeviceKind::Mouse, DeviceKind::Disconnected],
         },
     );
@@ -254,11 +268,11 @@ fn stopped_reattachment_preserves_phases_registers_media_and_rejects_old_events(
 #[test]
 fn a_foreign_game_quicksave_cannot_replace_current_progress_or_association() {
     let mut session = DebuggerSession::new();
-    let sources = MediaSources::default();
-    let mut saved_a = SaveState::capture(&session.machine, &sources).unwrap();
+    let sources = RestoreSources::default();
+    let mut saved_a = SaveState::capture(&session.machine, &session.sources).unwrap();
     saved_a.header.association.game_id = Some("game-a".into());
     session.machine.cpu.state.set_d_long(7, 0x12345678);
-    let mut saved_b = SaveState::capture(&session.machine, &sources).unwrap();
+    let mut saved_b = SaveState::capture(&session.machine, &session.sources).unwrap();
     saved_b.header.association.game_id = Some("game-b".into());
     let ports = [DeviceKind::Mouse, DeviceKind::Joystick];
     let mut owner = MachineOwner::from_debugger(session, ViewMode::ScreenOnly);

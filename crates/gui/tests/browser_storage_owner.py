@@ -14,7 +14,8 @@ from browser_support import chromium_options
 
 
 PAGE = """<canvas id="amiga_canvas"></canvas><script type="module">
-import {package_task, poll_package_task, read_host_adf, register_package, register_packaged_disk, release_adf_write, write_host_track} from './host_bridge.js';
+import {package_disk_storage, package_task, poll_package_task, register_package, register_packaged_disk} from './host_bridge.js';
+import {initialize_disk_storage, read_host_adf, release_adf_write, write_host_track} from './disk_storage.js';
 const quota = location.search === '?quota';
 register_package(quota ? 'storage-quota-owner' : 'two-storage-owners');
 const image = quota ? new Uint8Array(901120) : new Uint8Array([10, 11, 12, 13]);
@@ -28,6 +29,7 @@ if (quota) {
     }
 }
 register_packaged_disk('disk', 'fixture.adf', image);
+initialize_disk_storage(package_disk_storage());
 window.command = async args => {
     if (args.command === 'write') {
         const result = await write_host_track(1, args.revision, current => {
@@ -123,13 +125,16 @@ def check_disk_and_preferences_quota(browser, origin):
 def check_storage_reservations(chromium, executable, distribution, *, visible=True):
     """Check writer exclusion, readable fallback and recovery after an unknown result."""
     bridges = list(distribution.glob("snippets/*/host_bridge.js"))
-    assert len(bridges) == 1, f"Expected one emitted GUI storage adapter: {bridges}"
+    adapters = list(distribution.glob("snippets/*/disk_storage.js"))
+    assert len(bridges) == 1, f"Expected one emitted host bridge: {bridges}"
+    assert len(adapters) == 1, f"Expected one emitted GUI disk storage adapter: {adapters}"
     with TemporaryDirectory() as temporary:
         root = Path(temporary)
-        source = bridges[0].read_text(encoding="utf-8")
+        (root / "host_bridge.js").write_bytes(bridges[0].read_bytes())
+        source = adapters[0].read_text(encoding="utf-8")
         marker = "    const send = data => receiver.postMessage(data);"
         assert source.count(marker) == 1
-        (root / "host_bridge.js").write_text(source.replace(
+        (root / "disk_storage.js").write_text(source.replace(
             marker, "    const send = data => { if (!globalThis.holdDiskResult?.(data)) receiver.postMessage(data); };",
         ), encoding="utf-8")
         (root / "index.html").write_text(PAGE, encoding="utf-8")

@@ -1,7 +1,6 @@
 //! Observe a native media operation on either side of Exchange.
 
-use crate::commands::{DriveStatus, HostRequest};
-use crate::shared::storage::PreparedMedia;
+use crate::commands::{DriveStatus, ReadMedia};
 use std::sync::{Arc, Condvar, Mutex};
 
 #[derive(Debug)]
@@ -83,26 +82,13 @@ impl AdfTrace {
         }
     }
 
-    pub(crate) fn ingress(
-        &self,
-        request: &HostRequest,
-        prepared: &Result<PreparedMedia, String>,
-    ) -> bool {
-        let Ok(prepared) = prepared else {
-            return false;
-        };
-        let mut recorded = false;
-        for (drive, image) in prepared.drives.iter().enumerate() {
-            let Some(image) = image else { continue };
-            self.record(AdfObservation::Image {
-                request: request.id,
-                generation: request.generation,
-                drive,
-                disk: image.disk_id.clone(),
-                bytes: image.bytes.clone(),
-            });
-            recorded = true;
-        }
-        recorded
+    pub(crate) fn ingress(&self, request: &ReadMedia, bytes: &[u8]) {
+        self.record(AdfObservation::Image {
+            request: request.request,
+            generation: request.generation,
+            drive: request.drive,
+            disk: Some(request.disk_id.clone()),
+            bytes: bytes.to_vec(),
+        });
     }
 }

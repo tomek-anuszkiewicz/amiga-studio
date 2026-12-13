@@ -1,7 +1,8 @@
 mod common;
-use common::{capture, nominal_disk, spin_to_index};
+use common::{capture, disk_with_tracks, nominal_disk, pal_sector_disk, spin_to_index};
 
-use drive::{ScheduledFloppy, Track};
+use config::VideoStandard;
+use drive::{seven_cck_bit_count, ScheduledFloppy, Track, TrackTiming};
 use floppy as drive;
 
 #[test]
@@ -100,12 +101,12 @@ fn a_write_pulse_before_angular_advance_is_preserved() {
     let mut drive = ScheduledFloppy::default();
     drive
         .drive_mut(0)
-        .insert_disk(nominal_disk().expect("assemble nominal test disk"));
+        .insert_disk(pal_sector_disk().expect("assemble PAL sector test disk"));
     assert!(drive.recording_storage().is_none());
     drive.set_connections([true, true, false, false]).unwrap();
     drive
         .drive_mut(1)
-        .insert_disk(nominal_disk().expect("assemble nominal test disk"));
+        .insert_disk(pal_sector_disk().expect("assemble PAL sector test disk"));
     drive.drive_mut(1).write_protected = true;
     let original = drive.tracks(0).as_ref().unwrap()[0].clone();
     capture(&mut drive, |inputs| inputs.control = 0x7f);
@@ -148,7 +149,7 @@ fn partial_write_crosses_index_and_preserves_every_other_angular_sample() {
     for index in 0..2 {
         original
             .drive_mut(index)
-            .insert_disk(nominal_disk().expect("assemble nominal test disk"));
+            .insert_disk(pal_sector_disk().expect("assemble PAL sector test disk"));
     }
     spin_to_index(&mut original, standard);
     for _ in 0..lap - 31 {
@@ -192,7 +193,7 @@ fn partial_write_crosses_index_and_preserves_every_other_angular_sample() {
     }
     empty
         .drive_mut(0)
-        .insert_disk(nominal_disk().expect("assemble nominal test disk"));
+        .insert_disk(pal_sector_disk().expect("assemble PAL sector test disk"));
     assert_eq!(empty.drive(0), original.drive(0));
     for (tick, baseline) in expected.into_iter().enumerate() {
         let tick = tick as u32;
@@ -228,7 +229,7 @@ fn side_and_write_recovery_delay_only_the_read_signal() {
     let mut drive = ScheduledFloppy::new(standard);
     drive
         .drive_mut(0)
-        .insert_disk(nominal_disk().expect("assemble nominal test disk"));
+        .insert_disk(pal_sector_disk().expect("assemble PAL sector test disk"));
     spin_to_index(&mut drive, standard);
     capture(&mut drive, |inputs| inputs.control = 0x73);
     for _ in 1..355 {
@@ -260,12 +261,285 @@ fn side_and_write_recovery_delay_only_the_read_signal() {
 
 #[test]
 fn prepared_tracks_reject_incomplete_or_excess_dimensions() {
-    assert!(Track::from_nominal_cells(&[0; 12_499]).is_err());
-    assert!(Track::from_nominal_cells(&[0; 12_501]).is_err());
+    let clock = VideoStandard::Pal.color_clock_hz();
+    assert!(Track::from_seven_cck_cells(clock, vec![0; 12_667]).is_err());
+    assert!(Track::from_seven_cck_cells(clock, vec![0; 12_669]).is_err());
     assert!(Track::from_packed_revolution(0, vec![]).is_err());
     assert!(Track::from_packed_revolution(9, vec![0]).is_err());
     assert!(Track::from_packed_revolution(8, vec![0; 2]).is_err());
-    let track = Track::from_nominal_cells(&[0; 12_500]).unwrap();
+    let track = Track::from_seven_cck_cells(clock, vec![0; 12_668]).unwrap();
     assert!(floppy::FloppyDisk::from_tracks(vec![track.clone(); 159]).is_err());
     assert!(floppy::FloppyDisk::from_tracks(vec![track; 161]).is_err());
+}
+
+fn marked_data(count: u32, marks: &[u32]) -> Vec<u8> {
+    let mut packed = vec![0; count.div_ceil(8) as usize];
+    for &bit in marks {
+        packed[(bit / 8) as usize] |= 0x80 >> (bit % 8);
+    }
+    packed
+}
+
+#[test]
+fn raw_read_uses_declared_boundaries_and_ignores_padding_on_both_clocks() {
+    for standard in [VideoStandard::Pal, VideoStandard::Ntsc] {
+        let hz = standard.color_clock_hz();
+        let turn = hz / 5;
+        let local = seven_cck_bit_count(hz);
+        for count in [99_995, 100_807, 102_807, local] {
+            let marks = [0, 3, 10, 89, count / 2, count - 2, count - 1];
+            let mut packed = marked_data(count, &marks);
+            if count % 8 != 0 {
+                *packed.last_mut().unwrap() |= 0xff >> (count % 8);
+            }
+            let raw = Track::from_packed_revolution(count, packed.clone()).unwrap();
+            assert_eq!(raw.timing(), TrackTiming::Uniform);
+            assert_eq!(raw.magnetic_storage_bytes(), (packed.len(), 0));
+            let mut drive = ScheduledFloppy::new(standard);
+            drive
+                .drive_mut(0)
+                .insert_disk(disk_with_tracks([raw]).unwrap());
+            spin_to_index(&mut drive, standard);
+            let mut expected = marks.map(|bit| {
+                ((u64::from(bit + 1) * u64::from(turn)).div_ceil(u64::from(count)) as u32) % turn
+            });
+            expected.sort_unstable();
+            for _ in 0..2 {
+                let mut read = Vec::new();
+                for tick in 0..turn {
+                    if !drive.pins.read_data_high {
+                        read.push(tick);
+                    }
+                    assert_eq!(!drive.pins.index_high, tick < turn.div_ceil(50));
+                    drive.step_cck();
+                }
+                assert_eq!(read, expected, "{standard:?} with {count} raw bits");
+            }
+            let tracks = drive.tracks(0).as_ref().unwrap();
+            assert_eq!(tracks[0].packed_cells(), Some((count, packed.as_slice())));
+            assert_eq!(tracks[0].magnetic_storage_bytes(), (packed.len(), 0));
+            assert_eq!(tracks[1].magnetic_storage_bytes(), (0, 0));
+        }
+    }
+}
+
+#[test]
+fn first_accepted_erase_trims_or_pads_raw_prefix_and_equal_write_uses_new_geometry() {
+    for standard in [VideoStandard::Pal, VideoStandard::Ntsc] {
+        let hz = standard.color_clock_hz();
+        let turn = hz / 5;
+        let count = seven_cck_bit_count(hz);
+        let phase = (turn % 7) / 2;
+        for (raw_count, last_bit) in [
+            (99_995, true),
+            (99_994, false),
+            (99_994, true),
+            (102_807, true),
+            (count, true),
+        ] {
+            // The first set bit is erased, and the second one is written with
+            // the same value after normalization. Extra marks locate the trim.
+            let prefix_last = raw_count.min(count) - 1;
+            let mut source = vec![false; raw_count as usize];
+            for bit in [0, 1, 21, raw_count - 1, prefix_last - 1] {
+                source[bit as usize] = true;
+            }
+            source[prefix_last as usize] = last_bit;
+            let marks: Vec<_> = (0..raw_count).filter(|&bit| source[bit as usize]).collect();
+            let raw =
+                Track::from_packed_revolution(raw_count, marked_data(raw_count, &marks)).unwrap();
+            let mut drive = ScheduledFloppy::new(standard);
+            drive
+                .drive_mut(0)
+                .insert_disk(disk_with_tracks([raw.clone()]).unwrap());
+            spin_to_index(&mut drive, standard);
+            drive.enable_floppy_recording_observer();
+
+            let mut protected = drive.clone();
+            protected.drive_mut(0).write_protected = true;
+            capture(&mut protected, |pins| pins.write_enable_high = false);
+            for _ in 0..phase + 7 {
+                protected.step_cck();
+            }
+            assert_eq!(protected.tracks(0).as_ref().unwrap()[0], raw);
+            assert!(protected.take_floppy_recordings().is_empty());
+
+            for _ in 1..phase + 7 {
+                drive.step_cck();
+            }
+            capture(&mut drive, |pins| {
+                pins.write_enable_high = false;
+                pins.write_data_high = true;
+            });
+            drive.step_cck();
+            let mut expected = source[..raw_count.min(count) as usize].to_vec();
+            while expected.len() < count as usize {
+                let clock = expected.len() % 2 == 0;
+                let previous_data = expected.last().copied().unwrap_or_default();
+                expected.push(clock && !previous_data);
+            }
+            expected[0] = false;
+            let compare = |track: &Track| {
+                let (cells, packed) = track.packed_cells().unwrap();
+                assert_eq!(track.timing(), TrackTiming::SevenCck { clock_hz: hz });
+                assert_eq!(cells, count);
+                for (bit, &value) in expected.iter().enumerate() {
+                    assert_eq!(
+                        packed[bit / 8] & (0x80 >> (bit % 8)) != 0,
+                        value,
+                        "{standard:?}, source {raw_count}, bit {bit}"
+                    );
+                }
+                assert_eq!(track.magnetic_storage_bytes(), (packed.len(), 0));
+            };
+            compare(&drive.tracks(0).as_ref().unwrap()[0]);
+            assert_eq!(drive.tracks(0).as_ref().unwrap()[1], Track::silent());
+
+            // Close the erase gate and begin a separate equal-valued write.
+            capture(&mut drive, |pins| pins.write_enable_high = true);
+            drive.step_cck();
+            for _ in 0..5 {
+                drive.step_cck();
+            }
+            capture(&mut drive, |pins| {
+                pins.write_enable_high = false;
+                pins.write_data_high = false;
+            });
+            drive.step_cck();
+            compare(&drive.tracks(0).as_ref().unwrap()[0]);
+            capture(&mut drive, |pins| pins.write_enable_high = true);
+            drive.step_cck();
+            let snapshots = drive.take_floppy_recordings().into_snapshots();
+            assert_eq!(snapshots.len(), 1);
+            let closed = &snapshots[0];
+            assert!(closed.normalized());
+            assert_eq!(
+                (closed.first_tick(), closed.count(), closed.sample(0)),
+                (phase + 7, 1, (true, false))
+            );
+            compare(closed.track());
+            for _ in phase + 16..turn {
+                let high = drive.pins.index_high;
+                drive.step_cck();
+                assert!(drive.pins.index_high || !high);
+            }
+            drive.step_cck();
+            assert!(!drive.pins.index_high);
+        }
+    }
+}
+
+#[test]
+fn gate_leaves_both_colliding_pulses_on_the_mounted_track() {
+    for standard in [VideoStandard::Pal, VideoStandard::Ntsc] {
+        let hz = standard.color_clock_hz();
+        let turn = hz / 5;
+        let cells = seven_cck_bit_count(hz);
+        let on_grid = match standard {
+            VideoStandard::Pal => 10,
+            VideoStandard::Ntsc => 9,
+        };
+        let off_grid = on_grid - 1;
+        let original = Track::from_seven_cck_cells(hz, marked_data(cells, &[0])).unwrap();
+        let mut drive = ScheduledFloppy::new(standard);
+        drive
+            .drive_mut(0)
+            .insert_disk(disk_with_tracks([original]).unwrap());
+        spin_to_index(&mut drive, standard);
+        drive.enable_floppy_recording_observer();
+        for _ in 1..off_grid {
+            drive.step_cck();
+        }
+        capture(&mut drive, |pins| {
+            pins.write_enable_high = false;
+            pins.write_data_high = false;
+        });
+        drive.step_cck();
+        capture(&mut drive, |pins| pins.write_enable_high = true);
+        drive.step_cck();
+        let snapshots = drive.take_floppy_recordings().into_snapshots();
+        assert_eq!(snapshots.len(), 1);
+        assert_eq!(snapshots[0].sample(0), (false, true));
+        assert_eq!(snapshots[0].track().exceptional_positions(), [off_grid]);
+        assert_eq!(
+            snapshots[0].track().impulse_positions(hz),
+            [off_grid, on_grid]
+        );
+        for _ in on_grid..turn {
+            drive.step_cck();
+        }
+        assert!(!drive.pins.index_high);
+        let mut read = Vec::new();
+        for angular in 0..turn {
+            if !drive.pins.read_data_high {
+                read.push(angular);
+            }
+            drive.step_cck();
+        }
+        assert_eq!(read, [off_grid, on_grid]);
+    }
+}
+
+#[test]
+fn repeated_seek_and_reset_can_normalize_both_heads_before_a_boundary() {
+    let standard = VideoStandard::Pal;
+    let hz = standard.color_clock_hz();
+    let raw = Track::from_packed_revolution(8, vec![0x80]).unwrap();
+    let mut unobserved = ScheduledFloppy::new(standard);
+    unobserved
+        .drive_mut(0)
+        .insert_disk(disk_with_tracks([(); 160].map(|()| raw.clone())).unwrap());
+    let mut observed = unobserved.clone();
+    observed.enable_floppy_recording_observer();
+
+    for drive in [&mut unobserved, &mut observed] {
+        for cylinder in 0..14 {
+            // The spindle begins accelerating on selection. A low write pin
+            // can be accepted at the current angle before angular advance.
+            capture(drive, |pins| pins.control = 0x7d);
+            drive.step_cck();
+            capture(drive, |pins| {
+                pins.control = 0x75;
+                pins.write_enable_high = false;
+                pins.write_data_high = false;
+            });
+            drive.step_cck();
+            capture(drive, |pins| pins.control = 0x71);
+            drive.step_cck();
+            if cylinder == 13 {
+                drive.reset();
+                break;
+            }
+
+            capture(drive, |pins| {
+                pins.control = 0x74;
+                pins.write_enable_high = true;
+            });
+            drive.step_cck();
+            capture(drive, |pins| pins.control = 0x75);
+            for _ in 0..10_641 {
+                drive.step_cck();
+            }
+            assert_eq!(drive.drive(0).cylinder, cylinder + 1);
+            drive.reset();
+        }
+    }
+
+    assert_eq!(unobserved.recording_storage(), None);
+    assert_eq!(observed.tracks(0), unobserved.tracks(0));
+    let tracks = unobserved.tracks(0).as_ref().unwrap();
+    assert!(tracks[..28]
+        .iter()
+        .all(|track| track.timing() == TrackTiming::SevenCck { clock_hz: hz }));
+    assert_eq!(tracks[0].exceptional_positions(), [0]);
+    assert_eq!(tracks[1].exceptional_positions(), [0]);
+    assert!(tracks[28..].iter().all(|track| track == &raw));
+    let snapshots = observed.take_floppy_recordings().into_snapshots();
+    assert_eq!(snapshots.len(), 28);
+    for (surface, snapshot) in snapshots.iter().enumerate() {
+        assert_eq!((snapshot.drive(), snapshot.surface()), (0, surface));
+        assert!(snapshot.normalized());
+        assert_eq!(snapshot.track(), &tracks[surface]);
+    }
+    assert!(unobserved.take_floppy_recordings().is_empty());
 }

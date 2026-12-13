@@ -1,9 +1,9 @@
 //! Native library drafts and explicit import/rename operations.
 
-use crate::disk_import::{read_disk_path, validate_disk_filename, DiskImage};
+use crate::disk_import::{read_disk_path, DiskImage};
 use crate::game_library::{
-    load_game, persist_numbered_png, relative_asset, write_manifest, write_rgba_png, GameDisk,
-    GameManifest, LibraryGame,
+    load_game, persist_numbered_png, relative_asset, validate_disk_filename, write_manifest,
+    write_rgba_png, GameDisk, GameManifest, LibraryGame,
 };
 use crate::EmulatorApp;
 use exchange::machine_config::FLOPPY_DRIVE_COUNT;

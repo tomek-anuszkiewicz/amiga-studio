@@ -1,8 +1,7 @@
 //! Amiga 500 Player and native Developer Studio
 //!
 //! Immediate-mode user interface using eframe and egui for native and browser builds.
-//! Acts purely as the visual presentation and interaction layer (View), delegating
-//! execution orchestration to the resident machine owner.
+//! The host layer services the resident machine and its disk storage independently of drawing.
 
 pub mod app;
 mod browser_package;
@@ -12,6 +11,7 @@ mod configuration_delete;
 pub mod configuration_edit;
 #[cfg(not(target_arch = "wasm32"))]
 mod disk_import;
+pub mod disk_storage;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod file_actions;
 #[cfg(not(target_arch = "wasm32"))]

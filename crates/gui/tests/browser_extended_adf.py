@@ -1,4 +1,4 @@
-"""Inputs and guest program for the short protected Extended ADF recording."""
+"""Inputs and guest program for the short Extended ADF recording."""
 
 from io import BytesIO
 from struct import iter_unpack, pack
@@ -7,6 +7,9 @@ from struct import iter_unpack, pack
 PAL_REVOLUTION_CCK = 709_379
 GUEST_BUDGET_CCK = 3 * PAL_REVOLUTION_CCK
 TRACK_CELLS = 100_000
+WRITE_CELL_CCK = 7
+WRITTEN_CELLS = 101_339
+FIRST_WRITTEN_CELL_BOUNDARY_CCK = 10
 WRITE_WORDS = 8
 READ_WORDS = 24
 TIMING_ADDRESS = 0x3000
@@ -30,32 +33,53 @@ PHASES = {
 # region. Blank cells on both sides of the target keep the write gate away
 # from either marker even when its alignment shifts by a few cells.
 TARGET = bytes.fromhex("a449 5255 494a 9555")
-PREFIX = bytes.fromhex("aaaa aaaa 4489 5294 a949 2955") + bytes(8)
+PREAMBLE_AND_SYNC = bytes.fromhex("aaaa aaaa 4489")
+PREFIX = PREAMBLE_AND_SYNC + bytes.fromhex("5294 a949 2955") + bytes(8)
 SUFFIX = bytes(9) + bytes.fromhex("9254 a949 2925 4a55 9254 52a9 2a4a 9529 54a9 4925 5295 2a49")
 ORIGINAL_TRACK = (PREFIX + TARGET + SUFFIX).ljust(TRACK_CELLS // 8, b"\xaa")
-WRITTEN_TRACK = (PREFIX + bytes(len(TARGET)) + SUFFIX).ljust(TRACK_CELLS // 8, b"\xaa")
+# The first write retains the old bits on the local grid and extends the
+# trailing MFM zeroes. The last three cells are 101 and the unused bits are zero.
+WRITTEN_TRACK = (PREFIX + bytes(len(TARGET)) + SUFFIX).ljust(WRITTEN_CELLS // 8, b"\xaa") + bytes([0xA0])
 
 # Paula samples on its seven-CCK separator clock and resets the phase at
 # each transition. Stepping that clock over the authored cells (one turn
 # per 709,379 CCKs) gives the following 24 words after sync. Long gaps
-# can yield extra zero samples, which shifts the right marker after erasure.
+# can yield extra zero samples on this uniform raw grid.
 PROTECTED_READ = bytes.fromhex(
     "5294 a949 2955 0000 0000 0000 0000 5224 a92a a4a5 4aaa 8000 "
     "0000 0000 0000 0024 952a 524a 4952 9564 9514 aa4a 92a5 4a55"
 )
-WRITABLE_READ = bytes.fromhex(
-    "5294 a949 2955 0000 0000 0000 0000 0000 0000 0000 0000 0000 "
-    "0000 0000 0000 0012 4a95 2925 24a9 4ab2 4a8a 5525 4952 a52a"
-)
+# The accepted write puts the bits on Paula's seven-CCK clock. The read
+# after sync follows the authored pattern through the erasure and right marker.
+WRITABLE_READ = WRITTEN_TRACK[len(PREAMBLE_AND_SYNC):len(PREAMBLE_AND_SYNC) + 2 * READ_WORDS]
 
 
-def image(track):
-    # One raw surface, declared at the nominal bit length.
-    return b"UAE-1ADF" + pack(">HHHHII", 0, 1, 0, 1, len(track), TRACK_CELLS) + track
+def image(track, *, cells=TRACK_CELLS):
+    return b"UAE-1ADF" + pack(">HHHHII", 0, 1, 0, 1, len(track), cells) + track
 
 
-def cell_samples(track):
-    return bytes((byte >> bit) & 1 for byte in track for bit in range(7, -1, -1))
+def transition_cells(track, cells):
+    return (index for index in range(cells) if track[index // 8] & (0x80 >> (index % 8)))
+
+
+def original_pulses():
+    pulses = (
+        (((index + 1) * PAL_REVOLUTION_CCK + TRACK_CELLS - 1) // TRACK_CELLS)
+        % PAL_REVOLUTION_CCK
+        for index in transition_cells(ORIGINAL_TRACK, TRACK_CELLS)
+    )
+    return sorted(pulses)
+
+
+def recorded_pulses():
+    return [FIRST_WRITTEN_CELL_BOUNDARY_CCK + index * WRITE_CELL_CCK
+            for index in transition_cells(WRITTEN_TRACK, WRITTEN_CELLS)]
+
+
+def recorded_image():
+    # Each pulse on the local grid is within three CCKs of the same cell's
+    # trailing boundary on the uniform raw grid, so projection retains its bit.
+    return image(WRITTEN_TRACK, cells=WRITTEN_CELLS)
 
 
 def guest_clocks(ram):

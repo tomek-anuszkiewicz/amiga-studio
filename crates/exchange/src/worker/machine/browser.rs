@@ -33,10 +33,13 @@ impl MachineOwner {
     }
 
     #[cfg(feature = "browser-test-observation")]
-    pub(crate) fn df0_track_zero(&self) -> Option<&machine_loop::floppy::Track> {
+    pub(crate) fn df0_track_zero(&self) -> Option<(&machine_loop::floppy::Track, u32)> {
         let drive = self.machine.floppy.drive(0);
         let tracks = *drive.tracks();
-        tracks.as_ref()?.first()
+        Some((
+            tracks.as_ref()?.first()?,
+            self.video_standard().color_clock_hz(),
+        ))
     }
 
     pub(super) fn continuous_run(&self) -> bool {

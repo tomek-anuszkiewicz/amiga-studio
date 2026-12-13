@@ -3,11 +3,16 @@
 use super::{
     FrontendEvent, HostCommand, HostEvent, HostReply, MachineOwner, WorkerLoop, HOST_QUEUE_CAPACITY,
 };
-use crate::commands::{HostObservation, HostValue, RestoreMedia, ViewMode};
+use crate::commands::{
+    CompletedTrack, DiskWriteFinished, HostObservation, HostValue, MediaPrepared, MediaReadKind,
+    RestoreMedia, ViewMode,
+};
 use crate::host_runtime::{queues, start, EventReceiver, HostRuntimeError, Startup, Wake};
 use crate::machine_config::DeviceKind;
+use crate::media::DiskBindingId;
+use crate::shared::queues::take_matching;
 use crate::test_support::binary_fixture::LoadBinaryFixture;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 fn color_owner(color: u32, ccks: u64) -> MachineOwner {
     let mut session = debugger::DebuggerSession::new();
@@ -114,6 +119,149 @@ fn the_worker_defers_a_restore_until_a_reserved_picture_is_released() {
 }
 
 #[test]
+fn restore_waits_for_tracks_prepared_for_the_saved_video_standard() {
+    use crate::machine_config::VideoStandard;
+    use crate::media::{DiskBinding, DiskSource, PreparedDisk, PreparedTrack};
+    use machine_loop::floppy::TRACKS_PER_DISK;
+
+    let mut saved = color_owner(0xff12_3456, 7);
+    let source = DiskSource(17);
+    let disk_id = "restore-disk".to_owned();
+    let locator = "restore.adf".to_owned();
+    let mut tracks = vec![PreparedTrack::Empty; TRACKS_PER_DISK];
+    tracks[0] = PreparedTrack::Raw {
+        bit_count: 7,
+        packed_bits: vec![0x80],
+    };
+    let original = PreparedDisk {
+        tracks,
+        name: Some(locator.clone()),
+    };
+    let command = HostCommand::MountDisk {
+        read_only: true,
+        drive: 0,
+        prepared: Some(original.clone()),
+        disk_id: Some(disk_id.clone()),
+        name: None,
+        file: None,
+    };
+    saved
+        .execute(saved.status().request(1, command))
+        .value
+        .unwrap();
+    let saved_status = saved.status();
+    let document = saved.capture_save().unwrap().to_json().unwrap();
+
+    let outgoing = debugger::DebuggerSession::from_config(config::A500Config::standard_1mb(
+        config::VideoStandard::Ntsc,
+    ));
+    let mut worker = WorkerLoop::new(MachineOwner::from_debugger(outgoing, ViewMode::Developer));
+    let before = worker.owner.status();
+    let (mut front, ends) = queues(Wake::new(|_| {}));
+    let ports = &ends.ports;
+    let shared = &ports.events.0;
+    let command = HostCommand::RestorePlayer {
+        show_game: false,
+        json: document,
+        media: RestoreMedia {
+            disk_files: vec![(disk_id.clone(), source)],
+            ..RestoreMedia::default()
+        },
+        game_id: None,
+        ports: before.ports,
+        resume: false,
+    };
+    front.commands.try_send(before.request(2, command)).unwrap();
+    worker.tick(ports, 0.0, || 0.0);
+    let events = take_matching(&mut shared.mailboxes.lock().unwrap().events, |event| {
+        matches!(event, HostEvent::Frontend(FrontendEvent::ReadMedia(_)))
+    });
+    let [HostEvent::Frontend(FrontendEvent::ReadMedia(read))] = events.as_slice() else {
+        panic!("Expected one request for the saved disk");
+    };
+    assert_eq!(
+        (read.request, read.generation, read.drive),
+        (2, before.generation, 0)
+    );
+    assert_eq!(read.video, VideoStandard::Pal);
+    assert_eq!(read.disk_id, disk_id);
+    assert!(matches!(
+        &read.kind,
+        MediaReadKind::Restore { locator: Some(saved_locator), candidates, .. }
+            if saved_locator == &locator && candidates == &[(disk_id.clone(), source)]
+    ));
+    assert!(drain(&mut front.events).0.is_empty());
+
+    let mut current = original;
+    current.tracks[0] = PreparedTrack::Raw {
+        bit_count: 9,
+        packed_bits: vec![0x05, 0x80],
+    };
+    let prepared = |video, binding| {
+        HostCommand::MediaPrepared(MediaPrepared {
+            request: read.request,
+            generation: read.generation,
+            drive: read.drive,
+            disk_id: read.disk_id.clone(),
+            video,
+            disk: Some(current.clone()),
+            binding,
+            selected_id: Some(disk_id.clone()),
+            error: None,
+        })
+    };
+    front
+        .commands
+        .try_send(before.request(2, prepared(VideoStandard::Ntsc, None)))
+        .unwrap();
+    worker.tick(ports, 0.001, || 0.0);
+    assert!(drain(&mut front.events).0.is_empty());
+    assert_eq!(worker.owner.status().generation, before.generation);
+    assert_eq!(worker.owner.status().cck, before.cck);
+
+    let binding = DiskBinding {
+        id: DiskBindingId(9),
+        source,
+        physical_id: 17,
+        writable: false,
+        name: locator,
+    };
+    front
+        .commands
+        .try_send(before.request(2, prepared(read.video, Some(binding))))
+        .unwrap();
+    worker.tick(ports, 0.002, || 0.0);
+    let mounts = take_matching(&mut shared.mailboxes.lock().unwrap().events, |event| {
+        matches!(event, HostEvent::Frontend(FrontendEvent::MountAccepted(_)))
+    });
+    let [HostEvent::Frontend(FrontendEvent::MountAccepted(mount))] = mounts.as_slice() else {
+        panic!("Expected the saved disk binding to mount");
+    };
+    assert_eq!(mount.binding, DiskBindingId(9));
+    let (replies, _) = drain(&mut front.events);
+    let [reply] = replies.as_slice() else {
+        panic!("Expected one response to the completed restore");
+    };
+    assert!(matches!(reply.value, Ok(HostValue::PlayerRestored(_))));
+    assert_eq!((reply.id, reply.status.cck), (2, saved_status.cck));
+    assert!(reply.status.generation > before.generation);
+    let observed = worker.owner.execute(reply.status.request(
+        3,
+        HostCommand::Observe(HostObservation::Drive {
+            drive: 0,
+            expected: Some(current),
+        }),
+    ));
+    assert!(matches!(
+        observed.value,
+        Ok(HostValue::Drive {
+            inserted: true,
+            tracks_match: Some(true)
+        })
+    ));
+}
+
+#[test]
 fn invalid_typed_boot_wakes_the_frontend_with_the_original_startup_error() {
     let (notice, wakes) = std::sync::mpsc::channel();
     let (mut front, ends) = queues(Wake::new(move |delay| {
@@ -150,27 +298,110 @@ fn invalid_typed_boot_wakes_the_frontend_with_the_original_startup_error() {
     assert!(wakes.try_recv().is_err());
 }
 
-fn wait_for_attempt(started: &async_channel::Receiver<()>) {
-    let deadline = Instant::now() + Duration::from_secs(10);
-    while started.try_recv().is_err() {
-        assert!(
-            Instant::now() < deadline,
-            "The next storage attempt did not start"
+fn impulses(track: &CompletedTrack) -> Vec<u32> {
+    let count = track.bit_count();
+    let splice = (track.turn_cck() - count * 7) / 2;
+    let mut pulses: Vec<_> = (0..count)
+        .filter(|&bit| track.packed_bits()[(bit / 8) as usize] & (0x80 >> (bit % 8)) != 0)
+        .map(|bit| splice + 7 * (bit + 1))
+        .chain(track.exceptional_positions().iter().copied())
+        .collect();
+    pulses.sort_unstable();
+    pulses
+}
+
+fn acknowledge(track: &CompletedTrack) -> HostCommand {
+    HostCommand::DiskWriteFinished(DiskWriteFinished {
+        mount_id: track.mount_id(),
+        binding: track.binding(),
+        drive: track.drive(),
+        sequence: track.sequence(),
+        writable: Some(true),
+        result: Ok(()),
+    })
+}
+
+#[test]
+fn a_guest_extended_field_keeps_ordered_recordings_until_field_end() {
+    use machine_loop::emulator_loop::MAX_FRAME_SLICE_CCK;
+
+    let mut session = debugger::DebuggerSession::new();
+    session
+        .load_binary(
+            0x1000,
+            &[
+                0x30, 0x3c, 0x4e, 0x1f, // MOVE.W #19999,D0
+                0x33, 0xfc, 0x00, 0x00, 0x00, 0xdf, 0xf0, 0x2c, // MOVE.W #0,$DFF02C
+                0x51, 0xc8, 0xff, 0xf6, // DBRA D0 to MOVE.W #0,$DFF02C
+                0x60, 0xfe, // BRA.S to the same instruction, letting the beam advance
+            ],
+            true,
+        )
+        .unwrap();
+    let mut owner = MachineOwner::from_debugger(session, ViewMode::ScreenOnly);
+    owner.mount_ordered_recording_fixture();
+    owner.close_two_ordered_recordings();
+    assert_eq!(owner.live_recording_gates(), 2);
+    let mut worker = WorkerLoop::new(owner);
+    let (mut front, ends) = queues(Wake::new(|_| {}));
+    let ports = &ends.ports;
+    let initial = worker.owner.status();
+    front
+        .commands
+        .try_send(initial.request(1, HostCommand::Run))
+        .unwrap();
+
+    let mut events = Vec::new();
+    let mut observed_extended_field = false;
+    let limit = MAX_FRAME_SLICE_CCK as u64;
+    for tick in 1..=64 {
+        worker.tick(ports, f64::from(tick) * 0.02, || 0.0);
+        let status = worker.owner.status();
+        assert!(status.running);
+        let delivered = take_matching(
+            &mut ports.events.0.mailboxes.lock().unwrap().events,
+            |event| matches!(event, HostEvent::Frontend(FrontendEvent::CompletedTrack(_))),
         );
-        std::thread::yield_now();
+        if status.field_number == initial.field_number {
+            assert!(delivered.is_empty());
+            assert_eq!(worker.owner.live_recording_gates(), 2);
+            observed_extended_field |= status.cck - initial.cck >= 2 * limit;
+        } else if status.field_number == initial.field_number + 1 {
+            assert_eq!(worker.owner.live_recording_gates(), 0);
+            events.extend(delivered);
+        } else {
+            assert!(delivered.is_empty());
+            break;
+        }
     }
+    assert!(observed_extended_field);
+    assert!(worker.owner.status().field_number >= initial.field_number + 2);
+    let [HostEvent::Frontend(FrontendEvent::CompletedTrack(first)), HostEvent::Frontend(FrontendEvent::CompletedTrack(second))] =
+        events.as_slice()
+    else {
+        panic!("Expected exactly two recording events at the first finished field");
+    };
+    assert_eq!(first.mount_id(), second.mount_id());
+    for (index, track) in [first, second].into_iter().enumerate() {
+        assert_eq!(track.binding(), Some(DiskBindingId(1)));
+        assert_eq!(
+            (track.disk_id(), track.drive(), track.surface()),
+            ("source-id", 0, 0)
+        );
+        assert_eq!(track.sequence(), index as u64 + 1);
+    }
+    assert_eq!(impulses(first), [11, 709_327, 709_376]);
+    assert_eq!(impulses(second), [11, 23, 709_327, 709_376]);
 }
 
 #[test]
 fn a_dependent_save_keeps_reply_order_while_pause_and_its_picture_finish_before_storage() {
-    let directory = tempfile::tempdir().unwrap();
-    let path = directory.path().join("original.adf");
-    let (owner, original) = MachineOwner::prepare_ordered_track_fixture(&path);
+    let mut owner = color_owner(0xff00_0000, 7);
+    owner.mount_ordered_recording_fixture();
     let mut worker = WorkerLoop::new(owner);
     let (mut front, ends) = queues(Wake::new(|_| {}));
     let ports = &ends.ports;
     let shared = &ports.events.0;
-    let mut storage = crate::host::media::DiskWriteService::default();
     let mut tick = 0_u32;
     let mut advance = |worker: &mut WorkerLoop| {
         tick += 1;
@@ -190,6 +421,15 @@ fn a_dependent_save_keeps_reply_order_while_pause_and_its_picture_finish_before_
     assert_eq!(worker.owner.status().publication, 2);
     let held = front.pictures.try_recv().unwrap().unwrap();
     assert_eq!(held.info.publication, 1);
+    let mounts = take_matching(&mut shared.mailboxes.lock().unwrap().events, |event| {
+        matches!(event, HostEvent::Frontend(FrontendEvent::MountAccepted(_)))
+    });
+    let [HostEvent::Frontend(FrontendEvent::MountAccepted(mount))] = mounts.as_slice() else {
+        panic!("Expected one accepted mount");
+    };
+    assert_eq!(mount.drive, 0);
+    assert_eq!(mount.disk_id, "source-id");
+    assert_eq!(mount.binding, DiskBindingId(1));
     let (replies, _) = drain(&mut front.events);
     assert_eq!(replies.len(), 1);
     assert_eq!(replies[0].id, 1);
@@ -210,12 +450,8 @@ fn a_dependent_save_keeps_reply_order_while_pause_and_its_picture_finish_before_
 
     // Physically close two writes on the same live track with both pictures and all
     // correlated reply slots occupied. The firmware continues to the real field boundary.
-    let (attempts, started) = async_channel::unbounded();
-    let (release, gate) = async_channel::bounded(1);
     let before = worker.owner.status();
-    let (first, second) = worker
-        .owner
-        .close_two_test_writes(&original, Some((attempts, gate)));
+    worker.owner.close_two_ordered_recordings();
     for _ in 0..250 {
         advance(&mut worker);
         if worker.owner.status().field_number > before.field_number {
@@ -229,23 +465,33 @@ fn a_dependent_save_keeps_reply_order_while_pause_and_its_picture_finish_before_
             && progressed.field_number > before.field_number
     );
     assert_eq!(progressed.publication, 2);
-    {
-        let messages = shared.mailboxes.lock().unwrap();
+    let tracks = {
+        let mut messages = shared.mailboxes.lock().unwrap();
         assert_eq!(messages.outstanding_replies, HOST_QUEUE_CAPACITY);
-        let tracks: Vec<_> = messages
-            .events
-            .iter()
-            .filter_map(|event| match event {
-                HostEvent::ClosedTrack(track) => {
-                    Some((track.disk_id(), track.surface(), track.sequence()))
-                }
-                _ => None,
-            })
-            .collect();
-        assert_eq!(tracks, [("source-id", 0, 1), ("source-id", 0, 2)]);
+        take_matching(&mut messages.events, |event| {
+            matches!(event, HostEvent::Frontend(FrontendEvent::CompletedTrack(_)))
+        })
+    };
+    let [HostEvent::Frontend(FrontendEvent::CompletedTrack(first)), HostEvent::Frontend(FrontendEvent::CompletedTrack(second))] =
+        tracks.as_slice()
+    else {
+        panic!("Expected exactly two recording events");
+    };
+    for (index, track) in [first, second].into_iter().enumerate() {
+        assert_eq!(track.mount_id(), mount.mount_id);
+        assert_eq!(track.binding(), Some(mount.binding));
+        assert_eq!(
+            (track.disk_id(), track.drive(), track.surface()),
+            ("source-id", 0, 0)
+        );
+        assert_eq!(track.sequence(), index as u64 + 1);
+        assert_eq!(
+            track.clock_hz(),
+            config::VideoStandard::Pal.color_clock_hz()
+        );
     }
-    crate::host::disk_dispatch::dispatch_tracks(shared, &mut storage);
-    wait_for_attempt(&started);
+    assert_eq!(impulses(first), [11, 709_327, 709_376]);
+    assert_eq!(impulses(second), [11, 23, 709_327, 709_376]);
     // Change the guest background while the held and queued pictures still show
     // the outgoing color. Complete two fields to replace every visible scanline.
     const STOPPED_COLOR: u32 = 0xff33_6699;
@@ -349,24 +595,50 @@ fn a_dependent_save_keeps_reply_order_while_pause_and_its_picture_finish_before_
     );
     drop(picture);
     assert_eq!(worker.owner.status().cck, stopped.cck);
-    assert!(std::fs::read(&path).unwrap() == original);
-    release.send_blocking(()).unwrap();
-    wait_for_attempt(&started);
-    assert!(std::fs::read(&path).unwrap() == first);
+    front
+        .commands
+        .try_send(stopped.request(0, acknowledge(first)))
+        .unwrap();
     advance(&mut worker);
     assert!(drain(&mut front.events).0.is_empty());
-    release.send_blocking(()).unwrap();
-    let deadline = Instant::now() + Duration::from_secs(10);
-    let mut replies = Vec::new();
-    while replies.len() < 5 {
-        advance(&mut worker);
-        replies.extend(drain(&mut front.events).0);
-        assert!(
-            Instant::now() < deadline,
-            "Missing correlated replies after storage completed"
-        );
-        std::thread::yield_now();
-    }
+    assert_eq!(
+        worker.pending_request.as_ref().map(|request| request.id),
+        Some(save_id)
+    );
+    front
+        .commands
+        .try_send(stopped.request(0, acknowledge(second)))
+        .unwrap();
+    advance(&mut worker);
+
+    let reads = take_matching(&mut shared.mailboxes.lock().unwrap().events, |event| {
+        matches!(event, HostEvent::Frontend(FrontendEvent::ReadMedia(_)))
+    });
+    let [HostEvent::Frontend(FrontendEvent::ReadMedia(read))] = reads.as_slice() else {
+        panic!("Expected source verification after both writes settle");
+    };
+    assert_eq!(read.request, save_id);
+    assert_eq!(read.generation, stopped.generation);
+    assert!(matches!(read.kind, MediaReadKind::Capture { binding } if binding == mount.binding));
+    front
+        .commands
+        .try_send(stopped.request(
+            save_id,
+            HostCommand::MediaPrepared(MediaPrepared {
+                request: read.request,
+                generation: read.generation,
+                drive: read.drive,
+                disk_id: read.disk_id.clone(),
+                video: read.video,
+                disk: None,
+                binding: None,
+                selected_id: None,
+                error: None,
+            }),
+        ))
+        .unwrap();
+    advance(&mut worker);
+    let (replies, _) = drain(&mut front.events);
     assert_eq!(
         replies.iter().map(|reply| reply.id).collect::<Vec<_>>(),
         [save_id, speed_id, clock_id, pause_id, picture_id]
@@ -380,5 +652,4 @@ fn a_dependent_save_keeps_reply_order_while_pause_and_its_picture_finish_before_
     assert_eq!(replies[1].status.speed, stopped.speed * 2.0);
     assert!(replies[1..].iter().all(|reply| reply.value.is_ok()));
     assert_eq!(worker.owner.status().cck, stopped.cck);
-    assert!(std::fs::read(&path).unwrap() == second);
 }

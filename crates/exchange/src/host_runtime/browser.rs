@@ -1,13 +1,13 @@
 //! Bootstrap the browser worker and hand it the shared queues.
 
-use super::CommandSender;
+use super::{CommandSender, MediaHost};
 use super::{HostRuntimeError, Ordering, SharedHost, Startup, Wake, WorkerPorts};
 pub use crate::clock::host_now;
 use crate::host::browser::callbacks;
 pub use crate::host::browser::{
-    host_release_pending, host_window_active, package_overlapping, package_save, package_task,
-    poll_package_task, register_package, register_packaged_disk, take_pointer_capture_loss,
-    toggle_game_fullscreen,
+    host_release_pending, host_window_active, package_disk_storage, package_overlapping,
+    package_save, package_task, poll_package_task, register_package, register_packaged_disk,
+    take_pointer_capture_loss, toggle_game_fullscreen,
 };
 use crate::worker::{WorkerLoop, WorkerWait};
 use std::cell::Cell;
@@ -22,9 +22,7 @@ pub(crate) use browser_worker_exports::observe_disk_recording_gates;
 pub(crate) use browser_worker_exports::record_overlap_test_reply;
 
 #[cfg(feature = "browser-test-observation")]
-pub(crate) use browser_worker_exports::{
-    observe_adf_ingress, observe_adf_replacement, observe_adf_reply,
-};
+pub(crate) use browser_worker_exports::{observe_adf_replacement, observe_adf_reply};
 
 #[derive(Debug)]
 pub(super) struct Worker;
@@ -34,8 +32,9 @@ impl Worker {
         startup: Startup,
         ports: WorkerPorts,
         context: Wake,
+        media: impl MediaHost,
     ) -> Result<Self, HostRuntimeError> {
-        start_web(startup, ports, context).map(|_| Self)
+        start_web(startup, ports, context, media).map(|_| Self)
     }
 
     pub(super) fn is_finished(&self, shared: &SharedHost) -> bool {
@@ -122,6 +121,7 @@ fn start_web(
     startup: Startup,
     ports: WorkerPorts,
     context: Wake,
+    media: impl MediaHost,
 ) -> Result<web_sys::Worker, HostRuntimeError> {
     let slot = WEB_STARTUP.get_or_init(|| {
         let (sender, receiver) = async_channel::bounded(1);
@@ -132,7 +132,7 @@ fn start_web(
     };
     #[cfg(feature = "browser-test-observation")]
     browser_worker_exports::register_page_commands(&commands);
-    let page = callbacks(&ports, context, commands);
+    let page = callbacks(&ports, context, commands, media);
     slot.sender
         .try_send((startup, ports))
         .map_err(|_| HostRuntimeError::StartupFailed)?;
