@@ -16,6 +16,8 @@ class FpsBuildTests(unittest.TestCase):
         build = subprocess.CompletedProcess([], 23, "", "fixture local build diagnostic")
         with (
             patch.dict(os.environ, {"RUSTFLAGS": "fixture-local-flags"}, clear=True),
+            patch.object(engine, "prepare_native_pgo",
+                         return_value=Mock(target="fixture-target", environment={})),
             patch.object(engine.subprocess, "run", return_value=build),
             redirect_stderr(output),
         ):

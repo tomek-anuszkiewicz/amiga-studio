@@ -542,3 +542,7 @@ onupgradeneeded
 pseudorandom
 dequeued
 dequeuing
+pgo
+profdata
+rustlib
+sysroot

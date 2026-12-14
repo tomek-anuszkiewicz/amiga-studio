@@ -140,7 +140,7 @@ class CaseSetup:
 
 class Prepared:
     def __init__(self, directory, source, settings, setups, cases, references, reference_digests, *,
-                 run_directory=None, setup_errors=None, reference_errors=None):
+                 run_directory=None, setup_errors=None, reference_errors=None, training=None):
         self.directory = directory
         self.run_directory = run_directory or directory
         self.source = source
@@ -151,6 +151,7 @@ class Prepared:
         self.reference_digests = reference_digests
         self.setup_errors = setup_errors or {}
         self.reference_errors = reference_errors or {}
+        self.training = training
         self.native_evidence = None
 
     def evidence_inputs(self, case):
@@ -163,10 +164,14 @@ class Prepared:
             raise ValueError("The source checkout changed outside the prepared FPS candidate.")
         expected_artifact = {key: value for key, value in setup.inputs["artifact"].items()
                              if key != "native_support"}
-        if artifact_identity(setup.artifact) != expected_artifact:
+        current_artifact = artifact_identity(setup.artifact)
+        if expected_artifact.get("pgo") is not None:
+            expected_artifact = {"sha256": expected_artifact["sha256"]}
+        if current_artifact != expected_artifact:
             raise ValueError("The prepared FPS build artifact changed.")
         if case == MIXED_BROWSER and (
-            artifact_identity(self.setups[MIXED_NATIVE].artifact) != setup.inputs["artifact"]["native_support"]
+            execution.sha256(self.setups[MIXED_NATIVE].artifact)
+            != setup.inputs["artifact"]["native_support"]["sha256"]
         ):
             raise ValueError("The native Mixed Load support artifact changed.")
         workload = setup.inputs["workload"]
@@ -183,14 +188,17 @@ class Prepared:
             yield rom
 
     def native_measurement(self, case, setup):
+        environment = self.training.environment(case.id, "measure") if self.training is not None else None
         if case.group == "game":
             floppy_case = case.suite == selection.FLOPPY_FPS
             directory = setup.disposable.parent / "game" if floppy_case else self.directory / case.id
             try:
                 with self.private_rom() as rom:
                     if floppy_case:
-                        return floppy_native_game.measure(setup.artifact, setup.disposable, rom, case.workload)
-                    return mixed_native_game.measure(setup.artifact, directory, rom, setup.adf)
+                        return floppy_native_game.measure(setup.artifact, setup.disposable, rom, case.workload,
+                                                          environment=environment)
+                    return mixed_native_game.measure(setup.artifact, directory, rom, setup.adf,
+                                                     environment=environment)
             finally:
                 log = directory / "application.log"
                 if log.is_file():
@@ -199,8 +207,8 @@ class Prepared:
                         log.read_text(encoding="utf-8", errors="replace"), pattern,
                     ), encoding="utf-8")
         if case.suite == selection.FLOPPY_FPS:
-            return floppy_native_engine.measure(setup.artifact, case.workload)
-        return mixed_native_engine.measure(setup.artifact)
+            return floppy_native_engine.measure(setup.artifact, case.workload, env=environment)
+        return mixed_native_engine.measure(setup.artifact, env=environment)
 
     def browser_measurement(self, case, setup):
         from playwright.sync_api import sync_playwright
@@ -357,23 +365,28 @@ def json_observation(observation):
 def load_references(cases):
     references, digests, errors = {}, {}, {}
     for suite in dict.fromkeys(case.suite for case in cases):
+        path = REFERENCE_PATHS[suite]
         try:
-            records, digests[suite] = reference.load(REFERENCE_PATHS[suite])
+            records, digest = reference.load(path)
             expected = {case.id for case in selection.CASES if case.suite == suite}
             if set(records) - expected:
                 raise ValueError(f"The {suite} peak FPS reference contains unknown cases.")
             references.update(records)
+            digests[suite] = digest
         except (OSError, ValueError) as error:
-            path = REFERENCE_PATHS[suite]
-            errors[suite] = str(error).replace(str(path), path.name)
+            detail = str(error).replace(str(path), path.name)
+            errors[suite] = f"{path.name}: {detail}"
     return references, digests, errors
 
 
-def prepare(directory, cases, *, calibration=False, run_directory=None):
+def prepare(directory, cases, *, calibration=False, run_directory=None, provisional_profiles=None, training=None):
     """Build and check all selected FPS inputs before any performance timing."""
     cases = tuple(cases)
     if not cases or len(set(cases)) != len(cases) or any(case not in selection.CASES for case in cases):
         raise ValueError("FPS preparation requires distinct registered cases.")
+    if training is not None and (not calibration or provisional_profiles is not None
+                                 or any(case.platform != "native" for case in cases)):
+        raise ValueError("FPS training requires native calibration cases and a dedicated instrumented build.")
     references, reference_digests, reference_errors = (None, {}, {}) if calibration else load_references(cases)
     required = ((MIXED_NATIVE, *(case for case in cases if case != MIXED_NATIVE))
                 if MIXED_BROWSER in cases else cases)
@@ -397,7 +410,8 @@ def prepare(directory, cases, *, calibration=False, run_directory=None):
             if case.platform == "browser":
                 browser_executable = artifacts.get("browser-executable", lambda: execution.optional_path(execution.BROWSER_ENV))
             settings = execution.Settings(rom_path, browser_executable, rom_bytes)
-            setups[case] = prepare_case(directory, case, settings, artifacts, setups.get(MIXED_NATIVE))
+            setups[case] = prepare_case(directory, case, settings, artifacts, setups.get(MIXED_NATIVE),
+                                         provisional_profiles=provisional_profiles, training=training)
         except Exception as error:
             settings = execution.Settings(rom_path, browser_executable, rom_bytes)
             pattern = execution.private_path_pattern(settings, directory, REPO_ROOT)
@@ -406,10 +420,11 @@ def prepare(directory, cases, *, calibration=False, run_directory=None):
         raise ValueError("The source checkout changed during FPS preparation.")
     settings = execution.Settings(rom_path, browser_executable, rom_bytes)
     return Prepared(directory, source, settings, setups, cases, references, reference_digests,
-                    run_directory=run_directory, setup_errors=setup_errors, reference_errors=reference_errors)
+                    run_directory=run_directory, setup_errors=setup_errors, reference_errors=reference_errors,
+                    training=training)
 
 
-def prepare_case(directory, case, settings, artifacts, native_support):
+def prepare_case(directory, case, settings, artifacts, native_support, *, provisional_profiles, training):
     game = case.group == "game"
     browser = case.platform == "browser"
     floppy_case = case.suite == selection.FLOPPY_FPS
@@ -434,14 +449,16 @@ def prepare_case(directory, case, settings, artifacts, native_support):
                                      "device_scale_factor": execution.FLOPPY_DEVICE_SCALE}
         else:
             artifact, _ = artifacts.web(web_target(case))
-    elif game:
-        artifact = artifacts.get("native-game", execution.build_game)
+        inputs["artifact"] = artifacts.get(("identity", artifact), lambda: artifact_identity(artifact))
     else:
         engine = floppy_native_engine if floppy_case else mixed_native_engine
-        artifact = artifacts.get(case.suite, engine.build_example)
-    inputs["artifact"] = artifacts.get(("identity", artifact), lambda: artifact_identity(artifact))
+        builder = execution.build_game if game else engine.build_example
+        artifact, inputs["artifact"] = artifacts.get("native-game" if game else case.suite, lambda: builder(
+            provisional_profiles=provisional_profiles, training=training,
+        ))
     if case == MIXED_BROWSER:
-        inputs["native_support"] = reference.compatibility(native_support.inputs)
+        # The support trace checks guest work. Only the Wasm trace is compared for FPS.
+        inputs["native_support"] = reference.compatibility(native_support.inputs, timed=False)
         inputs["artifact"] = {**inputs["artifact"], "native_support": native_support.inputs["artifact"]}
     disposable = floppy.disposable_adf(directory, case.id, adf) if game and floppy_case and not browser else None
     if disposable is not None:

@@ -1,11 +1,6 @@
 # Reviewed English technical forms, APIs and project abbreviations.
 buildx
 dll
-dlls
-gcc
-glibc
-libgcc
-mingw
 nginx
 objdump
 refspec

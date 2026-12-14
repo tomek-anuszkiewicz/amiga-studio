@@ -16,8 +16,8 @@ use save_state::{machine, ManualProgress, MediaSources, SaveAssociation};
 #[cfg(target_arch = "wasm32")]
 mod browser;
 #[cfg(all(target_arch = "wasm32", feature = "browser-test-observation"))]
-#[path = "../../../tests/support/browser_video_marker.rs"]
-mod browser_video_marker;
+#[path = "../../../tests/support/browser_machine_observation.rs"]
+mod browser_machine_observation;
 mod disks;
 #[cfg(feature = "fps-benchmark")]
 mod fps;

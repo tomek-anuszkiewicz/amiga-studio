@@ -21,7 +21,15 @@ authorization.
    Do not force a single commit, split changes solely because they touch
    different files or rewrite existing history without that authorization.
    Preserve unrelated files and staged versions.
-2. Review `git diff --check` and the selected diff. Stage the selected changes
+2. When full commit verification passed with a refreshed native PGO profile,
+   use the [profile installer](../../../tools/verify/README.md#completion-verification)
+   in the same checkout before staging. Give it the successful performance
+   report for the selected candidate. Include the manifest and compressed
+   profile with the verified changes. Check that the selected commit contains
+   the exact profile digest recorded in the passing report. If the installer
+   rejects the evidence, keep the refresh pending until the affected checks
+   pass for the selected candidate.
+   Review `git diff --check` and the selected diff. Stage the selected changes
    and create meaningful commits with English messages. For final-review
    corrections selected for a direct commit on `master`, commit only those
    corrections. Preserve unrelated index entries. When a commit is created or

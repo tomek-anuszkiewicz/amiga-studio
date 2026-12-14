@@ -4,7 +4,7 @@ use crate::{FloppyDrive, TURNS_PER_SECOND};
 use config::VideoStandard;
 use serde::{Deserialize, Serialize};
 
-pub const WRITE_CELL_CCK: u32 = 7;
+const WRITE_CELL_CCK: u32 = 7;
 
 const WRITE_READ_RECOVERY_US: u32 = 1_200;
 const BIT_BYTE_MSB: u8 = 0x80;
@@ -250,20 +250,6 @@ impl Track {
             TrackEncoding::SevenCck { clock_hz, data, .. } => {
                 Some((seven_cck_bit_count(*clock_hz), data))
             }
-        }
-    }
-
-    /// Reserved bytes for the packed cells and any off-grid positions.
-    pub fn magnetic_storage_bytes(&self) -> (usize, usize) {
-        match &self.0 {
-            TrackEncoding::Silent => (0, 0),
-            TrackEncoding::Uniform { data, .. } => (data.len(), 0),
-            TrackEncoding::SevenCck {
-                data, exceptions, ..
-            } => (
-                data.len(),
-                exceptions.as_ref().map_or(0, |bytes| bytes.len()),
-            ),
         }
     }
 

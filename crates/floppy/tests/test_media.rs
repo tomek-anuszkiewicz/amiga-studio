@@ -1,9 +1,12 @@
 mod common;
 use common::{capture, disk_with_tracks, nominal_disk, pal_sector_disk, spin_to_index};
+#[path = "support/magnetic_storage.rs"]
+mod magnetic_storage;
 
 use config::VideoStandard;
 use drive::{seven_cck_bit_count, ScheduledFloppy, Track, TrackTiming};
 use floppy as drive;
+use magnetic_storage::magnetic_storage_bytes;
 
 #[test]
 fn electronic_reset_retains_mounted_media_and_head_position() {
@@ -294,7 +297,7 @@ fn raw_read_uses_declared_boundaries_and_ignores_padding_on_both_clocks() {
             }
             let raw = Track::from_packed_revolution(count, packed.clone()).unwrap();
             assert_eq!(raw.timing(), TrackTiming::Uniform);
-            assert_eq!(raw.magnetic_storage_bytes(), (packed.len(), 0));
+            assert_eq!(magnetic_storage_bytes(&raw), Some((packed.len(), 0)));
             let mut drive = ScheduledFloppy::new(standard);
             drive
                 .drive_mut(0)
@@ -317,8 +320,8 @@ fn raw_read_uses_declared_boundaries_and_ignores_padding_on_both_clocks() {
             }
             let tracks = drive.tracks(0).as_ref().unwrap();
             assert_eq!(tracks[0].packed_cells(), Some((count, packed.as_slice())));
-            assert_eq!(tracks[0].magnetic_storage_bytes(), (packed.len(), 0));
-            assert_eq!(tracks[1].magnetic_storage_bytes(), (0, 0));
+            assert_eq!(magnetic_storage_bytes(&tracks[0]), Some((packed.len(), 0)));
+            assert_eq!(magnetic_storage_bytes(&tracks[1]), Some((0, 0)));
         }
     }
 }
@@ -390,7 +393,7 @@ fn first_accepted_erase_trims_or_pads_raw_prefix_and_equal_write_uses_new_geomet
                         "{standard:?}, source {raw_count}, bit {bit}"
                     );
                 }
-                assert_eq!(track.magnetic_storage_bytes(), (packed.len(), 0));
+                assert_eq!(magnetic_storage_bytes(track), Some((packed.len(), 0)));
             };
             compare(&drive.tracks(0).as_ref().unwrap()[0]);
             assert_eq!(drive.tracks(0).as_ref().unwrap()[1], Track::silent());

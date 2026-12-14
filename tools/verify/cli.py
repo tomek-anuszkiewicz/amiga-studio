@@ -8,9 +8,13 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tests"))
 from fps.selection import GROUPS, PLATFORMS, SUITES
 
 
+COMMIT_REPORT_OPTIONS = ("--reuse-performance", "--recheck-pgo", "--verify-pgo")
+
+
 COMMAND_TREE = """Command tree (run from the repository root):
   python tools/verify/verify.py
   ├─ commit [--no-coverage] [--ordinary-only | --performance-only]
+  │  └─ --performance-only [--reuse-performance REPORT | --recheck-pgo REPORT | --verify-pgo REPORT]
   ├─ milestone
   ├─ test
   │  ├─ rust workspace [--coverage]
@@ -52,8 +56,8 @@ COMMAND_TREE = """Command tree (run from the repository root):
 
 Execution options: --plan, --log-level full|warn|error and --results-dir PATH.
 --exact requires a Rust crate, suite and case, or a SingleStep case.
-Split commit invocations require --results-dir PATH. Only --performance-only
-accepts --reuse-performance REPORT.
+Split commit invocations require --results-dir PATH. The report options require
+--performance-only.
 """
 
 EXAMPLES = """Examples (run from the repository root):
@@ -138,8 +142,13 @@ def parser():
                        help="Record ordinary checks and leave performance pending")
     stage.add_argument("--performance-only", action="store_true",
                        help="Use retained ordinary results and finalize performance")
-    commit.add_argument("--reuse-performance", metavar="REPORT",
-                        help="Revalidate compatible observations from an earlier performance report")
+    retained = commit.add_mutually_exclusive_group()
+    retained.add_argument("--reuse-performance", metavar="REPORT",
+                          help="Revalidate compatible observations from an earlier performance report")
+    retained.add_argument("--recheck-pgo", metavar="REPORT",
+                          help="Train or reuse a provisional native profile and diagnose only the reported native slowdowns")
+    retained.add_argument("--verify-pgo", metavar="REPORT",
+                          help="Verify the full selection with the retained provisional native profile")
     commands.add_parser("milestone", help="Run the milestone completion profile")
     tests = commands.add_parser("test", help="Run focused Rust, Python, harness, browser, native or FPS tests")
     kinds = tests.add_subparsers(dest="kind", required=True)
@@ -199,7 +208,7 @@ def parse_args(argv):
     if words[:3] == ["runner", "bench", "fps"]:
         words = ["test", "fps", *words[3:]]
     if words and words[0] in ("commit", "milestone") and any(
-        word == "singlestep" and previous != "--reuse-performance" for previous, word in zip(words, words[1:])
+        word == "singlestep" and previous not in COMMIT_REPORT_OPTIONS for previous, word in zip(words, words[1:])
     ):
         root.error("Run full CPU vectors with test cpu singlestep full.")
     focused_test = words[:2] in (["test", "rust"], ["test", "python"])
@@ -216,8 +225,9 @@ def parse_args(argv):
     if args.command == "commit":
         if (args.ordinary_only or args.performance_only) and not settings.results_dir:
             root.error("Split commit invocations require --results-dir PATH.")
-        if args.reuse_performance and not args.performance_only:
-            root.error("--reuse-performance requires commit --performance-only.")
+        for option in COMMIT_REPORT_OPTIONS:
+            if getattr(args, option[2:].replace("-", "_")) and not args.performance_only:
+                root.error(f"{option} requires commit --performance-only.")
     if (args.command == "runner" and args.action in ("rust", "unittest", "python")
             and words == ["runner", args.action] and separator < len(argv)):
         args.words = argv[separator:]

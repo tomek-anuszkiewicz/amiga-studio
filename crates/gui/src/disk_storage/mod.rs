@@ -16,7 +16,9 @@ pub(crate) use browser::register_packaged_disk;
 #[cfg(not(target_arch = "wasm32"))]
 use native as platform;
 #[cfg(not(target_arch = "wasm32"))]
-pub use native::{disk_file, native_disk_path};
+pub use native::disk_file;
+#[cfg(all(not(target_arch = "wasm32"), feature = "native-app-tests"))]
+pub use native::native_disk_observation::native_disk_path;
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) use native::{read_native_adf, same_native_file};
 pub(crate) use platform::GuiDiskHost;

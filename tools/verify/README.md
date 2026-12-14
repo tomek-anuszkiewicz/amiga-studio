@@ -428,11 +428,20 @@ python tools/verify/verify.py bench components check
 python tools/verify/verify.py bench components compare RUN_DIRECTORY
 ```
 
-Stand-alone measurement and commit verification use the same peak time per
-verified unit. Acceptance uses the [approved reference](../../benchmarks/component_performance_reference.json).
-A source fingerprint may identify the measured build in a report. A change to
-that fingerprint alone does not prevent comparison. Verification still checks
-the workload, setup, execution conditions, counts, units and protocol.
+Standalone measurement and commit verification use the same peak time per
+verified unit. The component reference supplies the approved Windows MSVC
+readings and acceptance bands. The verifier checks the workload, setup,
+execution conditions, counts, units, protocol and compatible profile-guided
+optimization (PGO) build settings. Both the stored and provisional profiles
+use the same reference when their build settings match. Reports record the
+profile digest with the executable identity so the verifier can tell when a
+changed build needs another measurement.
+[Component performance reference](../../benchmarks/component_performance_reference.json)
+
+Windows MSVC profile training and compilation with a profile invoke `rustc`
+directly. The diagnostic build that used the compiler cache wrapper and the
+earlier profile cache path measured lower throughput with the same profile and
+workload. Ordinary builds continue to use their configured cache.
 
 ## CPU benchmark entry point
 
@@ -628,6 +637,27 @@ media and writes no reports. The commit profile runs these phases in order.
    it. Later independent cases still run after a failure or an unverified result.
    Either result fails the profile. A user interruption stops measurement.
 
+Windows MSVC release measurements identify the qualified PGO profile used to
+build each executable. The two FPS reference files contain the approved native
+and browser rates. Focused acceptance and the commit batch use the same FPS
+and component reference files.
+[FPS reference settings](../../tests/fps/README.md#read-the-peak-fps-report)
+
+The completed commit report lists the IDs of valid native measurements that
+fell on the slow side of an approved band in `native_slowdowns`. The verifier
+returns the actual result of that batch. The implementing agent reads the
+report and chooses whether to investigate the regression or request PGO recovery.
+
+To bootstrap or replace an incompatible profile, run
+`python tools/verify/native_pgo_training.py` from the checkout root. Use
+`--target TRIPLE` when the selected Cargo target differs from the default and
+the host can execute it. The selected Rust toolchain needs its matching LLVM
+tools. The same native workload prerequisites apply, including the interactive
+desktop for Game and its authorized Kickstart ROM. The command records the
+candidate, instrumented builds, validated workloads and provisional profile
+inside the verification results. Qualification and a separate delivery decision
+are needed before a release build can select the resulting profile.
+
 The ordinary workspace tests include a native GUI case that checks Kickstart
 recognition, the displayed labels and the bytes loaded at startup. Supply an
 authorized Kickstart 1.3 ROM at `tests/kickstarts/kickstart-1.3.rom` in the
@@ -667,6 +697,47 @@ command. The ordinary-only result records performance as pending.
 python tools/verify/verify.py commit --no-coverage --ordinary-only --results-dir DIR
 python tools/verify/verify.py commit --no-coverage --performance-only --results-dir DIR
 ```
+
+### Diagnose a native PGO slowdown
+
+Use the finished, failed `performance.json` from the exact candidate. If the
+report identifies valid native slowdowns and the stored profile may be the
+cause, explicitly request a targeted recheck. Keep the results directory and
+coverage setting from the failed run. Set `FIRST_REPORT` to its performance
+report path.
+
+```powershell
+python tools/verify/verify.py commit --no-coverage --performance-only --results-dir DIR --recheck-pgo FIRST_REPORT
+```
+
+The command trains the affected profile groups with the complete native recipe
+or reuses their completed training receipt for the same candidate. Training must
+validate all 62 native workloads before the verifier merges counters. The recheck
+then builds with the provisional profile and measures only
+the native cases reported as too slow. It reports those cases separately from
+full commit acceptance. If the slowdown persists, keep the active profile and
+report the new and previous results to the engineer.
+
+When the recheck supports using the provisional profile, explicitly verify the
+complete selection against it. Use the same `FIRST_REPORT`, results directory
+and coverage setting. Verify reuses the training result and measures the cases
+whose executable inputs changed. It retains observations whose inputs still
+match and qualifies the affected release builds.
+
+```powershell
+python tools/verify/verify.py commit --no-coverage --performance-only --results-dir DIR --verify-pgo FIRST_REPORT
+```
+
+When full verification passes with a refreshed profile, Commit Changes installs
+that exact profile before staging. The installer checks the accepted report,
+the working tree, the Git index and the profile bytes. Give it the successful
+full performance report.
+
+```powershell
+python tools/verify/native_pgo_promote.py PATH_TO_PERFORMANCE_REPORT
+```
+
+### Reuse performance observations
 
 To recover eligible observations, supply `--reuse-performance REPORT` on the
 performance-only invocation. Supply a finished acceptance report for the

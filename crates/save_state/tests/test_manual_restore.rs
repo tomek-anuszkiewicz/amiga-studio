@@ -7,13 +7,16 @@ mod common;
 mod dma_fixture;
 #[path = "../../machine_loop/tests/floppy_media_dma/fixture.rs"]
 mod fixture;
+#[path = "../../floppy/tests/support/recording_before.rs"]
+mod recording_before;
 #[path = "support/sector_disk.rs"]
 mod sector_disk;
 
 use config::{custom_reg, VideoStandard};
 use dma_fixture::{labeled_sector, mounted, reading};
 use fixture::{align_to_index, complete, finish_sector, start_dma, write_sector};
-use machine_loop::A500Machine;
+use machine_loop::{floppy as drive, A500Machine};
+use recording_before::track_before;
 use save_state::machine::PreparedDisk;
 use save_state::{DiskSource, ManualProgress, MediaSources, RestoreSources};
 use sector_disk::DISK_PAYLOAD_BYTES;
@@ -44,7 +47,7 @@ fn take_changes(machine: &mut A500Machine) -> Vec<FloppyRecording> {
         let surface = gate.surface() as u8;
         let clock_hz = gate.clock_hz();
         let after = sector_disk::payloads(gate.track(), clock_hz, surface);
-        let before = sector_disk::payloads(gate.track_before(), clock_hz, surface);
+        let before = sector_disk::payloads_from_pulses(clock_hz, surface, track_before(gate));
         let sectors = after
             .into_iter()
             .zip(before)

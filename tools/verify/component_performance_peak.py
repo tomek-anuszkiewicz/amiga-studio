@@ -12,7 +12,8 @@ from component_performance import (
     CASES, CPU_TARGET, REPO_ROOT, build_overrides_present, build_target, checked_output, fixture_digest,
 )
 from component_performance_peak_compare import (
-    comparison, parse_json, read_json, validate_compatibility, validate_reference, validate_reference_case,
+    comparison, parse_json, read_json, validate_compatibility, validate_reference,
+    validate_reference_case,
 )
 from performance_evidence import publish_report, sha256, source_identity
 
@@ -96,10 +97,10 @@ def locator(path):
     return path.relative_to(REPO_ROOT).as_posix() if path.is_relative_to(REPO_ROOT) else str(path)
 
 
-def run_binary(binary, operation, case_id, directory):
+def run_binary(binary, operation, case_id, directory, *, env=None):
     return subprocess.run(
         [str(binary), operation, case_id, str(directory)], cwd=REPO_ROOT, capture_output=True,
-        text=True, encoding="utf-8", errors="replace", timeout=BENCHMARK_TIMEOUT_SECONDS,
+        env=env, text=True, encoding="utf-8", errors="replace", timeout=BENCHMARK_TIMEOUT_SECONDS,
     )
 
 
@@ -164,7 +165,7 @@ class Reference:
             document = parse_json(data, exact=True)
             validate_reference(document, (), CASES, PROTOCOL)
         except FileNotFoundError:
-            return cls(error="Approved component reference is unavailable.")
+            return cls(error=f"Required approved component reference is unavailable ({REFERENCE.name}).")
         except CASE_ERRORS as error:
             return cls(error=diagnostic(str(error), REFERENCE.parent))
         return cls(document, hashlib.sha256(data).hexdigest())
@@ -174,7 +175,7 @@ class Reference:
             return {"id": self.document["id"], "sha256": self.digest}
 
     def unchanged(self):
-        return self.document is None or sha256(REFERENCE) == self.digest
+        return self.digest is None or sha256(REFERENCE) == self.digest
 
     def verdict(self, row):
         case_id = row["case_id"]
@@ -261,6 +262,7 @@ class Prepared:
     prepared_files: dict
     preparation_errors: dict
     manifest_sha256: str
+    training: object = None
     started: set = field(default_factory=set)
 
     def evidence_inputs(self, case_id):
@@ -284,7 +286,8 @@ class Prepared:
 
         row["started_ns"] = time.perf_counter_ns()
         try:
-            result = run_binary(binary, "--measure-peak", case_id, directory)
+            env = self.training.environment(case_id, "--measure-peak") if self.training is not None else None
+            result = run_binary(binary, "--measure-peak", case_id, directory, env=env)
         finally:
             row["finished_ns"] = time.perf_counter_ns()
         row["exit_code"] = result.returncode
@@ -354,11 +357,13 @@ def build_environment():
     }
 
 
-def prepare(directory, cases, *, calibration=False, run_directory=None):
+def prepare(directory, cases, *, calibration=False, run_directory=None, provisional_profiles=None, training=None):
     """Prepare all available selected targets before launching any timer."""
     cases = tuple(cases)
     if not cases or len(cases) != len(set(cases)) or any(case not in CASES for case in cases):
         raise ValueError("Select known component cases exactly once.")
+    if training is not None and (not calibration or provisional_profiles is not None):
+        raise ValueError("Component training requires calibration and a dedicated instrumented build.")
     directory = Path(directory).resolve()
     run_directory = directory if run_directory is None else Path(run_directory).resolve()
     if not directory.is_relative_to(run_directory):
@@ -372,16 +377,16 @@ def prepare(directory, cases, *, calibration=False, run_directory=None):
         environment = build_environment()
         if not calibration and environment["local_build_overrides_present"]:
             raise ValueError("Component acceptance requires standard build settings.")
-        cargo_lock = sha256(REPO_ROOT / "Cargo.lock")
     except CASE_ERRORS as error:
         preparation_errors = dict.fromkeys(cases, {"verdict": "unverified", "reason": diagnostic(str(error), directory)})
     else:
         for key in dict.fromkeys(CASES[case_id] for case_id in cases):
             package, target = key
             try:
-                binary, profile = build_target(package, target)
-                builds[key] = {"target": target, "sha256": sha256(binary), "profile": profile,
-                               "cargo_lock_sha256": cargo_lock}
+                binary, profile, identity = build_target(
+                    package, target, provisional_profiles=provisional_profiles, training=training,
+                )
+                builds[key] = {"target": target, "profile": profile, **identity}
                 digests[key] = None if key == CPU_TARGET else fixture_digest(key)
                 binaries[key] = binary
             except CASE_ERRORS as error:
@@ -399,7 +404,8 @@ def prepare(directory, cases, *, calibration=False, run_directory=None):
             preparation_errors[case_id] = target_errors[key]
             continue
         try:
-            result = run_binary(binaries[key], "--prepare-peak", case_id, location)
+            env = training.environment(case_id, "--prepare-peak") if training is not None else None
+            result = run_binary(binaries[key], "--prepare-peak", case_id, location, env=env)
         except (OSError, subprocess.TimeoutExpired) as error:
             preparation_errors[case_id] = {"verdict": "unverified", "reason": diagnostic(str(error), location)}
             continue
@@ -421,8 +427,10 @@ def prepare(directory, cases, *, calibration=False, run_directory=None):
             preparation_errors[case_id] = {"verdict": "unverified", "reason": diagnostic(str(error), location)}
             continue
         build = builds[key]
+        pgo = build["pgo"]
         inputs[case_id] = {
-            "workload": workload, "environment": {**environment, "profile": build["profile"]},
+            "workload": workload, "environment": {**environment, "profile": build["profile"],
+                                                  "pgo": {"mode": pgo["mode"], "settings": pgo["settings"]}},
             "protocol": dict(PROTOCOL), "artifact": build, "runner_sha256": runner_sha256,
         }
         prepared_files[case_id] = files
@@ -435,7 +443,7 @@ def prepare(directory, cases, *, calibration=False, run_directory=None):
         "reference": reference.identity(),
     }, manifest)
     return Prepared(directory, source, run_directory, inputs, binaries, reference, prepared_files,
-                    preparation_errors, sha256(manifest))
+                    preparation_errors, sha256(manifest), training=training)
 
 
 def compare_run(run_directory):

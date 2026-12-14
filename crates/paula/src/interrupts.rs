@@ -57,11 +57,11 @@ impl InterruptController {
         self.intreq |= sources & MASK_SOURCE_BITS;
     }
 
-    pub fn is_master_enabled(&self) -> bool {
+    fn is_master_enabled(&self) -> bool {
         self.intena & intreq::BIT_INTEN != 0
     }
 
-    pub fn pending_mask(&self) -> u16 {
+    fn pending_mask(&self) -> u16 {
         if self.is_master_enabled() {
             self.intena & self.intreq & MASK_SOURCE_BITS
         } else {

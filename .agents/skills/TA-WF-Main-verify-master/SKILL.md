@@ -145,6 +145,13 @@ after all agreed reviews, challenges, corrections and checks pass on the
 candidate. If the engineer also selected the milestone scope, finish its
 ordinary checks before timing. Prepare the required release artifacts, media,
 tools and approved references. Run one serial batch on the ready candidate.
+When the verifier reports a valid native slowdown, use
+[Respond to native performance failures](../TA-WF-Step-implement-change/SKILL.md#respond-to-native-performance-failures)
+to decide whether to request a targeted recheck. If complete verification passes
+with a provisional profile, record the current commit as pending. The selected
+delivery workflow needs separate authorization to commit the refreshed profile.
+Confirm readiness only when the required results support the commit that
+contains it.
 
 To reuse performance observations, keep the original report with every case
 outcome and identify the new candidate and the actual differences.

@@ -1,17 +1,15 @@
 """Build and run the native Floppy FPS floppy benchmark."""
 
 import json
-from pathlib import Path
 
-from ...execution import SAMPLE_TIMEOUT, command, find_executable
-
-
-def build_example():
-    output = command(["cargo", "build", "--locked", "--release", "-p", "machine_loop",
-                      "--example", "floppy_fps", "--message-format=json-render-diagnostics"],
-                     build_wasm=False)
-    return Path(find_executable(output, "floppy_fps"))
+from ...execution import SAMPLE_TIMEOUT, build_native, command
 
 
-def measure(executable, workload):
-    return json.loads(command([str(executable), workload, "--peak"], timeout=SAMPLE_TIMEOUT, windows_process_tree=True))
+def build_example(*, provisional_profiles=None, training=None):
+    return build_native("machine_loop", "example", "floppy_fps",
+                        provisional_profiles=provisional_profiles, training=training)
+
+
+def measure(executable, workload, *, env=None):
+    return json.loads(command([str(executable), workload, "--peak"], env=env,
+                              timeout=SAMPLE_TIMEOUT, windows_process_tree=True))

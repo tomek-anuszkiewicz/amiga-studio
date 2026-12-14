@@ -7,8 +7,8 @@ use crate::{FloppyController, FloppyDrive, Track, HEADS_PER_DISK};
 use config::FLOPPY_DRIVE_COUNT;
 
 // Size the recording and physical reserves for two fields of up to 72,000 CCK each.
-pub(super) const WRITE_RESERVATION_CCKS: u32 = 2 * 72_000;
-pub(super) const GATE_CAPACITY: usize = FLOPPY_DRIVE_COUNT * (WRITE_RESERVATION_CCKS as usize + 1);
+pub const WRITE_RESERVATION_CCKS: u32 = 2 * 72_000;
+pub const GATE_CAPACITY: usize = FLOPPY_DRIVE_COUNT * (WRITE_RESERVATION_CCKS as usize + 1);
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 struct Visited {
@@ -156,7 +156,6 @@ pub struct MagneticRecording<'a> {
     clock_hz: u32,
     before: &'a [u8],
     after: &'a Track,
-    before_track: Option<Track>,
 }
 
 impl MagneticRecording<'_> {
@@ -213,17 +212,6 @@ impl MagneticRecording<'_> {
     /// The entire surface when the gate closed, including neighboring pulses.
     pub fn track(&self) -> &Track {
         self.after
-    }
-
-    /// Reconstruct the track immediately before the first sample, after any normalization.
-    pub fn track_before(&mut self) -> &Track {
-        self.before_track.get_or_insert_with(|| {
-            let mut track = self.after.clone();
-            self.gate
-                .span
-                .rewind(&mut track, nominal_turn_cck(self.clock_hz), self.before);
-            track
-        })
     }
 }
 
@@ -341,7 +329,6 @@ impl MagneticRecordings {
                     clock_hz: batch.clock_hz,
                     before: &batch.before[start..end],
                     after: track,
-                    before_track: None,
                 });
                 start = end;
             }

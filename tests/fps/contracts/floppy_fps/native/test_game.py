@@ -23,6 +23,6 @@ class FloppyNativeGameTests(unittest.TestCase):
 
                 launch.assert_called_once_with(
                     str(executable), sample / "game", rom, adf=disposable,
-                    extra_env={"AMIGA_GAME_FPS_PEAK": "1", "AMIGA_FLOPPY_FPS": workload},
+                    extra_env={"AMIGA_GAME_FPS_PEAK": "1", "AMIGA_FLOPPY_FPS": workload}, environment=None,
                 )
                 self.assertEqual(result, observations)

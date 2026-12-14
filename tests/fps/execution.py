@@ -13,6 +13,7 @@ import tempfile
 import time
 
 from kickstarts.kickstart_copy import KICKSTART_PATH, read_kickstart
+from tools.native_pgo import cargo_artifact, cargo_messages, prepare_native_pgo
 from tools.repository import REPO_ROOT
 from performance_evidence import sha256
 from worker_processes import run_windows_job
@@ -62,19 +63,32 @@ def command(args, *, env=None, timeout=BUILD_TIMEOUT, windows_process_tree=False
     return stdout
 
 
-def find_executable(output, name="mixed_load_fps", kind="example"):
-    executable = None
-    for line in output.splitlines():
-        row = json.loads(line)
+def native_build_command(package, kind, name, features):
+    arguments = ["cargo", "build", "--locked", "--release", "-p", package, f"--{kind}", name,
+                 "--message-format=json"]
+    if features:
+        arguments.extend(("--features", ",".join(features)))
+    return arguments
+
+
+def native_artifact(output, pgo):
+    for row in cargo_messages(output):
         if row.get("reason") == "compiler-message" and row["message"].get("rendered"):
             print(row["message"]["rendered"], end="", file=sys.stderr)
-        target = row.get("target", {})
-        if target.get("name") == name and kind in target.get("kind", []):
-            if row.get("reason") == "compiler-artifact":
-                executable = row["executable"]
-    if executable is None:
-        raise ValueError(f"Cargo did not report the {name} executable")
-    return executable
+    artifact = cargo_artifact(output, pgo.settings)
+    executable = (REPO_ROOT / artifact["executable"]).resolve()
+    return executable, pgo.artifact_identity(executable)
+
+
+def build_native(package, kind, name, features=(), *, provisional_profiles=None, training=None):
+    arguments = native_build_command(package, kind, name, features)
+    if training is not None:
+        executable, _, identity = training.build(package, kind, name, "release", features, arguments)
+        return executable, identity
+    pgo = prepare_native_pgo(REPO_ROOT, package=package, kind=kind, name=name, cargo_profile="release",
+                             features=features, provisional_profiles=provisional_profiles)
+    output = command([*arguments, "--target", pgo.target], env=pgo.environment, build_wasm=False)
+    return native_artifact(output, pgo)
 
 
 def local_build_overrides(wasm=False):
@@ -163,11 +177,12 @@ def request_windows_game_focus(window):
     return user32.GetForegroundWindow() == window or bool(user32.SetForegroundWindow(window))
 
 
-def native_game(executable, directory, rom, *, adf, extra_env=None):
+def native_game(executable, directory, rom, *, adf, extra_env=None, environment=None):
     output = directory / "result.json"
     log = directory / "application.log"
     directory.mkdir()
-    env = {**os.environ, "AMIGA_GAME_FPS_ROM": str(rom), "AMIGA_GAME_FPS_ADF": str(adf),
+    env = {**(os.environ if environment is None else environment),
+           "AMIGA_GAME_FPS_ROM": str(rom), "AMIGA_GAME_FPS_ADF": str(adf),
            "AMIGA_GAME_FPS_RESULT": str(output)}
     env.pop("AMIGA_FLOPPY_FPS", None)
     env.pop("AMIGA_GAME_FPS_PEAK", None)
@@ -272,11 +287,9 @@ class Artifacts:
         return self.get(target, lambda: (dist, web_build(dist, target)))
 
 
-def build_game():
-    output = command(["cargo", "build", "--locked", "--release", "-p", "gui", "--bin",
-                      "amiga-studio", "--features", GAME_FEATURE,
-                      "--message-format=json-render-diagnostics"], build_wasm=False)
-    return Path(find_executable(output, "amiga-studio", "bin"))
+def build_game(*, provisional_profiles=None, training=None):
+    return build_native("gui", "bin", "amiga-studio", (GAME_FEATURE,),
+                        provisional_profiles=provisional_profiles, training=training)
 
 
 def web_build(dist, target, *, root=REPO_ROOT, execute=command, timeout=BUILD_TIMEOUT):

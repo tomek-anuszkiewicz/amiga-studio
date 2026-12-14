@@ -394,7 +394,7 @@ and expansion-connector INT2/INT6 sources (12.3) remain deferred.
 - **7.5: Game Profiles and WASM Bundles with Immediate State Resume**
   - Use the native Library to author a game and validate its configured boot. A browser build compiles that game or the project demo into one Wasm module. Include the selected hardware, controls, firmware, disks and named start states. Validate all declared assets and keep personal progress local to its host.
   - A browser game boots its supplied disks when there are no starting choices or local saves. Otherwise it opens the single-game Library. Game-specific progress, input preferences and committed images persist in IndexedDB. Overlapping copies of the game suspend execution and agree on writable access.
-  - **Gate:** Build and serve the demo and a native Library game via the local and Docker commands. Verify the compiled media, explicit loads, disk changes, storage outcomes and restart in a real browser. Compare the applicable FPS cases against approved matching references.
+  - **Gate:** Build and serve the demo and a native Library game with `python tools/app.py browser run`. Verify the compiled media, explicit loads, disk changes, storage outcomes and restart in a real browser. Compare the applicable FPS cases against approved matching references. [Local browser commands](docs/developers.md#webassembly-in-a-browser)
 
 <a id="task-7-6"></a>
 

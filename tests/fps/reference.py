@@ -36,8 +36,12 @@ def invalid_constant(value):
     raise ValueError(f"The peak FPS reference contains an invalid JSON value {value}.")
 
 
-def compatibility(inputs):
-    return {key: value for key, value in inputs.items() if key != "artifact"}
+def compatibility(inputs, *, timed=True):
+    settings = {key: value for key, value in inputs.items() if key != "artifact"}
+    pgo = inputs.get("artifact", {}).get("pgo")
+    if timed and pgo is not None:
+        settings["pgo"] = {"mode": pgo["mode"], "settings": pgo["settings"]}
+    return settings
 
 
 def validate_approval(case_id, record):

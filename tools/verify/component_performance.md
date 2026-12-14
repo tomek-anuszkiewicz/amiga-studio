@@ -44,8 +44,15 @@ since the start of observation, its execution duration and its verified units.
 The wall time and execution duration are in nanoseconds. The first batch starts
 at wall time zero. Each later batch starts at the preceding batch's end.
 
-`measure` records valid timing evidence. `check` also compares each case with
-its [approved reference](../../benchmarks/component_performance_reference.json).
+`measure` records valid timing evidence from the Windows MSVC build using a
+qualified profile for profile-guided optimization (PGO). `check` uses the
+approved Windows MSVC readings and each row's acceptance band. The rows
+record the optimization mode and build settings required for comparison, so
+builds with a stored or provisional profile can use the same reference when
+their settings match. The report records the Cargo settings and the executable,
+lockfile and profile digests to identify the measured build.
+[Component performance reference](../../benchmarks/component_performance_reference.json)
+
 `compare` repeats the comparison from the saved trace and workload without
 running the benchmark again. The comparison requires the matching fixture,
 verified work counts, unit, protocol and build settings. The fixture source hash
@@ -54,9 +61,8 @@ source hash when the rest of the workload description agrees. A failed or
 unverified case leaves independent cases available to run. The profile returns
 failure if any required case fails or remains unverified.
 
-The [historical median reader](component_performance_compare.py) can compare
-saved median attempts with their corresponding reference from repository history.
-The current reference uses the peak protocol.
+To compare saved median measurements, use their corresponding reference
+from Git history. [Historical median reader](component_performance_compare.py)
 
 ## CPU
 

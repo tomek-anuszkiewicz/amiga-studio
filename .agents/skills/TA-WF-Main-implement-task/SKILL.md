@@ -102,6 +102,9 @@ authorized work.
    The runner repeats the failed and affected selection on the edited inputs,
    rebuilding required artifacts such as a browser distribution when those
    inputs change. The implementer inspects the final reports and assertions.
+   When a commit performance report identifies native slowdowns, use
+   [Respond to native performance failures](../TA-WF-Step-implement-change/SKILL.md#respond-to-native-performance-failures)
+   to choose the next action.
    Reuse earlier results when changes to source, assertions, fixtures or build
    inputs leave their conclusions valid. Record why those results still describe
    the returned files. Proceed to final implementation checks when the selected

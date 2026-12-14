@@ -19,6 +19,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import commands
 import commit_handoff
 import component_performance
+import native_pgo_promote
+import native_pgo_training
 import performance_batch
 import verify
 from fps import peak, reference, runner
@@ -30,6 +32,15 @@ from tools.repository import git
 FPS_IDS = tuple(case.id for case in FPS_CASES)
 COMPONENT_IDS = tuple(component_performance.CASES)
 ALL_IDS = FPS_IDS + COMPONENT_IDS
+NATIVE_FPS_IDS = tuple(case.id for case in FPS_CASES if case.platform == "native")
+PROFILE_DEPENDENT_IDS = tuple(case for case in ALL_IDS
+                              if case in NATIVE_FPS_IDS + COMPONENT_IDS or case == "MX-FPS-03")
+ACTIVE_PROFILE = "1" * 64
+PROVISIONAL_PROFILE = "2" * 64
+PROFILE_SETTINGS = {"target": "fixture-native", "compiler": {"release": "fixture"}}
+RELEASE_SETTINGS = {**PROFILE_SETTINGS, "artifact": {
+    "package": "gui", "kind": "bin", "name": "amiga-studio", "cargo_profile": "release", "features": [],
+}}
 ORDINARY = ["commit", "--no-coverage", "--ordinary-only"]
 FINAL = ["commit", "--no-coverage", "--performance-only"]
 
@@ -44,11 +55,17 @@ class Benchmarks:
         self.during_preparation = None
         self.during_case = None
         self.compare_result = None
+        self.recheck_failure = None
 
     def module(self, name):
-        def prepare(directory, cases, *, calibration, run_directory):
+        def prepare(directory, cases, *, calibration, run_directory, provisional_profiles=None):
             if directory.parent != run_directory:
                 raise AssertionError("Preparation must share the selected aggregate run directory")
+            profile = PROVISIONAL_PROFILE if provisional_profiles else ACTIVE_PROFILE
+            if provisional_profiles is not None:
+                if set(provisional_profiles) != {ACTIVE_PROFILE}:
+                    raise AssertionError("Recheck must replace exactly the affected profile")
+                self.events.append(("provisional", name))
             self.events.append(("prepare begin", name))
             if self.preparation_error and name == "component":
                 raise ValueError(self.preparation_error)
@@ -56,17 +73,22 @@ class Benchmarks:
                 self.during_preparation()
             self.events.append(("prepare end", name))
             return SimpleNamespace(
-                evidence_inputs=self.inputs,
-                run_case=lambda case: self.run(case, calibration),
+                evidence_inputs=lambda case: self.inputs(case, profile),
+                run_case=lambda case: self.run(case, calibration, profile),
                 compare_case=self.compare,
             )
         return SimpleNamespace(prepare=prepare)
 
-    def inputs(self, case):
+    def inputs(self, case, profile=ACTIVE_PROFILE):
         case_id = case if isinstance(case, str) else case.id
-        return {"artifact_sha256": self.artifact.get(case_id, "a" * 64), "protocol": 1}
+        inputs = {"artifact_sha256": self.artifact.get(case_id, "a" * 64), "protocol": 1}
+        if case_id in PROFILE_DEPENDENT_IDS:
+            provenance = {"mode": "profile-use", "profile_sha256": profile, "settings": PROFILE_SETTINGS}
+            artifact = {"sha256": profile, "pgo": provenance}
+            inputs["artifact"] = {"native_support": artifact} if case_id == "MX-FPS-03" else artifact
+        return inputs
 
-    def run(self, case, calibration):
+    def run(self, case, calibration, profile=ACTIVE_PROFILE):
         case_id = case if isinstance(case, str) else case.id
         self.events.append(("timing begin", case_id))
         if self.active:
@@ -75,11 +97,12 @@ class Benchmarks:
         try:
             if self.during_case:
                 self.during_case()
-            if self.failure and case_id == self.failure[0]:
-                if isinstance(self.failure[1], dict):
-                    return {"case_id": case_id, "inputs": self.inputs(case), **self.failure[1]}
-                raise self.failure[1]
-            return {"case_id": case_id, "inputs": self.inputs(case),
+            failure = self.recheck_failure if profile == PROVISIONAL_PROFILE else self.failure
+            if failure and case_id == failure[0]:
+                if isinstance(failure[1], dict):
+                    return {"case_id": case_id, "inputs": self.inputs(case, profile), **failure[1]}
+                raise failure[1]
+            return {"case_id": case_id, "inputs": self.inputs(case, profile),
                     "verdict": "measured" if calibration else "passed", "raw": [0, 1000000000],
                     "reference": "original comparison", "functional_checks": "passed"}
         finally:
@@ -137,12 +160,12 @@ class PerformanceBatchTests(unittest.TestCase):
         directory = directory or self.results
         with contextlib.redirect_stdout(io.StringIO()) as output:
             self.assertEqual(verify.main([*arguments, "--results-dir", str(directory)]), code, output.getvalue())
-        text = output.getvalue()
-        for line in text.splitlines():
+        self.output = output.getvalue()
+        for line in self.output.splitlines():
             if line.startswith("[INFO] Performance report: "):
                 path = self.root / line.removeprefix("[INFO] Performance report: ")
                 return path, json.loads(path.read_text(encoding="utf-8"))
-        self.assertIn("[PENDING] Performance batch", text)
+        self.assertIn("[PENDING] Performance batch", self.output)
         return None, None
 
     def assert_no_benchmarks(self):
@@ -562,6 +585,294 @@ class PerformanceBatchTests(unittest.TestCase):
                 self.assertIn(reason, rejected["reason"])
                 self.assertFalse(any(action == "timing begin" for action, _ in self.events))
         self.assertTrue(original.exists())
+
+    def fps_reading(self, fps, *, verdict="failed"):
+        return {
+            "verdict": verdict, "reason": "Peak FPS outside the approved band" if verdict != "passed" else None,
+            "peak": {"fps": fps}, "raw": [0, 1000000000],
+            "comparison": {"minimum_fps": 95, "maximum_fps": 105},
+            "reference": {"approved": True, "file_sha256": "f" * 64},
+        }
+
+    def mock_training(self, root, directory, group, candidate):
+        self.events.append(("train", group["profile_sha256"]))
+        self.assertEqual(root, self.root)
+        self.assertEqual(candidate["revision"], git(root, "rev-parse", "HEAD").decode().strip())
+        self.assertEqual(group["target"], PROFILE_SETTINGS["target"])
+        profile = directory / "emulator.profdata"
+        profile.parent.mkdir(parents=True, exist_ok=True)
+        profile.write_bytes(b"fixture profile")
+        # A synthetic trainer stands in for a compiler and the accepted recipe.
+        # The coordinator still has to retain the selected candidate and digest.
+        return {
+            "active_sha256": ACTIVE_PROFILE, "target": PROFILE_SETTINGS["target"],
+            "qualified_builds": [PROFILE_SETTINGS, RELEASE_SETTINGS], "candidate": candidate,
+            "provisional": {"path": profile.relative_to(root).as_posix(),
+                            "sha256": PROVISIONAL_PROFILE, "size": len(profile.read_bytes())},
+            "training": {"recipe": "full-native-62", "case_count": 62, "status": "passed"},
+        }
+
+    def pgo_fixture(self):
+        manifest = self.write("tools/native_profiles/manifest.json", "active fixture profile selection")
+        payload = self.write(f"tools/native_profiles/{ACTIVE_PROFILE}.profdata.gz", "stored fixture profile")
+        self.invoke(ORDINARY, 0)
+        self.events.clear()
+        return manifest, payload, manifest.read_bytes(), payload.read_bytes()
+
+    def test_pgo_02_keeps_stored_profile_and_full_selection(self):
+        manifest, payload, before_manifest, before_payload = self.pgo_fixture()
+        self.benchmarks.failure = (FPS_IDS[0], self.fps_reading(95, verdict="passed"))
+        with patch.object(performance_batch, "train_native_profile", self.mock_training):
+            _, report = self.invoke(FINAL, 0)
+        self.assertEqual(tuple(row["id"] for row in report["cases"]), ALL_IDS)
+        self.assertTrue(all(row["status"] == "passed" for row in report["cases"]))
+        for case, row in zip(FPS_IDS + COMPONENT_IDS, report["cases"]):
+            if case in NATIVE_FPS_IDS + COMPONENT_IDS:
+                self.assertEqual(row["result"]["inputs"]["artifact"]["pgo"]["profile_sha256"], ACTIVE_PROFILE)
+        self.assertFalse(any(action in ("train", "provisional") for action, _ in self.events))
+        self.assertEqual((manifest.read_bytes(), payload.read_bytes()), (before_manifest, before_payload))
+
+    def test_pgo_02_keeps_existing_failures_for_fast_or_unverified_readings(self):
+        manifest, payload, before_manifest, before_payload = self.pgo_fixture()
+        component = COMPONENT_IDS[0]
+        component_reference = {"id": "approved fixture", "sha256": "f" * 64, "reference_ns": "100",
+                               "lower_percent": "-10", "upper_percent": "10"}
+        observations = (
+            (FPS_IDS[0], self.fps_reading(106)),
+            (FPS_IDS[0], {**self.fps_reading(94), "verdict": "unverified",
+                          "reason": "The reference is incompatible."}),
+            (component, {"verdict": "failed", "reason": "time below the approved range",
+                         "functional_checks": "passed", "reference": component_reference,
+                         "peak": {"execution_ns": 89, "verified_units": 1}}),
+            (component, {"verdict": "failed", "reason": "invalid component workload",
+                         "functional_checks": "failed", "reference": component_reference,
+                         "peak": {"execution_ns": 111, "verified_units": 1}}),
+        )
+        with patch.object(performance_batch, "train_native_profile") as train:
+            for case_id, result in observations:
+                with self.subTest(case_id=case_id, reason=result["reason"]):
+                    self.benchmarks.failure = (case_id, result)
+                    initial, report = self.invoke(FINAL, 1)
+                    self.assertNotIn("pgo_refresh", report)
+                    self.assertEqual(report["native_slowdowns"], [])
+                    self.assertEqual(len(report["cases"]), 71)
+                    self.assertEqual(report["cases"][-1]["status"], "passed")
+                    _, rejected = self.invoke([*FINAL, "--recheck-pgo", str(initial)], 1)
+                    self.assertIn("no valid native slowdowns", rejected["reason"])
+
+            self.benchmarks.failure = None
+            original_inputs = self.benchmarks.inputs
+            invalid_artifacts = {FPS_IDS[0]: "invalid artifact", FPS_IDS[1]: {"pgo": "invalid profile"},
+                                 "MX-FPS-03": {"native_support": "invalid support artifact"}}
+
+            def inputs_with_malformed_provenance(case, profile=ACTIVE_PROFILE):
+                inputs = original_inputs(case, profile)
+                case_id = case if isinstance(case, str) else case.id
+                if case_id in invalid_artifacts:
+                    inputs["artifact"] = invalid_artifacts[case_id]
+                return inputs
+
+            with patch.object(self.benchmarks, "inputs", side_effect=inputs_with_malformed_provenance):
+                _, report = self.invoke(FINAL, 1)
+            self.assertEqual(report["pending"], [])
+            self.assertEqual(report["native_slowdowns"], [])
+            self.assertEqual([row["id"] for row in report["cases"] if row["status"] == "unverified"],
+                             list(invalid_artifacts))
+            self.assertEqual(report["cases"][-1]["status"], "passed")
+            train.assert_not_called()
+        self.assertEqual((manifest.read_bytes(), payload.read_bytes()), (before_manifest, before_payload))
+
+    def test_pgo_03_trains_only_when_selected_and_rechecks_every_affected_case_for_acceptance(self):
+        manifest, payload, before_manifest, before_payload = self.pgo_fixture()
+        slow_case = FPS_IDS[0]
+        self.benchmarks.failure = (slow_case, self.fps_reading(94))
+        self.benchmarks.recheck_failure = (slow_case, self.fps_reading(96, verdict="passed"))
+
+        def build(root, *, target, features, record_destination, provisional_profiles, target_dir):
+            self.events.append(("release qualification", target))
+            self.assertEqual(root, self.root)
+            self.assertEqual(features, [])
+            self.assertEqual(provisional_profiles[ACTIVE_PROFILE].sha256, PROVISIONAL_PROFILE)
+            executable = target_dir / "amiga-studio"
+            executable.parent.mkdir()
+            executable.write_bytes(b"fixture application")
+            record = {"settings": RELEASE_SETTINGS, "profile_sha256": PROVISIONAL_PROFILE,
+                      "artifact_sha256": sha256(executable.read_bytes()).hexdigest()}
+            record_destination.write_text(json.dumps(record), encoding="utf-8")
+            return executable
+
+        with (patch.object(performance_batch, "train_native_profile", self.mock_training),
+              patch("tools.native_release.build_native", side_effect=build)):
+            initial, failed = self.invoke(FINAL, 1)
+            initial_bytes = initial.read_bytes()
+            self.assertEqual(failed["pending"], [])
+            self.assertEqual(failed["native_slowdowns"], [slow_case])
+            self.assertIn(f"[INFO] Valid native slowdowns: {slow_case}", self.output)
+            self.assertEqual([case for action, case in self.events if action == "timing begin"], list(ALL_IDS))
+            self.assertFalse(any(action in ("train", "provisional") for action, _ in self.events))
+
+            self.events.clear()
+            _, rejected = self.invoke([*FINAL, "--verify-pgo", str(initial)], 1)
+            self.assertIn("No completed native PGO training receipt", rejected["reason"])
+            self.assert_no_benchmarks()
+
+            diagnostic, focused = self.invoke([*FINAL, "--recheck-pgo", str(initial)], 0)
+            self.assertIn(f"[INFO] Native PGO targeted recheck: {slow_case}", self.output)
+            self.assertIn("[PASS] native PGO targeted recheck (diagnostic)", self.output)
+            self.assertNotIn("[PASS] commit verification", self.output)
+            self.assertEqual([case for action, case in self.events if action == "timing begin"], [slow_case])
+            self.assertEqual([case for action, case in self.events if action == "train"], [ACTIVE_PROFILE])
+            self.assertEqual(focused["mode"], "pgo-recheck")
+            [before], [after] = focused["first_pass"]["cases"], focused["cases"]
+            self.assertEqual((before["id"], after["id"]), (slow_case, slow_case))
+            self.assertEqual(before["result"]["peak"]["fps"], 94)
+            self.assertEqual(after["result"]["peak"]["fps"], 96)
+            self.assertEqual(after["result"]["reference"], before["result"]["reference"])
+            self.assertEqual(after["result"]["inputs"]["artifact"]["pgo"]["profile_sha256"], PROVISIONAL_PROFILE)
+            self.assertNotIn("release_qualification", focused["pgo_refresh"])
+            with self.assertRaisesRegex(ValueError, "accepted full commit run"):
+                native_pgo_promote.passed_candidate(self.root, diagnostic)
+
+            self.events.clear()
+            accepted, report = self.invoke([*FINAL, "--verify-pgo", str(initial)], 0)
+        self.assertEqual(initial.read_bytes(), initial_bytes)
+        self.assertEqual([case for action, case in self.events if action == "timing begin"], list(PROFILE_DEPENDENT_IDS))
+        unaffected = [case for case in ALL_IDS if case not in PROFILE_DEPENDENT_IDS]
+        self.assertEqual([case for action, case in self.events if action == "compare"], unaffected)
+        self.assertFalse(any(action == "train" for action, _ in self.events))
+        self.assertEqual(tuple(row["id"] for row in report["cases"]), ALL_IDS)
+        self.assertEqual(report["reuse"]["report"]["sha256"], sha256(initial_bytes).hexdigest())
+        self.assertEqual(native_pgo_promote.passed_candidate(self.root, accepted)[0], report)
+        first = {row["id"]: row for row in report["first_pass"]["cases"]}
+        final = {row["id"]: row for row in report["cases"]}
+        self.assertEqual(first[slow_case]["status"], "failed")
+        self.assertEqual(final[slow_case]["status"], "passed")
+        self.assertEqual(first["MX-FPS-02"]["status"], "passed")
+        self.assertEqual(final["MX-FPS-02"]["origin"], "measured")
+        self.assertEqual(final["MX-FPS-03"]["origin"], "measured")
+        support = final["MX-FPS-03"]["result"]["inputs"]["artifact"]["native_support"]
+        self.assertEqual(support["pgo"]["profile_sha256"], PROVISIONAL_PROFILE)
+        self.assertTrue(all(final[case]["origin"] == "reused" for case in unaffected))
+        self.assertEqual(report["pgo_refresh"]["status"], "passed")
+        self.assertTrue(report["pgo_refresh"]["recovered"])
+        self.assertEqual(report["pgo_refresh"]["release_qualification"], "passed")
+        self.assertEqual(self.events[-1], ("release qualification", PROFILE_SETTINGS["target"]))
+        release, = report["pgo_refresh"]["native_release_builds"]
+        self.assertEqual(release["profile_sha256"], PROVISIONAL_PROFILE)
+        self.assertEqual(release["settings"], RELEASE_SETTINGS)
+        self.assertEqual(release["executable"]["sha256"], sha256(b"fixture application").hexdigest())
+        self.assertEqual(report["pgo_refresh"]["profiles"][0]["provisional"]["sha256"], PROVISIONAL_PROFILE)
+        self.assertEqual((manifest.read_bytes(), payload.read_bytes()), (before_manifest, before_payload))
+
+    def test_pgo_03_trainer_merges_only_counters_from_all_verified_workloads(self):
+        target = self.root / ".agent/tmp/training-fixture"
+        compiler = self.write(".agent/tmp/llvm-profdata", "fixture merge tool")
+        settings = {**PROFILE_SETTINGS, "linker": None, "rustflags": ["fixture-flag"]}
+        specifications = (
+            ("bench-package", "bench", "component", "bench"),
+            ("fps-package", "example", "engine", "release"),
+        )
+        builds = [{**settings, "artifact": {
+            "package": package, "kind": kind, "name": name, "cargo_profile": profile, "features": [],
+        }} for package, kind, name, profile in specifications]
+        self.write("tools/native_profiles/manifest.json", json.dumps({
+            "schema": 1, "profiles": [{"sha256": ACTIVE_PROFILE, "qualified_builds": builds}],
+        }))
+        self.write("Cargo.lock", "locked fixture inputs")
+        actions = []
+        component_cases = set(COMPONENT_IDS)
+        ordered_cases = (*NATIVE_FPS_IDS, *COMPONENT_IDS)
+
+        def prepare(which):
+            package, kind, name, profile = specifications[which]
+            is_component = which == 0
+
+            def create(directory, cases, *, calibration, run_directory, training):
+                self.assertTrue(calibration)
+                self.assertEqual(run_directory, target)
+                _, _, artifact = training.build(package, kind, name, profile, (), ["cargo", name])
+                inputs = {"artifact": artifact}
+                case_ids = tuple(case if is_component else case.id for case in cases)
+                self.assertEqual(case_ids, COMPONENT_IDS if is_component else NATIVE_FPS_IDS)
+
+                def run_case(case):
+                    case_id = case if is_component else case.id
+                    actions.append(case_id)
+                    operation = "--measure-peak" if is_component else "measure"
+                    self.assertIn(case_id, component_cases if is_component else NATIVE_FPS_IDS)
+                    for phase in ("--prepare-peak", operation):
+                        raw = Path(training.environment(case_id, phase)["LLVM_PROFILE_FILE"])
+                        raw.with_name("test.profraw").write_bytes(case_id.encode())
+                    return {"case_id": case_id, "inputs": inputs, "verdict": "measured",
+                            "peak": {"fixture": True}, "functional_checks": "passed"}
+
+                return SimpleNamespace(evidence_inputs=lambda _: inputs, run_case=run_case)
+            return create
+
+        def process(command, *, cwd, env, stdout, stderr, **options):
+            if command[0] == "cargo":
+                name = command[1]
+                artifact = next(item["artifact"] for item in builds if item["artifact"]["name"] == name)
+                self.assertEqual(command[-2:], ["--target", PROFILE_SETTINGS["target"]])
+                self.assertEqual(env["CARGO_TARGET_DIR"], str(target / "target"))
+                flags = env["CARGO_ENCODED_RUSTFLAGS"].split("\x1f")
+                self.assertEqual(flags[:2], ["fixture-flag", "-C"])
+                self.assertEqual(flags[2], f"profile-generate={target / 'default-raw'}")
+                binary = Path(env["CARGO_TARGET_DIR"]) / name
+                binary.parent.mkdir(exist_ok=True)
+                binary.write_bytes(name.encode())
+                message = {"target": {"name": name, "kind": [artifact["kind"]]}, "features": [],
+                           "reason": "compiler-artifact", "executable": str(binary), "profile": {}}
+                stdout.write((json.dumps(message) + "\n").encode())
+                actions.append(f"build {name}")
+            elif command[1] == "merge":
+                self.assertEqual(command[2:4], ["--failure-mode=any", "--input-files"])
+                raw = (cwd / command[4]).read_text(encoding="utf-8").splitlines()
+                self.assertEqual(len(raw), 62)
+                self.assertFalse(any("prepare-peak" in name for name in raw))
+                self.assertEqual(tuple((cwd / name).read_bytes().decode() for name in raw), ordered_cases)
+                (cwd / command[-1]).write_bytes(b"fixture merged profile")
+                actions.append("merge")
+            else:
+                self.assertEqual(command[1:], ["show", "emulator.profdata"])
+                actions.append("show")
+            return SimpleNamespace(returncode=0)
+
+        group = {**PROFILE_SETTINGS, "profile_sha256": ACTIVE_PROFILE}
+        candidate = commit_handoff.snapshot(self.root)
+        with (patch.dict(sys.modules, {"fps.peak": SimpleNamespace(prepare=prepare(1)),
+                                       "component_performance_peak": SimpleNamespace(prepare=prepare(0))}),
+              patch.object(native_pgo_training, "cargo_training_settings", return_value=(settings, compiler)),
+              patch.object(native_pgo_training.subprocess, "run", side_effect=process),
+              patch.object(native_pgo_training, "source_identity", return_value=candidate),
+              contextlib.redirect_stdout(io.StringIO())):
+            report = native_pgo_training.train(self.root, target, group, candidate)
+        self.assertEqual(actions, ["build engine", "build component", *ordered_cases, "merge", "show"])
+        self.assertEqual(report["training"]["case_count"], 62)
+        self.assertEqual(report["candidate"], candidate)
+        self.assertEqual(report["qualified_builds"], builds)
+        self.assertEqual(report["provisional"]["sha256"], sha256(b"fixture merged profile").hexdigest())
+
+    def test_pgo_04_failed_recheck_does_not_repeat_training_or_activate_profile(self):
+        manifest, payload, before_manifest, before_payload = self.pgo_fixture()
+        self.benchmarks.failure = (FPS_IDS[0], self.fps_reading(94))
+        self.benchmarks.recheck_failure = (FPS_IDS[0], self.fps_reading(93))
+        with patch.object(performance_batch, "train_native_profile", self.mock_training):
+            initial, _ = self.invoke(FINAL, 1)
+            initial_bytes = initial.read_bytes()
+            diagnostic, report = self.invoke([*FINAL, "--recheck-pgo", str(initial)], 1)
+            self.assertIn("[FAIL] native PGO targeted recheck (diagnostic)", self.output)
+            _, recovered = self.invoke([*FINAL, "--recheck-pgo", str(initial)], 1)
+        self.assertEqual([case for action, case in self.events if action == "train"], [ACTIVE_PROFILE])
+        self.assertEqual(initial.read_bytes(), initial_bytes)
+        self.assertEqual(report["pgo_refresh"]["status"], "failed")
+        self.assertEqual(recovered["pgo_refresh"]["status"], "failed")
+        self.assertTrue(recovered["pgo_refresh"]["recovered"])
+        self.assertEqual(report["first_pass"]["cases"][0]["result"]["peak"]["fps"], 94)
+        self.assertEqual(report["cases"][0]["result"]["peak"]["fps"], 93)
+        with self.assertRaisesRegex(ValueError, "accepted full commit run"):
+            native_pgo_promote.passed_candidate(self.root, diagnostic)
+        self.assertEqual((manifest.read_bytes(), payload.read_bytes()), (before_manifest, before_payload))
 
     def test_source_changes_during_preparation_or_timing_invalidate_batch(self):
         self.invoke(ORDINARY, 0)

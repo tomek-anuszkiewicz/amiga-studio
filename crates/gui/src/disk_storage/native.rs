@@ -16,6 +16,9 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, Weak};
 
+#[cfg(feature = "native-app-tests")]
+#[path = "../../tests/support/native_disk_observation.rs"]
+pub(super) mod native_disk_observation;
 mod publication;
 #[cfg(windows)]
 mod windows_permissions;
@@ -57,14 +60,6 @@ fn source(id: DiskSource) -> Option<Source> {
 pub fn disk_file(path: PathBuf) -> DiskSource {
     let path = std::path::absolute(&path).unwrap_or(path);
     register(Source::File(path))
-}
-
-/// Find the native path registered by this GUI.
-pub fn native_disk_path(id: &DiskSource) -> Option<PathBuf> {
-    match source(*id)? {
-        Source::File(path) => Some(path),
-        Source::Inline { .. } => None,
-    }
 }
 
 pub(super) fn inline_disk(bytes: Vec<u8>, name: Option<String>) -> DiskSource {

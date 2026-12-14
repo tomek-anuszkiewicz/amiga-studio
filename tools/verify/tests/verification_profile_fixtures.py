@@ -98,7 +98,16 @@ def successful_profile_command(command, overrides, **options):
 
 class SyntheticBenchmark:
     def evidence_inputs(self, case):
-        return {"artifact": "unchanged benchmark"}
+        native_artifact = {"sha256": "a" * 64, "pgo": {
+            "mode": "profile-use", "profile_sha256": "b" * 64,
+            "settings": {"target": "fixture-native", "compiler": {"release": "fixture"}},
+        }}
+        if isinstance(case, str) or case.platform == "native":
+            return {"artifact": native_artifact}
+        artifact = {"sha256": "c" * 64}
+        if case.id == "MX-FPS-03":
+            artifact["native_support"] = native_artifact
+        return {"artifact": artifact}
 
     def run_case(self, case):
         return {"case_id": case if isinstance(case, str) else case.id,

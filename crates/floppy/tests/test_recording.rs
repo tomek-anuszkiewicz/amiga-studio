@@ -1,9 +1,15 @@
 mod common;
 use common::{capture, disk_with_tracks, next_index};
+#[path = "support/magnetic_storage.rs"]
+mod magnetic_storage;
+#[path = "support/recording_before.rs"]
+mod recording_before;
 
 use config::VideoStandard;
 use drive::{seven_cck_bit_count, ScheduledFloppy, Track};
 use floppy as drive;
+use magnetic_storage::magnetic_storage_bytes;
+use recording_before::track_before;
 
 fn four_recording_drives(
     standard: VideoStandard,
@@ -71,8 +77,8 @@ fn full_turns_and_same_clock_side_change_and_reset_fit_the_atomic_reservation() 
                 (drive, 1, turn)
             );
             assert_eq!(
-                snapshot.track().magnetic_storage_bytes(),
-                (packed, exact_track - packed)
+                magnetic_storage_bytes(snapshot.track()),
+                Some((packed, exact_track - packed))
             );
             assert!(snapshot.impulse_positions().iter().copied().eq(0..turn));
         }
@@ -106,8 +112,8 @@ fn full_turns_and_same_clock_side_change_and_reset_fit_the_atomic_reservation() 
             let expected = (0..turn).filter(|tick| *tick != erased);
             assert!(snapshot.impulse_positions().iter().copied().eq(expected));
             assert_eq!(
-                snapshot.track().magnetic_storage_bytes(),
-                (packed, exact_track - packed)
+                magnetic_storage_bytes(snapshot.track()),
+                Some((packed, exact_track - packed))
             );
             if surface == 0 {
                 assert_eq!(
@@ -234,10 +240,11 @@ fn detached_gates_keep_their_closure_surfaces_through_wrap_overlap_and_eject() {
         let samples: Vec<_> = (0..gate.count())
             .map(|offset| gate.sample(offset))
             .collect();
-        let probe = |track: &Track| [turn - 1, 0, 1, 2, 3].map(|tick| track.pulse_at(tick, hz));
-        let after = probe(gate.track());
-        let before = probe(gate.track_before());
-        assert_eq!(probe(gate.track()), after, "re-read the same closure");
+        let neighboring_ticks = [turn - 1, 0, 1, 2, 3];
+        let probe_after = || neighboring_ticks.map(|tick| gate.track().pulse_at(tick, hz));
+        let after = probe_after();
+        let before = neighboring_ticks.map(track_before(gate));
+        assert_eq!(probe_after(), after, "re-read the same closure");
         (header, samples, before, after)
     };
     assert_eq!(

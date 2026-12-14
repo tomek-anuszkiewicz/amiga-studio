@@ -427,65 +427,6 @@ class WebLauncherContracts(unittest.TestCase):
             finally:
                 process.terminate()
 
-    def test_docker_build_mounts_only_the_external_library_and_temporary_output(self):
-        for game in (None, self.game):
-            with self.subTest(game=game), patch.object(web, "run_child") as run:
-                calls = []
-
-                def docker(command, **_):
-                    calls.append(command)
-                    if command[1] == "buildx":
-                        image_file = Path(command[command.index("--iidfile") + 1])
-                        image_file.write_text("sha256:fixture", encoding="utf-8")
-                    else:
-                        image_command = calls[0]
-                        image_file = Path(image_command[image_command.index("--iidfile") + 1])
-                        site = image_file.parent / "site"
-                        site.mkdir()
-                        (site / "index.html").write_text("new browser Player", encoding="utf-8")
-
-                run.side_effect = docker
-                web.build_site(self.distribution, game=game, docker=True)
-                image, container = calls
-                self.assertEqual(image[1:9], ["buildx", "build", "--platform", "linux/amd64",
-                                              "--target", "web-tools", "--load", "--iidfile"])
-                self.assertEqual(image[-1], ".")
-                self.assertNotIn(str(self.game.parent), " ".join(image))
-                self.assertEqual(container[:4], ["docker", "run", "--rm", "--mount"])
-                self.assertIn("target=/out", container[4])
-                build = container[container.index("sha256:fixture") + 1:]
-                expected = ["python3", "tools/web.py", "build"]
-                if game:
-                    self.assertIn(f"type=bind,source={game.parent},target=/library,readonly",
-                                  container)
-                    expected += [f"/library/{game.name}"]
-                else:
-                    self.assertNotIn("target=/library", " ".join(container))
-                self.assertEqual(build, [*expected, "--output", "/out/site"])
-                self.assertTrue((self.distribution / "index.html").is_file())
-
-    def test_docker_serve_prints_the_url_for_the_port_passed_to_compose(self):
-        for port_args, environment, port in (([], {}, 8080),
-                                             ([], {"TRUNK_SERVE_PORT": "8142"}, 8142),
-                                             (["--port", "8123"], {"TRUNK_SERVE_PORT": "8142"}, 8123)):
-            output = StringIO()
-            with self.subTest(port=port), patch.dict(os.environ, environment, clear=True), \
-                 patch.object(web, "build_site") as build, patch.object(web, "run_child") as run, \
-                 redirect_stdout(output):
-                def check_launch(command, *, env):
-                    build.assert_called_once()
-                    self.assertEqual(command, ["docker", "compose", "-f", "tools/docker/compose.yaml",
-                                               "up", "web"])
-                    self.assertEqual(env["AMIGA_WEB_PORT"], str(port))
-                    self.assertEqual(env["AMIGA_WEB_DIR"], str(self.distribution))
-                    self.assertEqual(output.getvalue(), f"http://127.0.0.1:{port}/\n")
-                    raise web.ChildFailed(38)
-
-                run.side_effect = check_launch
-                status = web.main(["serve", "--docker", "--output", str(self.distribution), *port_args])
-                self.assertEqual(status, 38)
-                run.assert_called_once()
-
     def test_usage_missing_child_and_interrupt(self):
         result = self.invoke([])
         self.assertEqual(result.returncode, 0)
@@ -505,27 +446,6 @@ class WebLauncherContracts(unittest.TestCase):
         with patch.object(web, "run_child", side_effect=KeyboardInterrupt):
             self.assertEqual(web.main(["build", "--output", str(self.distribution)]), 130)
         self.assertFalse(self.distribution.exists())
-
-    def test_failed_docker_container_does_not_publish_or_start_compose(self):
-        self.distribution.mkdir()
-        (self.distribution / web.OUTPUT_MARKER).touch()
-        earlier = self.distribution / "index.html"
-        earlier.write_text("completed earlier build", encoding="utf-8")
-        calls = []
-
-        def docker(command, **_):
-            calls.append(command[1])
-            if command[1] == "buildx":
-                id_file = Path(command[command.index("--iidfile") + 1])
-                id_file.write_text("sha256:fixture", encoding="utf-8")
-            elif command[1] == "run":
-                raise web.ChildFailed(37)
-
-        with patch.object(web, "run_child", side_effect=docker):
-            status = web.main(["serve", str(self.game), "--docker", "--output", str(self.distribution)])
-        self.assertEqual(status, 37)
-        self.assertEqual(calls, ["buildx", "run"])
-        self.assertEqual(earlier.read_text(encoding="utf-8"), "completed earlier build")
 
 
 if __name__ == "__main__":

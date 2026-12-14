@@ -27,21 +27,6 @@ impl MachineOwner {
         }
     }
 
-    #[cfg(feature = "browser-test-observation")]
-    pub(crate) fn game_overlapping(&self) -> bool {
-        self.resume_after_overlap.is_some()
-    }
-
-    #[cfg(feature = "browser-test-observation")]
-    pub(crate) fn df0_track_zero(&self) -> Option<(&machine_loop::floppy::Track, u32)> {
-        let drive = self.machine.floppy.drive(0);
-        let tracks = *drive.tracks();
-        Some((
-            tracks.as_ref()?.first()?,
-            self.video_standard().color_clock_hz(),
-        ))
-    }
-
     pub(super) fn continuous_run(&self) -> bool {
         self.machine.running
     }

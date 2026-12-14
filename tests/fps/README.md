@@ -67,9 +67,10 @@ suites.
 
 ## Prepare the host
 
-- Use Cargo for native release targets. The engine examples belong to
-  [machine_loop](../../crates/machine_loop/Cargo.toml). The native Game build is
-  `cargo build --locked --release -p gui --bin amiga-studio --features fps-benchmark`.
+- For native cases, use the Windows MSVC toolchain qualified for the stored
+  compiler profile. The verifier builds the engine examples and builds the
+  native Game executable with the `fps-benchmark` feature.
+  [Engine examples](../../crates/machine_loop/Cargo.toml)
 - For browser cases, install the nightly Rust toolchain, Trunk, Playwright and a Chromium
   browser. The verifier uses `tools/web.py build` for the served distributions.
   Engine cases select a benchmark page and example. Game cases select a Library
@@ -124,6 +125,14 @@ settings and launch environment. It applies the inclusive ±5% band in fields
 per second. `compare` validates the saved observations and calculates the peak
 again using the same acceptance checks.
 
+Windows MSVC Engine and Game builds use a qualified profile for profile-guided
+optimization (PGO). The native rows in the benchmark references record the
+approved PGO rates and the optimization mode and build settings required for
+comparison. A build with a stored or provisional profile can use those rows
+when its settings match. The report records the executable, lockfile and
+profile digests and the effective Cargo settings so the verifier can identify
+the measured build and determine when to repeat an observation.
+
 Each command writes a new `fps.json` in a unique directory under
 `.agent/tmp/fps/`. Pass `--results-dir DIR` to `measure` or `check` to put the
 run under `DIR/fps/`. The report records the source revision, build and input
@@ -132,7 +141,10 @@ distributions contain the authorized ROM. Keep those artifacts local when
 sharing FPS reports. The browser Mixed
 Load engine uses one native observation to confirm equivalent guest work
 at the same field count. When the native case is outside the selection, its
-trace appears with the browser result as supporting evidence.
+trace appears with the browser result as supporting evidence. The browser
+retains its approved Wasm timing reference. A change to the supporting native
+build invalidates its saved evidence and requires the guest-work comparison
+to run again.
 
 The approved native Game references record Library boot and the browser
 Game references record package boot. The boot route and other comparison
@@ -142,7 +154,8 @@ out-of-band rate fails the case. Later independent cases still run.
 An explicit interruption stops the run and its completed results remain
 in the report.
 
-The two reference files hold the approved peak values and their settings.
+Each reference file contains the approved native and browser rates, with the
+settings that apply to each case.
 [Mixed Load FPS reference](../../benchmarks/mixed_load_fps_reference.json) ·
 [Floppy FPS reference](../../benchmarks/floppy_fps_reference.json)
 

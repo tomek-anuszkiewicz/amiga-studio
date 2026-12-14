@@ -12,25 +12,27 @@ lists the minimum version and installation commands.
 
 ## Build and Run
 
-To export the players, run the Docker Buildx command in the project README
-from the repository root. It writes the packaged Windows player under
-`dist/windows-x64/` and the browser build under `dist/web/`. The Linux player
-appears under `dist/linux-x64/` when its build and dependency check succeed.
-[Build and launch instructions](../README.md#run-the-emulator)
-
 ### Native application
 
-From the repository root, build and start the optimized native application.
-On Debian, install `libudev-dev` and `pkg-config` for the controller
-dependency. Use a graphical desktop with the
-[Linux runtime libraries](#docker-linux-runtime) to launch the app.
+To build the Windows MSVC release, install Python 3.11 or later, the Visual
+Studio C++ Build Tools with a Windows SDK, and the Rust compiler listed for
+the application in the profile manifest. From the repository root, build and
+start the app.
+[Qualified native builds](../tools/native_profiles/manifest.json)
 
 ```powershell
 python tools/app.py native run
 ```
 
 Use `python tools/app.py native build` to print the path of the compiled
-executable. Use `--profile dev` with either command for a debug build.
+executable. The Windows MSVC release uses profile-guided optimization (PGO).
+The launcher selects a stored profile for the Cargo target, compiler and
+effective build settings. The compiler uses those workload counts to guide
+optimization. If the launcher cannot select or validate a compatible profile,
+it stops. After a successful build it prints the build record path on standard
+error. The record identifies the executable and profile by their SHA-256 digests.
+
+Use `--profile dev` with either command for a debug build.
 Pass application arguments after `--`, as in
 `python tools/app.py native run -- --dev` to open Developer Studio
 directly. See the [debugger guide](debugger.md) for its controls.
@@ -83,14 +85,6 @@ packaged disks can affect whether that progress restores. Use **Add game**
 to create a new Library entry and build from its directory when you want
 separate progress, including when you publish at the same URL.
 
-Add `--docker` to use the container toolchain, including for a Library outside
-the checkout. The build image contains the example Library. For an explicit
-game directory, the build command mounts its parent Library read-only in a
-temporary container. The command exports the completed site to the destination
-you select. To serve it with Compose, set `AMIGA_WEB_DIR` to the absolute path
-of that directory.
-[Docker instructions](../README.md#play-the-browser-demo-with-docker)
-
 ### Rebuild the Disk Patrol guest
 
 The browser demo boots the project's small 68000 program from the synthetic
@@ -120,38 +114,13 @@ Ordinary browser builds use the checked-in ROM and ADF from the demo Library.
 
 ### Reuse Windows compiler results
 
-Reusing libraries compiled in another worktree can shorten the first release
-build in a new checkout.
+The compiler cache can reuse library builds from another worktree. Windows
+MSVC builds that train or apply a compiler profile invoke the compiler
+directly.
 Download [sccache 0.20.1](https://github.com/mozilla/sccache/releases/tag/v0.20.1)
 for Windows MSVC and put `sccache.exe` on `PATH`. Run
 `./tools/worktree/update-sccache.ps1` in PowerShell 7.2 or later from the checkout.
-For a direct build, use `cargo --config "build.rustc-wrapper=''" build`.
-
-### Docker Linux runtime
-
-The Docker build targets Debian 13 x64. The build log under `linux-build`
-records the compiler and development package versions, ELF loader, shared
-libraries and glibc symbol requirements. The builder includes the Linux files
-in the export after they pass a dependency check. If the Linux build fails,
-the builder reports the reason and can still export the required Windows and
-browser files.
-Use `--progress=plain` to see its output. To retry the Linux stage, add
-`--no-cache-filter linux-build` to the build command and use a fresh export
-destination.
-
-The exported x86-64 executable passed a shared library resolution check in a
-headless Debian 13.8 container. It uses the `/lib64/ld-linux-x86-64.so.2`
-loader and directly links to libraries supplied by `libc6`, `libgcc-s1`, and
-`libudev1`. Launching the player and opening its file picker still need to be
-checked on a Linux desktop.
-
-Use a graphical desktop with system graphics drivers for the player. On Debian,
-Vulkan uses `libvulkan1` and a driver for the installed GPU, such as
-`mesa-vulkan-drivers`. OpenGL uses `libegl1` or `libgl1` and a matching driver,
-such as `libgl1-mesa-dri`. Wayland uses `libwayland-client0` and `libxkbcommon0`.
-X11 uses `libx11-6` and `libxkbcommon-x11-0`. The file picker uses the desktop
-D-Bus session, `xdg-desktop-portal` and a file chooser backend for your desktop,
-such as `xdg-desktop-portal-gtk`.
+To bypass the cache in an ordinary Cargo build, use `cargo --config "build.rustc-wrapper=''" build`.
 
 ## Find the Part You Want to Understand
 

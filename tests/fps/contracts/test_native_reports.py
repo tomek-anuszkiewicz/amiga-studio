@@ -1,5 +1,7 @@
 """Focused process and case adapter contracts for the reporting launchers."""
 
+import gzip
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -38,14 +40,49 @@ class NativeReportsTests(unittest.TestCase):
         python = Path(sys.executable).resolve()
         cargo = fake_bin / ("cargo.exe" if os.name == "nt" else "cargo")
         shutil.copy2(python, cargo)
+        store = self.root / "tools/native_profiles"
+        store.mkdir()
+        profile = b"fixture compiler profile"
+        profile_sha256 = hashlib.sha256(profile).hexdigest()
+        (store / f"{profile_sha256}.profdata.gz").write_bytes(gzip.compress(profile))
+        (store / "manifest.json").write_text(json.dumps({"schema": 1, "profiles": [{
+            "format": "gzip", "size": len(profile), "sha256": profile_sha256, "qualified_builds": [{
+                "target": "fixture-target", "compiler": {
+                    "release": "fixture release", "commit-hash": "fixture hash", "LLVM version": "fixture LLVM",
+                }, "rustflags": ["-C", "fixture-stack"], "linker": None,
+                "artifact": {"package": "machine_loop", "kind": "example", "name": "mixed_load_fps",
+                             "cargo_profile": "release", "features": []},
+            }],
+        }]}), encoding="utf-8")
+        (self.root / "Cargo.lock").write_text("fixture Cargo lock", encoding="utf-8")
+        (self.root / "check").write_text(dedent("""\
+            import json
+            from pathlib import Path
+            import sys
+            output = Path(sys.argv[sys.argv.index("--target-dir") + 1])
+            output.mkdir()
+            for name, value in {
+                "compiler": "release: fixture release\\ncommit-hash: fixture hash\\nLLVM version: fixture LLVM",
+                "TARGET": "fixture-target", "CARGO_ENCODED_RUSTFLAGS": "-C\\x1ffixture-stack", "RUSTC_LINKER": "",
+            }.items():
+                (output / name).write_text(value, encoding="utf-8")
+            print(json.dumps({"reason": "build-script-executed", "out_dir": str(output)}))
+            """), encoding="utf-8")
         (self.root / "build").write_text(dedent("""\
             import json
             import os
+            from pathlib import Path
             import sys
             assert sys.argv[1:] == ["--locked", "--release", "-p", "machine_loop",
-                                    "--example", "mixed_load_fps", "--message-format=json-render-diagnostics"]
+                                    "--example", "mixed_load_fps", "--message-format=json",
+                                    "--target", "fixture-target"]
+            options = os.environ["CARGO_ENCODED_RUSTFLAGS"].split("\\x1f")
+            assert options[:3] == ["-C", "fixture-stack", "-C"]
+            profile = Path(options[3].removeprefix("profile-use="))
+            assert profile.read_bytes() == b"fixture compiler profile"
             print(json.dumps({"reason": "compiler-artifact",
                               "target": {"name": "mixed_load_fps", "kind": ["example"]},
+                              "features": [],
                               "executable": os.environ["FIXTURE_NATIVE_PYTHON"]}))
             """), encoding="utf-8")
         (self.root / "bench").write_text(dedent("""\
@@ -62,6 +99,14 @@ class NativeReportsTests(unittest.TestCase):
                 sys.exit(code)
             print("series=1 fields=120 seconds=1.5 ms_per_field=12.5 fields_per_second=80")
             print(json.dumps({"mode": "bench", "series_seconds": [1.5]}, indent=2))
+            """), encoding="utf-8")
+        (self.root / "audit").write_text(dedent("""\
+            import json
+            import os
+            import sys
+            assert sys.argv[1:] == json.loads(os.environ["FIXTURE_NATIVE_ARGS"])
+            print("Completed synthetic audit")
+            print(json.dumps({"mode": "audit", "series_seconds": []}, indent=2))
             """), encoding="utf-8")
         (self.root / "peak").write_text(dedent("""\
             import json
@@ -98,6 +143,10 @@ class NativeReportsTests(unittest.TestCase):
         metrics = {"mode": "bench", "series_seconds": [1.5]}
         self.assertEqual((case["suite"], case["id"], case["outcome"], case["native"]),
                          ("machine_loop", "mixed_load_fps", "passed", metrics))
+        self.assertEqual(case["build"]["pgo"]["mode"], "profile-use")
+        self.assertEqual(case["build"]["pgo"]["profile_sha256"],
+                         hashlib.sha256(b"fixture compiler profile").hexdigest())
+        self.assertEqual(case["build"]["sha256"], execution.sha256(Path(sys.executable)))
         self.assertEqual(case["displayed_series"][0]["fields_per_second"], 80.0)
         native_output = ("series=1 fields=120 seconds=1.5 ms_per_field=12.5 fields_per_second=80\n"
                          + json.dumps(metrics, indent=2) + "\n")
@@ -110,6 +159,7 @@ class NativeReportsTests(unittest.TestCase):
         self.assertEqual(json.loads((location.parent / build_log).read_text(encoding="utf-8")), {
             "reason": "compiler-artifact",
             "target": {"name": "mixed_load_fps", "kind": ["example"]},
+            "features": [],
             "executable": sys.executable,
         })
         self.assertEqual((rows[-1]["exit_code"], rows[-1]["evidence"]), (0, "recorded"))
@@ -118,7 +168,7 @@ class NativeReportsTests(unittest.TestCase):
             env.pop(key, None)
         with (patch.object(execution, "REPO_ROOT", self.root),
               patch.dict(os.environ, env, clear=True)):
-            self.assertEqual(engine.build_example(), Path(sys.executable))
+            self.assertEqual(engine.build_example(), (Path(sys.executable).resolve(), case["build"]))
             self.assertEqual(engine.measure(Path(sys.executable)), {
                 "mode": "peak", "field_boundaries_ns": [[80, 0], [81, 24_000_000_000]],
             })
@@ -133,6 +183,21 @@ class NativeReportsTests(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, r"(?s)exited 23.*synthetic native failure"):
                 engine.measure(Path(sys.executable))
         self.assertEqual(len(list(location.parent.glob("*.jsonl"))), 1)
+
+    def test_native_mixed_load_fps_audit_uses_the_same_profiled_build(self):
+        command, env = self.prepare_mixed_load_fps_worker()
+        options = ["--fields", "32"]
+        passing = subprocess.run([*command, "audit", *options], cwd=self.root,
+                                 env=env | {"FIXTURE_NATIVE_ARGS": json.dumps(options)},
+                                 capture_output=True, encoding="utf-8", timeout=15)
+        self.assertEqual(passing.returncode, 0, passing.stderr + passing.stdout)
+        [location] = [line.removeprefix("[REPORT] ") for line in passing.stdout.splitlines()
+                      if line.startswith("[REPORT] ")]
+        rows = [json.loads(line) for line in Path(location).with_suffix(".jsonl").read_text(
+            encoding="utf-8").splitlines()]
+        [case] = [row for row in rows if row["event"] == "case_finished"]
+        self.assertEqual(case["native"], {"mode": "audit", "series_seconds": []})
+        self.assertEqual(case["build"]["pgo"]["mode"], "profile-use")
 
     def test_native_mixed_load_fps_worker_forwards_help_without_recording_a_measurement(self):
         command, env = self.prepare_mixed_load_fps_worker()

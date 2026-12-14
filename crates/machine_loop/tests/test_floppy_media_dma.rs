@@ -6,6 +6,8 @@ mod common;
 mod connector_delivery;
 #[path = "floppy_media_dma/fixture.rs"]
 mod fixture;
+#[path = "../../floppy/tests/support/magnetic_storage.rs"]
+mod magnetic_storage;
 #[path = "floppy_media_dma/patterns.rs"]
 mod patterns;
 #[path = "floppy_media_dma/track_transfers.rs"]
@@ -13,6 +15,7 @@ mod track_transfers;
 use config::VideoStandard;
 use fixture::*;
 use machine_loop::{emulator_loop::MAX_FRAME_SLICE_CCK, A500Machine, A500State};
+use magnetic_storage::magnetic_storage_bytes;
 
 #[test]
 fn headless_slices_advance_every_clock_and_deliver_every_gate_once() {
@@ -437,7 +440,10 @@ fn sector_track_byte_ready_repeats_every_fifty_six_clocks_in_pal_and_ntsc() {
     ] {
         let mut tracks = vec![floppy::Track::silent(); 160];
         tracks[0] = common::sector_track(standard, fixture);
-        assert_eq!(tracks[0].magnetic_storage_bytes(), (expected_bytes, 0));
+        assert_eq!(
+            magnetic_storage_bytes(&tracks[0]),
+            Some((expected_bytes, 0))
+        );
         let mut m = mounted(
             standard,
             0,

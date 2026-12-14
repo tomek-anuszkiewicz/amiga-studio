@@ -53,7 +53,7 @@ __pycache__/
 # Target compilation directory for Rust crates. Kept isolated per worktree to
 # prevent concurrent Cargo compiler locks.
 target/
-# Host artifacts exported by Docker Buildx.
+# Local build outputs.
 /dist/
 
 # ==============================================================================

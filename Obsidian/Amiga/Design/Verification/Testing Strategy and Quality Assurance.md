@@ -6,7 +6,7 @@ category: "Design"
 subsystem: "testing"
 status: "active"
 created: 2026-09-14
-updated: 2026-12-08
+updated: 2026-12-14
 related: ["[General Architecture.md](../General%20Architecture.md)", "[CPU SingleStepTests.md](CPU%20SingleStepTests.md)", "[CPU Instruction Benchmarking.md](../Performance/CPU%20Instruction%20Benchmarking.md)", "[Machine Loop.md](../Machine%20Loop.md)", "[Platform Quirks and Invariants Catalog.md](../Platform%20Quirks%20and%20Invariants%20Catalog.md)"]
 tracked_paths:
   - ".config/nextest.toml"
@@ -41,7 +41,8 @@ The ordinary-only invocation includes the exhaustive SingleStep run. The
 performance-only invocation uses retained ordinary results.
 
 Both forms finish with all registered FPS cases in published order, followed by
-every exact ID in the component inventory. Each case runs once. The verifier
+every exact ID in the component inventory. Each case runs once in the first
+batch. The verifier
 prepares all required inputs and release artifacts before starting the first
 case. The preparations include the authorized ROM, the pinned CPU assembler and
 its guest program, the native engine and Game builds, the browser distributions
@@ -61,6 +62,31 @@ requires milestone checks, those checks finish before timing. The workflow
 identifies the candidate, ordinary results and reviews that authorize this
 handoff. It reports success after both phases pass.
 
+Windows MSVC release benchmarks use a qualified LLVM profile for
+profile-guided optimization (PGO) and record its digest with the executable
+identity. The verifier completes the independent cases
+when a result falls outside its band. In the completed report it identifies
+valid native FPS strictly below the lower bound and component time strictly
+above the upper bound. These observations can inform the agent's decision to
+refresh the profile. Faster out-of-band results still fail. Invalid timing,
+invalid workloads and incompatible references provide no valid slowdown.
+
+The standard commit invocation returns its measured verdict and leaves the
+refresh decision to the agent. If the agent chooses a refresh, an explicit
+recovery trains the affected groups once for the same candidate using the
+full native workload recipe. It rebuilds with the provisional profile and
+measures only the cases whose valid native results were too slow. The targeted
+recheck uses the same approved references and reports whether those cases
+recovered.
+
+Full acceptance of a provisional profile still requires evidence for the
+entire selection and the affected native release builds. Recheck cases whose
+inputs changed, including Native Engine and Game when their executable changes
+and Browser Mixed Load Engine when its native support executable changes.
+Retain earlier evidence when its measured inputs still agree. Keep the
+provisional profile isolated until the selected delivery workflow confirms
+the required evidence.
+
 A component case warms up for 250 ms and observes one continuous interval of
 2.5 seconds. For every verified batch boundary, use the first boundary at least
 250 ms later. Both endpoints must lie in the interval. The case reports the
@@ -76,10 +102,19 @@ comparison requires an approved reference with compatible workloads, units,
 protocol and execution settings. Component reports can record the benchmark
 source fingerprint as evidence. Eligibility for reference comparison follows
 the workload checks and does not require the source fingerprint to match.
+The approved Windows MSVC measurements are recorded in the existing FPS
+and component reference files. The FPS files also contain the approved browser
+measurements. Focused acceptance and the complete verifier use the same files
+for both stored and provisional profiles. A native reference requires
+compatible PGO build settings. The recorded profile digest identifies the
+profile that produced the observation for evidence reuse.
+
 The bands include both endpoints. FPS uses a 5% band in fields per second and
-the CPU round trip uses a 10% band in time per verified unit. Incompatible
-historical references remain available for their own protocols. New references
+the CPU round trip uses a 10% band in time per verified unit. New references
 require explicit approval after independent calibration starts.
+[Mixed Load FPS reference](../../../../benchmarks/mixed_load_fps_reference.json) ·
+[Floppy FPS reference](../../../../benchmarks/floppy_fps_reference.json) ·
+[Component performance reference](../../../../benchmarks/component_performance_reference.json)
 
 Bare `python tools/verify/verify.py commit` runs all ordinary workspace
 Rust tests under coverage, including integration tests, and excludes the separate

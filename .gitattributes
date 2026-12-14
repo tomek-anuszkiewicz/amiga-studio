@@ -1,2 +1,0 @@
-# BuildKit passes Dockerfile shell blocks to Linux with their original line endings.
-/Dockerfile text eol=lf

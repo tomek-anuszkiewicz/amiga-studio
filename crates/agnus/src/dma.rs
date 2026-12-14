@@ -17,8 +17,8 @@ const HIRES_FETCH_PLANES: [u8; 4] = [4, 2, 3, 1];
 const COPPER_MEMORY_PHASE: u16 = 0;
 const COPPER_END_OF_LINE_EXCLUSION: u16 = 0xE0;
 
-pub const REFRESH_FIRST: u16 = 1;
-pub const REFRESH_SECOND: u16 = 3;
+pub(crate) const REFRESH_FIRST: u16 = 1;
+pub(crate) const REFRESH_SECOND: u16 = 3;
 const REFRESH_THIRD: u16 = 5;
 const REFRESH_LATE: u16 = 0xE2;
 const DISK_FIRST: u16 = 7;
@@ -29,22 +29,22 @@ const AUDIO1_SLOT: u16 = 15;
 const AUDIO2_SLOT: u16 = 17;
 const AUDIO3_SLOT: u16 = 19;
 const DMA_SLOT_PERIOD_CCK: u16 = 2;
-pub const SPRITE_SLOT_PERIOD_CCK: u16 = 4;
+pub(crate) const SPRITE_SLOT_PERIOD_CCK: u16 = 4;
 /// CCK ranges and slots for fixed DMA channels on each horizontal scanline (Figure 6-9 in Commodore HRM)
 pub const HPOS_REFRESH_SLOTS: [u16; 4] =
     [REFRESH_FIRST, REFRESH_SECOND, REFRESH_THIRD, REFRESH_LATE];
-pub const HPOS_DISK_SLOTS: [u16; 3] = [DISK_FIRST, DISK_SECOND, DISK_THIRD];
-pub const HPOS_AUDIO_SLOTS: [u16; AUDIO_CHANNEL_COUNT] =
+const HPOS_DISK_SLOTS: [u16; 3] = [DISK_FIRST, DISK_SECOND, DISK_THIRD];
+const HPOS_AUDIO_SLOTS: [u16; AUDIO_CHANNEL_COUNT] =
     [AUDIO0_SLOT, AUDIO1_SLOT, AUDIO2_SLOT, AUDIO3_SLOT];
-pub const HPOS_SPRITE_START: u16 = 21;
-pub const HPOS_SPRITE_END: u16 = 51;
+pub(crate) const HPOS_SPRITE_START: u16 = 21;
+const HPOS_SPRITE_END: u16 = 51;
 
 /// Normal Blitter mode (BLTPRI = 0) yields to CPU after 3 consecutive memory cycles of CPU starvation
-pub const BLITTER_STARVATION_YIELD_CYCLES: u8 = 3;
+const BLITTER_STARVATION_YIELD_CYCLES: u8 = 3;
 
 /// Default display data fetch boundaries for OCS standard Low-Resolution screen
-pub const DDFSTRT_DEFAULT: u16 = 0x0038;
-pub const DDFSTOP_DEFAULT: u16 = 0x00D0;
+const DDFSTRT_DEFAULT: u16 = 0x0038;
+const DDFSTOP_DEFAULT: u16 = 0x00D0;
 
 /// Custom chip DMA channels in strict priority order
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -233,7 +233,7 @@ impl DmaScheduler {
 
     /// Returns true if the vertical position is inside the DIW bitplane DMA window.
     #[inline]
-    pub fn is_in_vertical_display(&self, vpos: u16) -> bool {
+    fn is_in_vertical_display(&self, vpos: u16) -> bool {
         vpos >= self.vstart && (vpos < self.vstop || self.vstop < self.vstart)
     }
 
@@ -271,7 +271,7 @@ impl DmaScheduler {
 
     /// The E0 exclusion is retained model timing; parity is relative to HPOS.
     #[inline]
-    pub fn is_copper_slot(hpos: u16) -> bool {
+    fn is_copper_slot(hpos: u16) -> bool {
         hpos % DMA_SLOT_PERIOD_CCK == COPPER_MEMORY_PHASE && hpos != COPPER_END_OF_LINE_EXCLUSION
     }
 

@@ -20,43 +20,6 @@ pub enum PreparedTrack {
     },
 }
 
-impl PreparedTrack {
-    pub(super) fn matches(&self, source: &Self, sector_bits: u32) -> bool {
-        match (self, source) {
-            (Self::Empty, Self::Empty) => true,
-            (
-                Self::Sector { packed_bits },
-                Self::Sector {
-                    packed_bits: source,
-                },
-            ) => equal_meaningful_bits(packed_bits, source, sector_bits),
-            (
-                Self::Raw {
-                    bit_count,
-                    packed_bits,
-                },
-                Self::Raw {
-                    bit_count: source_count,
-                    packed_bits: source,
-                },
-            ) => {
-                bit_count == source_count && equal_meaningful_bits(packed_bits, source, *bit_count)
-            }
-            _ => false,
-        }
-    }
-}
-
-fn equal_meaningful_bits(left: &[u8], right: &[u8], count: u32) -> bool {
-    if left.len() != right.len() {
-        return false;
-    }
-    let complete = (count / u8::BITS) as usize;
-    let tail = count % u8::BITS;
-    left[..complete] == right[..complete]
-        && (tail == 0 || (left[complete] ^ right[complete]) >> (u8::BITS - tail) == 0)
-}
-
 /// A completed recording on the writer's seven-CCK grid.
 #[derive(Clone, Copy, Debug)]
 pub struct RecordedTrack<'a> {

@@ -1,13 +1,13 @@
 {
   "schema": 1,
-  "id": "final-performance-2026-12-06-r1",
+  "id": "performance-2026-12-14-r1",
   "status": "approved",
   "cases": {
     "MX-FPS-01": {
       "approved": true,
-      "approval": "final-performance-verification/approval-2026-12-06",
+      "approval": "The engineer approved the measured Windows MSVC PGO readings on 2026-12-13 and their use in the existing references on 2026-12-14.",
       "unit": "fields/s",
-      "fps": 120.64989282704977,
+      "fps": 143.8621081693197,
       "tolerance": 0.05,
       "inputs": {
         "platform": "native",
@@ -35,27 +35,46 @@
           "horizon_ns": 24000000000,
           "minimum_window_ns": 1000000000,
           "unit": "fields/s"
+        },
+        "pgo": {
+          "mode": "profile-use",
+          "settings": {
+            "artifact": {
+              "cargo_profile": "release",
+              "features": [],
+              "kind": "example",
+              "name": "mixed_load_fps",
+              "package": "machine_loop"
+            },
+            "compiler": {
+              "LLVM version": "23.1.5",
+              "commit-hash": "20ddd01716a87c0fcf06ae4752d85a4abc15bcdf",
+              "release": "1.100.1"
+            },
+            "linker": null,
+            "rustflags": [
+              "-C",
+              "link-arg=/STACK:8388608"
+            ],
+            "target": "x86_64-pc-windows-msvc"
+          }
         }
       },
       "runtime": {},
       "evidence": [
         {
           "case_id": "MX-FPS-01",
-          "report": ".agent/tmp/final-performance-calibration/calibration-one/final-performance/run-mk3c2vay/performance.json",
-          "sha256": "b3f6491a9f600b75c4f8d34eb0db92bee5ad6cc678cfb6518b59e21e84c9ce14"
-        },
-        {
-          "case_id": "MX-FPS-01",
-          "report": ".agent/tmp/final-performance-calibration/calibration-two/final-performance/run-wd53boi9/performance.json",
-          "sha256": "7254885146e8c1a5943da74224c3570cd184ceb21e1f0e7514977858df539ea1"
+          "report": ".agent/tmp/native-release-pgo/direct-calibration/performance/run-cyqya90d/performance.json",
+          "sha256": "e6a770a59d23a7f89f0d8676ff4114e10d40a44039a808fdeeb034f91ee3d94a",
+          "profile_sha256": "11279564f36aa14a9eb5b13b7785724d6d6960397da82e6f198dac794b22e69f"
         }
       ]
     },
     "MX-FPS-02": {
       "approved": true,
-      "approval": "final-performance-verification/approval-2026-12-06",
+      "approval": "The engineer approved the measured Windows MSVC PGO readings on 2026-12-13 and their use in the existing references on 2026-12-14.",
       "unit": "fields/s",
-      "fps": 116.48224789539401,
+      "fps": 141.59632304263775,
       "tolerance": 0.05,
       "inputs": {
         "platform": "native",
@@ -87,6 +106,31 @@
           "horizon_ns": 24000000000,
           "minimum_window_ns": 1000000000,
           "unit": "fields/s"
+        },
+        "pgo": {
+          "mode": "profile-use",
+          "settings": {
+            "artifact": {
+              "cargo_profile": "release",
+              "features": [
+                "fps-benchmark"
+              ],
+              "kind": "bin",
+              "name": "amiga-studio",
+              "package": "gui"
+            },
+            "compiler": {
+              "LLVM version": "23.1.5",
+              "commit-hash": "20ddd01716a87c0fcf06ae4752d85a4abc15bcdf",
+              "release": "1.100.1"
+            },
+            "linker": null,
+            "rustflags": [
+              "-C",
+              "link-arg=/STACK:8388608"
+            ],
+            "target": "x86_64-pc-windows-msvc"
+          }
         }
       },
       "runtime": {
@@ -99,13 +143,9 @@
       "evidence": [
         {
           "case_id": "MX-FPS-02",
-          "report": ".agent/tmp/final-performance-calibration/calibration-one/final-performance/run-mk3c2vay/performance.json",
-          "sha256": "b3f6491a9f600b75c4f8d34eb0db92bee5ad6cc678cfb6518b59e21e84c9ce14"
-        },
-        {
-          "case_id": "MX-FPS-02",
-          "report": ".agent/tmp/final-performance-calibration/calibration-two/final-performance/run-wd53boi9/performance.json",
-          "sha256": "7254885146e8c1a5943da74224c3570cd184ceb21e1f0e7514977858df539ea1"
+          "report": ".agent/tmp/native-release-pgo/direct-calibration/performance/run-cyqya90d/performance.json",
+          "sha256": "e6a770a59d23a7f89f0d8676ff4114e10d40a44039a808fdeeb034f91ee3d94a",
+          "profile_sha256": "11279564f36aa14a9eb5b13b7785724d6d6960397da82e6f198dac794b22e69f"
         }
       ]
     },

@@ -1,13 +1,13 @@
 {
   "schema": 1,
-  "id": "final-performance-2026-12-06-r1",
+  "id": "performance-2026-12-14-r1",
   "status": "approved",
   "cases": {
     "FL-FPS-01": {
       "approved": true,
-      "approval": "final-performance-verification/approval-2026-12-06",
+      "approval": "The engineer approved the measured Windows MSVC PGO readings on 2026-12-13 and their use in the existing references on 2026-12-14.",
       "unit": "fields/s",
-      "fps": 138.58668531285554,
+      "fps": 172.9359963877369,
       "tolerance": 0.05,
       "inputs": {
         "platform": "native",
@@ -35,27 +35,46 @@
           "horizon_ns": 24000000000,
           "minimum_window_ns": 1000000000,
           "unit": "fields/s"
+        },
+        "pgo": {
+          "mode": "profile-use",
+          "settings": {
+            "artifact": {
+              "cargo_profile": "release",
+              "features": [],
+              "kind": "example",
+              "name": "floppy_fps",
+              "package": "machine_loop"
+            },
+            "compiler": {
+              "LLVM version": "23.1.5",
+              "commit-hash": "20ddd01716a87c0fcf06ae4752d85a4abc15bcdf",
+              "release": "1.100.1"
+            },
+            "linker": null,
+            "rustflags": [
+              "-C",
+              "link-arg=/STACK:8388608"
+            ],
+            "target": "x86_64-pc-windows-msvc"
+          }
         }
       },
       "runtime": {},
       "evidence": [
         {
           "case_id": "FL-FPS-01",
-          "report": ".agent/tmp/final-performance-calibration/calibration-one/final-performance/run-mk3c2vay/performance.json",
-          "sha256": "b3f6491a9f600b75c4f8d34eb0db92bee5ad6cc678cfb6518b59e21e84c9ce14"
-        },
-        {
-          "case_id": "FL-FPS-01",
-          "report": ".agent/tmp/final-performance-calibration/calibration-two/final-performance/run-wd53boi9/performance.json",
-          "sha256": "7254885146e8c1a5943da74224c3570cd184ceb21e1f0e7514977858df539ea1"
+          "report": ".agent/tmp/native-release-pgo/direct-calibration/performance/run-cyqya90d/performance.json",
+          "sha256": "e6a770a59d23a7f89f0d8676ff4114e10d40a44039a808fdeeb034f91ee3d94a",
+          "profile_sha256": "11279564f36aa14a9eb5b13b7785724d6d6960397da82e6f198dac794b22e69f"
         }
       ]
     },
     "FL-FPS-02": {
       "approved": true,
-      "approval": "final-performance-verification/approval-2026-12-08-library-floppy",
+      "approval": "The engineer approved the measured Windows MSVC PGO readings on 2026-12-13 and their use in the existing references on 2026-12-14.",
       "unit": "fields/s",
-      "fps": 137.98825441174432,
+      "fps": 172.8262750283415,
       "tolerance": 0.05,
       "inputs": {
         "platform": "native",
@@ -87,6 +106,31 @@
           "horizon_ns": 24000000000,
           "minimum_window_ns": 1000000000,
           "unit": "fields/s"
+        },
+        "pgo": {
+          "mode": "profile-use",
+          "settings": {
+            "artifact": {
+              "cargo_profile": "release",
+              "features": [
+                "fps-benchmark"
+              ],
+              "kind": "bin",
+              "name": "amiga-studio",
+              "package": "gui"
+            },
+            "compiler": {
+              "LLVM version": "23.1.5",
+              "commit-hash": "20ddd01716a87c0fcf06ae4752d85a4abc15bcdf",
+              "release": "1.100.1"
+            },
+            "linker": null,
+            "rustflags": [
+              "-C",
+              "link-arg=/STACK:8388608"
+            ],
+            "target": "x86_64-pc-windows-msvc"
+          }
         }
       },
       "runtime": {
@@ -99,13 +143,9 @@
       "evidence": [
         {
           "case_id": "FL-FPS-02",
-          "report": ".agent/tmp/verify/master-07ac49c-c4d51e7/corrective-calibration/performance/run-d4x7hpeo/performance.json",
-          "sha256": "56607f45737799d8365e2b2852322306d31959ba0530d99c4d5b2b5411ab06b7"
-        },
-        {
-          "case_id": "FL-FPS-02",
-          "report": ".agent/tmp/verify/master-07ac49c-c4d51e7/corrective-calibration/performance/run-cgwgvwqi/performance.json",
-          "sha256": "5a8dbc9b2285b18cb3ee492e8b11ab08dd9efdc9eba7bcec57922debda3fbf24"
+          "report": ".agent/tmp/native-release-pgo/direct-calibration/performance/run-cyqya90d/performance.json",
+          "sha256": "e6a770a59d23a7f89f0d8676ff4114e10d40a44039a808fdeeb034f91ee3d94a",
+          "profile_sha256": "11279564f36aa14a9eb5b13b7785724d6d6960397da82e6f198dac794b22e69f"
         }
       ]
     },
@@ -258,9 +298,9 @@
     },
     "FL-FPS-05": {
       "approved": true,
-      "approval": "final-performance-verification/approval-2026-12-06",
+      "approval": "The engineer approved the measured Windows MSVC PGO readings on 2026-12-13 and their use in the existing references on 2026-12-14.",
       "unit": "fields/s",
-      "fps": 137.6791946105135,
+      "fps": 176.50840643723166,
       "tolerance": 0.05,
       "inputs": {
         "platform": "native",
@@ -288,27 +328,46 @@
           "horizon_ns": 24000000000,
           "minimum_window_ns": 1000000000,
           "unit": "fields/s"
+        },
+        "pgo": {
+          "mode": "profile-use",
+          "settings": {
+            "artifact": {
+              "cargo_profile": "release",
+              "features": [],
+              "kind": "example",
+              "name": "floppy_fps",
+              "package": "machine_loop"
+            },
+            "compiler": {
+              "LLVM version": "23.1.5",
+              "commit-hash": "20ddd01716a87c0fcf06ae4752d85a4abc15bcdf",
+              "release": "1.100.1"
+            },
+            "linker": null,
+            "rustflags": [
+              "-C",
+              "link-arg=/STACK:8388608"
+            ],
+            "target": "x86_64-pc-windows-msvc"
+          }
         }
       },
       "runtime": {},
       "evidence": [
         {
           "case_id": "FL-FPS-05",
-          "report": ".agent/tmp/final-performance-calibration/calibration-one/final-performance/run-mk3c2vay/performance.json",
-          "sha256": "b3f6491a9f600b75c4f8d34eb0db92bee5ad6cc678cfb6518b59e21e84c9ce14"
-        },
-        {
-          "case_id": "FL-FPS-05",
-          "report": ".agent/tmp/final-performance-calibration/calibration-two/final-performance/run-wd53boi9/performance.json",
-          "sha256": "7254885146e8c1a5943da74224c3570cd184ceb21e1f0e7514977858df539ea1"
+          "report": ".agent/tmp/native-release-pgo/direct-calibration/performance/run-cyqya90d/performance.json",
+          "sha256": "e6a770a59d23a7f89f0d8676ff4114e10d40a44039a808fdeeb034f91ee3d94a",
+          "profile_sha256": "11279564f36aa14a9eb5b13b7785724d6d6960397da82e6f198dac794b22e69f"
         }
       ]
     },
     "FL-FPS-06": {
       "approved": true,
-      "approval": "final-performance-verification/approval-2026-12-08-library-floppy",
+      "approval": "The engineer approved the measured Windows MSVC PGO readings on 2026-12-13 and their use in the existing references on 2026-12-14.",
       "unit": "fields/s",
-      "fps": 131.34504228728986,
+      "fps": 171.40489933001612,
       "tolerance": 0.05,
       "inputs": {
         "platform": "native",
@@ -340,6 +399,31 @@
           "horizon_ns": 24000000000,
           "minimum_window_ns": 1000000000,
           "unit": "fields/s"
+        },
+        "pgo": {
+          "mode": "profile-use",
+          "settings": {
+            "artifact": {
+              "cargo_profile": "release",
+              "features": [
+                "fps-benchmark"
+              ],
+              "kind": "bin",
+              "name": "amiga-studio",
+              "package": "gui"
+            },
+            "compiler": {
+              "LLVM version": "23.1.5",
+              "commit-hash": "20ddd01716a87c0fcf06ae4752d85a4abc15bcdf",
+              "release": "1.100.1"
+            },
+            "linker": null,
+            "rustflags": [
+              "-C",
+              "link-arg=/STACK:8388608"
+            ],
+            "target": "x86_64-pc-windows-msvc"
+          }
         }
       },
       "runtime": {
@@ -352,13 +436,9 @@
       "evidence": [
         {
           "case_id": "FL-FPS-06",
-          "report": ".agent/tmp/verify/master-07ac49c-c4d51e7/corrective-calibration/performance/run-mzcb8k8p/performance.json",
-          "sha256": "02bc0a619105f4751cb64ac413453813db9e870b2e3b54029d45fd04d7d0a80b"
-        },
-        {
-          "case_id": "FL-FPS-06",
-          "report": ".agent/tmp/verify/master-07ac49c-c4d51e7/corrective-calibration/performance/run-wxaoqw7y/performance.json",
-          "sha256": "3f0acdcfa7f611a35b7e38cd253fd27c441c552d25d9b36f175df652e9706738"
+          "report": ".agent/tmp/native-release-pgo/direct-calibration/performance/run-cyqya90d/performance.json",
+          "sha256": "e6a770a59d23a7f89f0d8676ff4114e10d40a44039a808fdeeb034f91ee3d94a",
+          "profile_sha256": "11279564f36aa14a9eb5b13b7785724d6d6960397da82e6f198dac794b22e69f"
         }
       ]
     },
@@ -511,9 +591,9 @@
     },
     "FL-FPS-09": {
       "approved": true,
-      "approval": "final-performance-verification/approval-2026-12-06",
+      "approval": "The engineer approved the measured Windows MSVC PGO readings on 2026-12-13 and their use in the existing references on 2026-12-14.",
       "unit": "fields/s",
-      "fps": 207.3993170433497,
+      "fps": 263.22582652161725,
       "tolerance": 0.05,
       "inputs": {
         "platform": "native",
@@ -541,19 +621,38 @@
           "horizon_ns": 24000000000,
           "minimum_window_ns": 1000000000,
           "unit": "fields/s"
+        },
+        "pgo": {
+          "mode": "profile-use",
+          "settings": {
+            "artifact": {
+              "cargo_profile": "release",
+              "features": [],
+              "kind": "example",
+              "name": "floppy_fps",
+              "package": "machine_loop"
+            },
+            "compiler": {
+              "LLVM version": "23.1.5",
+              "commit-hash": "20ddd01716a87c0fcf06ae4752d85a4abc15bcdf",
+              "release": "1.100.1"
+            },
+            "linker": null,
+            "rustflags": [
+              "-C",
+              "link-arg=/STACK:8388608"
+            ],
+            "target": "x86_64-pc-windows-msvc"
+          }
         }
       },
       "runtime": {},
       "evidence": [
         {
           "case_id": "FL-FPS-09",
-          "report": ".agent/tmp/final-performance-calibration/calibration-one/final-performance/run-mk3c2vay/performance.json",
-          "sha256": "b3f6491a9f600b75c4f8d34eb0db92bee5ad6cc678cfb6518b59e21e84c9ce14"
-        },
-        {
-          "case_id": "FL-FPS-09",
-          "report": ".agent/tmp/final-performance-calibration/calibration-two/final-performance/run-wd53boi9/performance.json",
-          "sha256": "7254885146e8c1a5943da74224c3570cd184ceb21e1f0e7514977858df539ea1"
+          "report": ".agent/tmp/native-release-pgo/direct-calibration/performance/run-cyqya90d/performance.json",
+          "sha256": "e6a770a59d23a7f89f0d8676ff4114e10d40a44039a808fdeeb034f91ee3d94a",
+          "profile_sha256": "11279564f36aa14a9eb5b13b7785724d6d6960397da82e6f198dac794b22e69f"
         }
       ]
     },
@@ -623,9 +722,9 @@
     },
     "FL-FPS-11": {
       "approved": true,
-      "approval": "final-performance-verification/approval-2026-12-06",
+      "approval": "The engineer approved the measured Windows MSVC PGO readings on 2026-12-13 and their use in the existing references on 2026-12-14.",
       "unit": "fields/s",
-      "fps": 179.0263175896996,
+      "fps": 232.20481461235997,
       "tolerance": 0.05,
       "inputs": {
         "platform": "native",
@@ -653,19 +752,38 @@
           "horizon_ns": 24000000000,
           "minimum_window_ns": 1000000000,
           "unit": "fields/s"
+        },
+        "pgo": {
+          "mode": "profile-use",
+          "settings": {
+            "artifact": {
+              "cargo_profile": "release",
+              "features": [],
+              "kind": "example",
+              "name": "floppy_fps",
+              "package": "machine_loop"
+            },
+            "compiler": {
+              "LLVM version": "23.1.5",
+              "commit-hash": "20ddd01716a87c0fcf06ae4752d85a4abc15bcdf",
+              "release": "1.100.1"
+            },
+            "linker": null,
+            "rustflags": [
+              "-C",
+              "link-arg=/STACK:8388608"
+            ],
+            "target": "x86_64-pc-windows-msvc"
+          }
         }
       },
       "runtime": {},
       "evidence": [
         {
           "case_id": "FL-FPS-11",
-          "report": ".agent/tmp/final-performance-calibration/calibration-one/final-performance/run-mk3c2vay/performance.json",
-          "sha256": "b3f6491a9f600b75c4f8d34eb0db92bee5ad6cc678cfb6518b59e21e84c9ce14"
-        },
-        {
-          "case_id": "FL-FPS-11",
-          "report": ".agent/tmp/final-performance-calibration/calibration-two/final-performance/run-wd53boi9/performance.json",
-          "sha256": "7254885146e8c1a5943da74224c3570cd184ceb21e1f0e7514977858df539ea1"
+          "report": ".agent/tmp/native-release-pgo/direct-calibration/performance/run-cyqya90d/performance.json",
+          "sha256": "e6a770a59d23a7f89f0d8676ff4114e10d40a44039a808fdeeb034f91ee3d94a",
+          "profile_sha256": "11279564f36aa14a9eb5b13b7785724d6d6960397da82e6f198dac794b22e69f"
         }
       ]
     },
@@ -735,9 +853,9 @@
     },
     "FL-FPS-13": {
       "approved": true,
-      "approval": "final-performance-verification/approval-2026-12-06",
+      "approval": "The engineer approved the measured Windows MSVC PGO readings on 2026-12-13 and their use in the existing references on 2026-12-14.",
       "unit": "fields/s",
-      "fps": 210.48148046783228,
+      "fps": 261.4197266327932,
       "tolerance": 0.05,
       "inputs": {
         "platform": "native",
@@ -765,19 +883,38 @@
           "horizon_ns": 24000000000,
           "minimum_window_ns": 1000000000,
           "unit": "fields/s"
+        },
+        "pgo": {
+          "mode": "profile-use",
+          "settings": {
+            "artifact": {
+              "cargo_profile": "release",
+              "features": [],
+              "kind": "example",
+              "name": "floppy_fps",
+              "package": "machine_loop"
+            },
+            "compiler": {
+              "LLVM version": "23.1.5",
+              "commit-hash": "20ddd01716a87c0fcf06ae4752d85a4abc15bcdf",
+              "release": "1.100.1"
+            },
+            "linker": null,
+            "rustflags": [
+              "-C",
+              "link-arg=/STACK:8388608"
+            ],
+            "target": "x86_64-pc-windows-msvc"
+          }
         }
       },
       "runtime": {},
       "evidence": [
         {
           "case_id": "FL-FPS-13",
-          "report": ".agent/tmp/final-performance-calibration/calibration-one/final-performance/run-mk3c2vay/performance.json",
-          "sha256": "b3f6491a9f600b75c4f8d34eb0db92bee5ad6cc678cfb6518b59e21e84c9ce14"
-        },
-        {
-          "case_id": "FL-FPS-13",
-          "report": ".agent/tmp/final-performance-calibration/calibration-two/final-performance/run-wd53boi9/performance.json",
-          "sha256": "7254885146e8c1a5943da74224c3570cd184ceb21e1f0e7514977858df539ea1"
+          "report": ".agent/tmp/native-release-pgo/direct-calibration/performance/run-cyqya90d/performance.json",
+          "sha256": "e6a770a59d23a7f89f0d8676ff4114e10d40a44039a808fdeeb034f91ee3d94a",
+          "profile_sha256": "11279564f36aa14a9eb5b13b7785724d6d6960397da82e6f198dac794b22e69f"
         }
       ]
     },

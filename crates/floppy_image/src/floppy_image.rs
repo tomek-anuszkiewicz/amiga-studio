@@ -138,18 +138,3 @@ pub fn prepare_tracks_with_format(
         DiskImageFormat(image.format()),
     ))
 }
-
-/// Compare packed bits and timing against a completely validated source.
-/// A live track with exceptional pulses cannot match prepared source media.
-pub fn prepared_tracks_match_adf(
-    tracks: &[PreparedTrack],
-    bytes: &[u8],
-    standard: VideoStandard,
-) -> Result<bool, String> {
-    let image = Image::parse(bytes)?;
-    let count = SevenCckGrid::new(standard).bit_count;
-    Ok(tracks.len() == TRACKS_PER_DISK
-        && tracks.iter().enumerate().all(|(surface, track)| {
-            track.matches(&image.prepare_track(surface, bytes, count), count)
-        }))
-}

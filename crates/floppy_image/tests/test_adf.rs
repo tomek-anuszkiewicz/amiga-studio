@@ -6,15 +6,18 @@ mod common;
 mod packed_disk;
 #[path = "../../machine_loop/tests/floppy_media_dma/patterns.rs"]
 mod patterns;
+#[path = "support/prepared_tracks.rs"]
+mod prepared_tracks;
 
 use common::spin_to_index;
 use drive::ScheduledFloppy;
 use floppy_image::{
-    mfm::decode_amiga_sector, prepare_tracks, prepared_tracks_match_adf, DiskImageFormat,
-    PreparedTrack, RecordedTrack, VideoStandard, FORMATTED_DISK_BYTES,
+    mfm::decode_amiga_sector, prepare_tracks, DiskImageFormat, PreparedTrack, RecordedTrack,
+    VideoStandard, FORMATTED_DISK_BYTES,
 };
 use machine_loop::floppy as drive;
 use packed_disk::prepared_disk;
+use prepared_tracks::prepared_tracks_match_adf;
 
 #[test]
 fn sector_and_gap_clock_joins_follow_a_final_payload_one() {

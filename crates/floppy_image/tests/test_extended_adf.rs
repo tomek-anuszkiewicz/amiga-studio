@@ -4,6 +4,8 @@ mod common;
 mod extended_adf;
 #[path = "support/packed_disk.rs"]
 mod packed_disk;
+#[path = "support/prepared_tracks.rs"]
+mod prepared_tracks;
 #[path = "support/track_recording.rs"]
 mod track_recording;
 
@@ -11,12 +13,12 @@ use common::capture;
 use config::VideoStandard;
 use drive::ScheduledFloppy;
 use floppy_image::{
-    mfm::decode_amiga_sector, prepare_tracks, prepare_tracks_with_format,
-    prepared_tracks_match_adf, validate_adf, DiskImageFormat, PreparedTrack, RecordedTrack,
-    FORMATTED_DISK_BYTES, MAX_ADF_BYTES,
+    mfm::decode_amiga_sector, prepare_tracks, prepare_tracks_with_format, validate_adf,
+    DiskImageFormat, PreparedTrack, RecordedTrack, FORMATTED_DISK_BYTES, MAX_ADF_BYTES,
 };
 use machine_loop::floppy as drive;
 use packed_disk::{apply_snapshot, prepared_disk};
+use prepared_tracks::prepared_tracks_match_adf;
 use track_recording::{bit, next_index, nominal_index, read_one_turn, set_bit};
 
 use extended_adf::{image, malformed_images};

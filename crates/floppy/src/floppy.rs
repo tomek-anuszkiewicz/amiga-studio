@@ -7,7 +7,7 @@
 mod media;
 mod motion;
 mod schedule;
-pub use media::{nominal_turn_cck, seven_cck_bit_count, Track, TrackTiming, WRITE_CELL_CCK};
+pub use media::{nominal_turn_cck, seven_cck_bit_count, Track, TrackTiming};
 pub use schedule::ScheduledFloppy;
 mod recording;
 use recording::Recording;

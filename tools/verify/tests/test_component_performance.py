@@ -5,7 +5,7 @@ from pathlib import Path
 import subprocess
 import sys
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import component_performance as components
@@ -37,17 +37,28 @@ class ComponentInventoryTests(unittest.TestCase):
             '{"reason":"compiler-artifact","target":{"name":"earlier","kind":["bench"]},'
             '"executable":"earlier","profile":{}}',
             '{"reason":"compiler-artifact","target":{"name":"bench_instructions","kind":["bench"]},'
-            '"executable":"roundtrip","profile":{"opt_level":"3"}}',
+            '"executable":"roundtrip","features":[],"profile":{"opt_level":"3"}}',
             '{"reason":"build-finished","success":true}',
         ])
         result = subprocess.CompletedProcess([], 0, stdout, "")
-        with patch.object(components, "command", return_value=result) as command:
-            binary, profile = components.build_target("cpu_tests", "bench_instructions")
+        identity = {"pgo": {"mode": "profile-use", "profile_sha256": "a" * 64}}
+        pgo = Mock(target="fixture-target", settings={"artifact": {
+            "name": "bench_instructions", "kind": "bench", "features": [],
+        }}, environment={"CARGO_ENCODED_RUSTFLAGS": "-C\x1fprofile-use=fixture.profdata"})
+        pgo.artifact_identity.return_value = identity
+        with (patch.object(components, "prepare_native_pgo", return_value=pgo) as select,
+              patch.object(components, "command", return_value=result) as command):
+            binary, profile, recorded = components.build_target("cpu_tests", "bench_instructions")
+        select.assert_called_once_with(components.REPO_ROOT, package="cpu_tests", kind="bench",
+                                       name="bench_instructions", cargo_profile="bench",
+                                       provisional_profiles=None)
         command.assert_called_once_with([
             "cargo", "bench", "--locked", "--no-run", "-p", "cpu_tests", "--bench", "bench_instructions",
-            "--message-format=json-render-diagnostics",
-        ])
-        self.assertEqual((binary, profile), (Path("roundtrip"), {"opt_level": "3"}))
+            "--message-format=json", "--target", "fixture-target",
+        ], env=pgo.environment)
+        selected = components.REPO_ROOT / "roundtrip"
+        pgo.artifact_identity.assert_called_once_with(selected)
+        self.assertEqual((binary, profile, recorded), (selected, {"opt_level": "3"}, identity))
 
     def test_artifact_directory_does_not_change_build_compatibility(self):
         with patch.dict(os.environ, {"CARGO_TARGET_DIR": "new-output"}, clear=True):

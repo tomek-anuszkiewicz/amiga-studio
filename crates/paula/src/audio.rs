@@ -12,7 +12,7 @@ mod output;
 use output::AudioOutput;
 pub use output::{StereoSample, AUDIO_RING_BUFFER_CAPACITY, AUDIO_SAMPLE_RATE};
 
-pub const MAX_VOLUME: u8 = 64;
+const MAX_VOLUME: u8 = 64;
 pub const MASK_VOLUME_REGISTER: u16 = 0x007f;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

@@ -27,8 +27,9 @@ def acceptance_band(case_id, row):
     maximum = finite_decimal(row.get("upper_percent"))
     if not -100 < minimum < 0 < maximum:
         raise ValueError(f"{case_id} has an invalid time-per-unit acceptance band.")
-    if case_id == CPU_CASE and (minimum, maximum) != (-10, 10):
-        raise ValueError(f"{case_id} requires the approved inclusive ±10% band.")
+    approved_percent = 10 if case_id == CPU_CASE else 5
+    if (minimum, maximum) != (-approved_percent, approved_percent):
+        raise ValueError(f"{case_id} requires the approved inclusive ±{approved_percent}% band.")
     baseline = finite_decimal(row.get("reference_ns"))
     if baseline <= 0:
         raise ValueError(f"{case_id} requires a positive reference time per unit.")

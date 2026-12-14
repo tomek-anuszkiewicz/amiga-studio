@@ -4,10 +4,11 @@ import json
 from pathlib import Path
 import subprocess
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from fps import execution
 from fps.floppy_fps.native import engine
+from contracts.fixtures import PROFILE_SHA256
 
 
 class FloppyNativeEngineTests(unittest.TestCase):
@@ -16,22 +17,33 @@ class FloppyNativeEngineTests(unittest.TestCase):
         artifacts = [
             {"reason": "compiler-artifact", "target": {"name": "mixed_load_fps", "kind": ["example"]},
              "executable": str(executable.with_name("mixed_load_fps"))},
-            {"reason": "compiler-artifact", "target": {"name": "floppy_fps", "kind": ["example"]},
+            {"reason": "compiler-artifact", "target": {"name": "floppy_fps", "kind": ["example"]}, "features": [],
              "executable": str(executable)},
             {"reason": "compiler-artifact", "target": {"name": "floppy_fps", "kind": ["bin"]},
              "executable": str(Path("build") / "floppy_fps")},
         ]
         stdout = "\n".join(json.dumps(artifact) for artifact in artifacts).encode("utf-8")
         build = subprocess.CompletedProcess([], 0, stdout, b"")
-        with patch.object(execution.subprocess, "run", return_value=build) as run:
+        identity = {"pgo": {"mode": "profile-use", "profile_sha256": PROFILE_SHA256}}
+        pgo = Mock(target="fixture-target", settings={"artifact": {
+            "name": "floppy_fps", "kind": "example", "features": [],
+        }}, environment={"CARGO_ENCODED_RUSTFLAGS": "-C\x1fprofile-use=fixture.profdata"})
+        pgo.artifact_identity.return_value = identity
+        with (patch.object(execution, "prepare_native_pgo", return_value=pgo) as select,
+              patch.object(execution.subprocess, "run", return_value=build) as run):
             result = engine.build_example()
 
+        select.assert_called_once_with(execution.REPO_ROOT, package="machine_loop", kind="example",
+                                       name="floppy_fps", cargo_profile="release", features=(),
+                                       provisional_profiles=None)
         run.assert_called_once_with(
             ["cargo", "build", "--locked", "--release", "-p", "machine_loop",
-             "--example", "floppy_fps", "--message-format=json-render-diagnostics"],
-            cwd=execution.REPO_ROOT, env=None, timeout=execution.BUILD_TIMEOUT, capture_output=True,
+             "--example", "floppy_fps", "--message-format=json", "--target", "fixture-target"],
+            cwd=execution.REPO_ROOT, env=pgo.environment, timeout=execution.BUILD_TIMEOUT, capture_output=True,
         )
-        self.assertEqual(result, executable)
+        selected = (execution.REPO_ROOT / executable).resolve()
+        pgo.artifact_identity.assert_called_once_with(selected)
+        self.assertEqual(result, (selected, identity))
 
     def test_native_engine_passes_the_workload_and_decodes_the_sample(self):
         executable = Path("build") / "examples" / "floppy_fps"
@@ -40,5 +52,5 @@ class FloppyNativeEngineTests(unittest.TestCase):
             result = engine.measure(executable, "ejected_spinning")
 
         command.assert_called_once_with([str(executable), "ejected_spinning", "--peak"],
-                                        timeout=execution.SAMPLE_TIMEOUT, windows_process_tree=True)
+                                        env=None, timeout=execution.SAMPLE_TIMEOUT, windows_process_tree=True)
         self.assertEqual(result, observations)

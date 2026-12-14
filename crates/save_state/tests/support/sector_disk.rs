@@ -118,12 +118,18 @@ fn decode_sector(bytes: &[u8; SECTOR_BYTES - 8], surface: u8) -> Option<(usize, 
 
 /// Observe complete fast-cell sectors using the track's physical transitions.
 pub fn payloads(track: &Track, clock_hz: u32, surface: u8) -> [Option<[u8; 512]>; 11] {
+    payloads_from_pulses(clock_hz, surface, |tick| track.pulse_at(tick, clock_hz))
+}
+
+pub fn payloads_from_pulses(
+    clock_hz: u32,
+    surface: u8,
+    pulse_at: impl Fn(u32) -> bool,
+) -> [Option<[u8; 512]>; 11] {
     let turn = clock_hz / 5;
     let mut sectors = [None; 11];
     let mut duplicate = [false; 11];
-    let pulses: Vec<_> = (0..turn)
-        .map(|tick| track.pulse_at(tick, clock_hz))
-        .collect();
+    let pulses: Vec<_> = (0..turn).map(pulse_at).collect();
     let pulse = |tick: u32| pulses[(tick % turn) as usize];
     let mut sync = [0u32; 7];
     for tick in 0..turn {

@@ -6,7 +6,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from contracts.fixtures import SOURCE, case, prepared_with
+from contracts.fixtures import PROFILE_SHA256, SOURCE, case, native_build_artifact, prepared_with
 from fps import execution, field_trace, observations, peak, reference, selection
 from fps.floppy_fps import suite
 
@@ -124,14 +124,15 @@ class FloppyFpsTests(unittest.TestCase):
               patch.object(suite, "wasm_build_settings", return_value={"target": "wasm32"}),
               patch.object(peak, "game_desktop"),
               patch.object(peak, "browser_preflight", side_effect=lambda _, **settings: settings),
-              patch.object(peak.floppy_native_engine, "build_example", return_value=native_engine) as build_engine,
-              patch.object(execution, "build_game", return_value=native_game) as build_game,
+              patch.object(peak.floppy_native_engine, "build_example",
+                           return_value=native_build_artifact(native_engine)) as build_engine,
+              patch.object(execution, "build_game", return_value=native_build_artifact(native_game)) as build_game,
               patch.object(execution, "build_browser_game", return_value=dist) as build_package,
               patch.object(execution.Artifacts, "web", return_value=(dist, "hash")) as build_web):
             prepared = peak.prepare(directory / "run", cases, calibration=True)
         self.assertEqual(prepared.setup_errors, {})
-        build_engine.assert_called_once_with()
-        build_game.assert_called_once_with()
+        build_engine.assert_called_once_with(provisional_profiles=None, training=None)
+        build_game.assert_called_once_with(provisional_profiles=None, training=None)
         self.assertEqual({call.args[0] for call in build_web.call_args_list}, {execution.WEB_FLOPPY})
         self.assertEqual([call.args[:3] for call in build_package.call_args_list], [
             (directory / "run" / "FL-FPS-04", "FL-FPS-04", suite.FIXTURES / "read.adf"),
@@ -168,8 +169,8 @@ class FloppyFpsTests(unittest.TestCase):
     def test_native_floppy_game_compares_library_peak_and_rejects_manual_reference(self):
         temporary = Path(self.enterContext(tempfile.TemporaryDirectory()))
         cases = {
-            case("FL-FPS-02"): (137.98825441174432, 138),
-            case("FL-FPS-06"): (131.34504228728986, 131),
+            case("FL-FPS-02"): (172.8262750283415, 173),
+            case("FL-FPS-06"): (171.40489933001612, 171),
         }
         records, digest = reference.load(peak.REFERENCE_PATHS[selection.FLOPPY_FPS])
         prepared = prepared_with(cases, temporary, references=records)
@@ -177,6 +178,8 @@ class FloppyFpsTests(unittest.TestCase):
         for item, (approved_fps, fixture_fps) in cases.items():
             record = records[item.id]
             inputs = deepcopy(record["inputs"])
+            pgo = inputs.pop("pgo")
+            inputs["artifact"] = {"pgo": {**pgo, "profile_sha256": PROFILE_SHA256}}
             self.assertEqual(inputs["workload"]["boot_mode"], execution.NATIVE_LIBRARY_BOOT_MODE)
             self.assertEqual(record["fps"], approved_fps)
             self.assertEqual(record["tolerance"], 0.05)

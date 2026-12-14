@@ -10,7 +10,7 @@ from unittest.mock import patch
 
 from kickstarts.rom_checksum_fixture import ALTERED_ROM, MATCHING_ROM, write_manifest
 
-from contracts.fixtures import case, mixed_game, prepared_with, SOURCE
+from contracts.fixtures import PROFILE_SHA256, SOURCE, case, mixed_game, native_build_artifact, prepared_with
 from fps import execution, field_trace, observations, peak, reference, selection
 from fps.mixed_load_fps import suite
 
@@ -18,7 +18,7 @@ from .fixtures import supply_rom
 
 
 def manual_boot_reference(record, inputs):
-    manual_inputs = deepcopy(inputs)
+    manual_inputs = deepcopy(reference.compatibility(inputs))
     manual_inputs["workload"]["boot_mode"] = "manual-setup-df0"
     return {**record, "inputs": manual_inputs}
 
@@ -42,6 +42,8 @@ class MixedLoadFpsTests(unittest.TestCase):
         self.assertEqual(record["inputs"]["workload"]["boot_mode"], "library-start-df0")
 
         inputs = {**record["inputs"], "workload": workload}
+        pgo = inputs.pop("pgo")
+        inputs["artifact"] = {"pgo": {**pgo, "profile_sha256": PROFILE_SHA256}}
         manual_record = manual_boot_reference(record, inputs)
         prepared = prepared_with((item,), directory, references={item.id: manual_record})
         prepared.setups[item] = peak.CaseSetup(directory / "candidate.exe", adf, None, inputs)
@@ -71,7 +73,8 @@ class MixedLoadFpsTests(unittest.TestCase):
                   patch.object(peak, "source_identity", return_value=SOURCE),
                   patch.object(execution, "build_settings", return_value={"profile": "release"}),
                   patch.object(execution, "build_game") as game_build,
-                  patch.object(peak.mixed_native_engine, "build_example", return_value=fixture) as engine_build):
+                  patch.object(peak.mixed_native_engine, "build_example",
+                               return_value=native_build_artifact(fixture)) as engine_build):
                 prepared = peak.prepare(root / f"result-{index}", (game, engine), calibration=True)
                 with patch.object(prepared, "native_measurement") as measure:
                     result = prepared.run_case(game)
@@ -83,7 +86,7 @@ class MixedLoadFpsTests(unittest.TestCase):
             self.assertIsNone(result["inputs"])
             self.assertIsNone(result["peak"])
             self.assertIn(engine, prepared.setups)
-            engine_build.assert_called_once_with()
+            engine_build.assert_called_once_with(provisional_profiles=None, training=None)
             game_build.assert_not_called()
 
     def test_browser_package_reports_a_peak_and_rejects_a_manual_reference(self):

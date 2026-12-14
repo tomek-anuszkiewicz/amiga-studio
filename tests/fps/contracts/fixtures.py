@@ -47,6 +47,12 @@ FPS_CASES = (
 
 NS = field_trace.SECOND_NS
 SOURCE = {"revision": "a" * 40, "worktree_sha256": "b" * 64, "dirty": True}
+PROFILE_SHA256 = "c" * 64
+
+
+def native_build_artifact(executable, *, profile_sha256=PROFILE_SHA256):
+    pgo = {"profile_sha256": profile_sha256, "mode": "profile-use", "settings": {"target": "fixture-target"}}
+    return executable, {"sha256": execution.sha256(executable), "cargo_lock_sha256": "d" * 64, "pgo": pgo}
 
 
 def case(name):

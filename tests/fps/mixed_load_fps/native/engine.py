@@ -1,6 +1,5 @@
 """Run the Mixed Load FPS benchmark and archive its original measurement."""
 
-import hashlib
 import json
 import re
 from pathlib import Path
@@ -11,38 +10,40 @@ import tempfile
 import time
 
 from tools.artifacts.verification_case_report import run_reported
+from tools.native_pgo import prepare_native_pgo
 from tools.repository import REPO_ROOT
 
-from ...execution import SAMPLE_TIMEOUT, command, find_executable, local_build_overrides
+from ...execution import SAMPLE_TIMEOUT, build_native, command, local_build_overrides, native_artifact, native_build_command
 
 NATIVE_MIXED_LOAD_FPS_WORKER = "--_native-mixed-load-fps"
-
-BUILD = ("cargo", "build", "--locked", "--release", "-p", "machine_loop",
-         "--example", "mixed_load_fps", "--message-format=json-render-diagnostics")
+PACKAGE, KIND, EXAMPLE = "machine_loop", "example", "mixed_load_fps"
 
 
-def build_example():
-    return Path(find_executable(command(BUILD, build_wasm=False)))
+def build_example(*, provisional_profiles=None, training=None):
+    return build_native(PACKAGE, KIND, EXAMPLE, provisional_profiles=provisional_profiles, training=training)
 
 
-def measure(executable):
-    return json.loads(command([str(executable), "peak"], timeout=SAMPLE_TIMEOUT, windows_process_tree=True))
+def measure(executable, *, env=None):
+    return json.loads(command([str(executable), "peak"], env=env,
+                              timeout=SAMPLE_TIMEOUT, windows_process_tree=True))
 
 
-def read_metrics(output):
+def read_metrics(output, mode):
     # Native stdout consists of per-series console lines followed by one JSON object.
     start = output.find("\n{\n")
     if start == -1:
         return None
     value, _ = json.JSONDecoder().raw_decode(output[start + 1:])
-    if value.get("mode") != "bench":
+    if value.get("mode") != mode:
         return None
     return value
 
 
 def run(arguments, archive, *, report_artifact=False):
     archive.phase("build", arguments=arguments)
-    build = subprocess.run(BUILD, cwd=REPO_ROOT, capture_output=True, text=True, encoding="utf-8",
+    pgo = prepare_native_pgo(REPO_ROOT, package=PACKAGE, kind=KIND, name=EXAMPLE, cargo_profile="release")
+    build = subprocess.run([*native_build_command(PACKAGE, KIND, EXAMPLE, ()), "--target", pgo.target],
+                           cwd=REPO_ROOT, env=pgo.environment, capture_output=True, text=True, encoding="utf-8",
                            errors="replace")
     if build.returncode and local_build_overrides():
         print(f"FPS build exited {build.returncode} with local release overrides.", file=sys.stderr)
@@ -58,12 +59,14 @@ def run(arguments, archive, *, report_artifact=False):
             archive.record_error(error)
     if build.returncode:
         return build.returncode
-    executable = find_executable(build.stdout)
+    executable, build_identity = native_artifact(build.stdout, pgo)
     if report_artifact:
-        with Path(executable).open("rb") as stream:
-            digest = hashlib.file_digest(stream, "sha256").hexdigest()
-        print(f"[INFO] Mixed Load FPS executable SHA-256: {digest}", flush=True)
-    command = [executable, "bench", *arguments]
+        print(f"[INFO] Mixed Load FPS executable SHA-256: {build_identity['sha256']}", flush=True)
+    if arguments[:1] in (["audit"], ["bench"]):
+        mode, *options = arguments
+    else:
+        mode, options = "bench", arguments
+    command = [str(executable), mode, *options]
     identity = dict(suite="machine_loop", id="mixed_load_fps", attempt=1)
     archive.phase("measurement", command=command)
     with tempfile.TemporaryDirectory(prefix="mixed-load-fps-") as temporary:
@@ -91,7 +94,7 @@ def run(arguments, archive, *, report_artifact=False):
             return code
         text = log.read_text(encoding="utf-8", errors="replace")
         try:
-            metrics = read_metrics(text)
+            metrics = read_metrics(text, mode)
         except ValueError as error:
             archive.record_error(error)
             metrics = None
@@ -107,10 +110,10 @@ def run(arguments, archive, *, report_artifact=False):
                       outcome="failed" if code else "passed", detail=detail, stack=None,
                       artifact=archive.link(output), metric_units={"series_seconds": "seconds",
                       "milliseconds_per_field": "ms per field", "fields_per_second": "fields per second"},
-                      native=metrics, displayed_series=series)
+                      native=metrics, displayed_series=series, build=build_identity)
         archive.event("counts", selected=1, started=1, completed=1)
         if metrics is None and not code:
-            archive.record_error("The original benchmark emitted no readable native metrics")
+            archive.record_error("The native run emitted no readable metrics")
     return code
 
 

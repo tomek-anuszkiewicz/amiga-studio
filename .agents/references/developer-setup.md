@@ -33,13 +33,11 @@ the installation.
 <a id="1-build-run"></a><a id="1-build--run"></a><a id="1-zero-setup-build-execution"></a>
 ## 1. Build & Run
 
-For runnable exports with Docker, see
-[Run the Emulator](../../README.md#run-the-emulator).
-
-Use Python 3.11 or later. For native builds, use the standard Stable Rust toolchain
-from [rustup.rs](https://rustup.rs). For the shared-memory browser build, use
-Nightly with `rust-src`, the Wasm target and Trunk. Both frontends run without
-the documentation database services.
+Use Python 3.11 or later and install Rust through [Rustup](https://rustup.rs).
+The Windows MSVC release needs the compiler and target qualified for the
+stored profile. The shared-memory browser build uses Nightly with `rust-src`,
+the Wasm target and Trunk. Both frontends run without the documentation
+database services. [Native application prerequisites](../../docs/developers.md#native-application)
 
 Install Nextest 0.9.123 or later for ordinary Rust verification and coverage.
 
@@ -55,15 +53,16 @@ The verifier runs doctests with Cargo and rustdoc on the native toolchain.
 <a id="standalone-native-gui-release"></a>
 ### Standalone Native GUI (Release)
 
-Run the optimized native GUI (Developer Studio & Interactive Debugger):
+Build and launch the Windows MSVC release. It includes Game View and Developer
+Studio.
+
 ```powershell
 python tools/app.py native run
 ```
 
-> To build the standalone release binary without running it immediately:
-> ```powershell
-> python tools/app.py native build
-> ```
+To build the executable and print its path, run `python tools/app.py native build`.
+Pass `--profile dev` to either command for a debug build.
+[Native build and launch commands](../../docs/developers.md#native-application)
 
 <a id="webassembly-browser-canvas-trunk"></a>
 ### WebAssembly Browser Canvas (Trunk)

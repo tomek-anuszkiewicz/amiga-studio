@@ -6,6 +6,10 @@ use machine_loop::denise::frame_builder::allocate_exchange_buffer;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, TryLockError};
 
+#[cfg(all(target_arch = "wasm32", feature = "browser-test-observation"))]
+#[path = "../../tests/support/browser_video_observation.rs"]
+mod browser_video_observation;
+
 /// The first interlaced field awaiting a consecutive complementary parity.
 #[derive(Debug, Default)]
 pub(crate) struct InterlacedPair {
@@ -129,15 +133,6 @@ impl VideoExchange {
                 last_write: 1,
             }),
         }
-    }
-
-    #[cfg(all(target_arch = "wasm32", feature = "browser-test-observation"))]
-    pub(crate) fn observe_publication(&self) -> Result<(usize, Option<FrameInfo>), String> {
-        let slots = self
-            .slots
-            .lock()
-            .map_err(|_| "Picture storage is poisoned".to_string())?;
-        Ok((slots.ready.len(), slots.last_publication))
     }
 
     pub(crate) fn take_writer_contention(&self) -> bool {

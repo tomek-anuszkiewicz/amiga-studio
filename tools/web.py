@@ -1,13 +1,11 @@
 """Build and serve a self-contained Amiga 500 Player."""
 
 import argparse
-import csv
 import errno
 from functools import partial
 from hashlib import sha256
 from http import HTTPStatus
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
-import io
 import json
 import os
 from pathlib import Path
@@ -146,37 +144,7 @@ def allow_local_output(path):
         raise ValueError("Put a selected game's output outside the checkout or in a Git-ignored directory.")
 
 
-def docker_mount(source, target, *, readonly=False):
-    fields = ["type=bind", f"source={source}", f"target={target}"]
-    if readonly:
-        fields.append("readonly")
-    content = io.StringIO(newline="")
-    csv.writer(content, lineterminator="").writerow(fields)
-    return content.getvalue()
-
-
-def docker_build(scratch, game, features, receipt):
-    image_file = scratch / "image-id"
-    run_child(["docker", "buildx", "build", "--platform", "linux/amd64", "--target", "web-tools",
-               "--load", "--iidfile", str(image_file), "."])
-    image = image_file.read_text(encoding="utf-8").strip()
-    command = ["docker", "run", "--rm", "--mount", docker_mount(scratch, "/out")]
-    if os.name != "nt":
-        command += ["--user", f"{os.getuid()}:{os.getgid()}"]
-    if game is not None:
-        command += ["--mount", docker_mount(game.parent, "/library", readonly=True)]
-    command += [image, "python3", "tools/web.py", "build"]
-    if game is not None:
-        command += [f"/library/{game.name}"]
-    command += ["--output", "/out/site"]
-    if features:
-        command += ["--features", features]
-    if receipt:
-        command += ["--receipt", "/out/receipt.json"]
-    run_child(command)
-
-
-def build_site(destination, *, game=None, features=None, engine=None, docker=False, receipt=None):
+def build_site(destination, *, game=None, features=None, engine=None, receipt=None):
     if game is not None:
         if not game.is_dir():
             raise ValueError(f"Game directory does not exist: {game}")
@@ -191,16 +159,13 @@ def build_site(destination, *, game=None, features=None, engine=None, docker=Fal
         scratch = Path(stage)
         site = scratch / "site"
         package_receipt = scratch / "receipt.json" if receipt else None
-        if docker:
-            docker_build(scratch, game, features, receipt)
+        if engine is not None:
+            trunk_build(site, engine=engine)
         else:
-            if engine is not None:
-                trunk_build(site, engine=engine)
-            else:
-                frame = scratch / "game.frame"
-                prepare_game(game if game is not None else DEFAULT_GAME, frame, package_receipt)
-                trunk_build(site, features=features, frame=frame)
-                normalize_site(site)
+            frame = scratch / "game.frame"
+            prepare_game(game if game is not None else DEFAULT_GAME, frame, package_receipt)
+            trunk_build(site, features=features, frame=frame)
+            normalize_site(site)
         if not (site / "index.html").is_file():
             raise ValueError("The browser build did not produce index.html.")
         document = None
@@ -237,13 +202,7 @@ class IsolatedFiles(SimpleHTTPRequestHandler):
         super().end_headers()
 
 
-def serve_site(directory, port, *, docker=False):
-    if docker:
-        environment = {**os.environ, "AMIGA_WEB_DIR": str(directory), "AMIGA_WEB_PORT": str(port)}
-        if port:
-            print(f"http://127.0.0.1:{port}/", flush=True)
-        run_child(["docker", "compose", "-f", "tools/docker/compose.yaml", "up", "web"], env=environment)
-        return
+def serve_site(directory, port):
     handler = partial(IsolatedFiles, directory=directory)
     host = "127.0.0.1"
     try:
@@ -267,7 +226,6 @@ def add_package_arguments(parser):
     parser.add_argument("game", metavar="GAME_DIR", nargs="?", type=Path,
                         help="native Library game directory (default: Disk Patrol)")
     parser.add_argument("--output", type=Path, help="directory for the completed site")
-    parser.add_argument("--docker", action="store_true", help="build inside Docker")
 
 
 def main(arguments):
@@ -291,7 +249,7 @@ def main(arguments):
     engine_example = getattr(options, "engine_example", None)
     receipt = getattr(options, "receipt", None)
     if bool(engine_config) != bool(engine_example) or (
-        engine_config and (options.game or options.docker or options.features or receipt)
+        engine_config and (options.game or options.features or receipt)
     ):
         parser.error("An engine build takes both engine options and its own output directory.")
     if receipt and options.game is None:
@@ -308,9 +266,9 @@ def main(arguments):
         if options.action == "serve" and not 0 <= port <= 65535:
             raise ValueError("Choose a server port between 0 and 65535.")
         build_site(destination, game=game, features=options.features, engine=engine,
-                   docker=options.docker, receipt=receipt.resolve() if receipt else None)
+                   receipt=receipt.resolve() if receipt else None)
         if options.action == "serve":
-            serve_site(destination, port, docker=options.docker)
+            serve_site(destination, port)
         else:
             print(destination)
     except ChildFailed as error:

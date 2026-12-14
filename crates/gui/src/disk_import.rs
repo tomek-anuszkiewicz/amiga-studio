@@ -9,7 +9,7 @@ pub const DISK_EXTENSIONS: &[&str] = &["adf", "zip", "7z"];
 const MAX_ARCHIVE_BYTES: u64 = 64 * 1024 * 1024;
 const MAX_7Z_DECODED_BYTES: u64 = 128 * 1024 * 1024;
 const MAX_7Z_MEMORY_KIB: usize = 32 * 1024;
-pub const MAX_DISK_CHOICES: usize = 64;
+const MAX_DISK_CHOICES: usize = 64;
 
 #[derive(Debug, Clone)]
 pub struct DiskImage {
@@ -66,7 +66,7 @@ fn check_adf_size(size: u64) -> Result<(), String> {
     Ok(())
 }
 
-pub fn check_disk_source_size(filename: &str, size: u64) -> Result<(), String> {
+fn check_disk_source_size(filename: &str, size: u64) -> Result<(), String> {
     let Some(extension) = extension(filename) else {
         return Err("Select an ADF, ZIP or 7z file".into());
     };
@@ -120,7 +120,7 @@ pub fn read_disk_path(path: &std::path::Path) -> DiskSelection {
     }
 }
 
-pub fn decode_disk_source(source: &str, filename: &str, bytes: Vec<u8>) -> DiskSelection {
+fn decode_disk_source(source: &str, filename: &str, bytes: Vec<u8>) -> DiskSelection {
     if let Err(error) = check_disk_source_size(filename, bytes.len() as u64) {
         return DiskSelection::issue(source, &error);
     }

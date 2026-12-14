@@ -1,7 +1,6 @@
 """List component workloads and build their native benchmark targets."""
 
 import hashlib
-import json
 import os
 import re
 import subprocess
@@ -9,6 +8,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+from tools.native_pgo import cargo_artifact, prepare_native_pgo
 from tools.repository import REPO_ROOT
 
 from performance_evidence import sha256
@@ -65,33 +65,32 @@ def inventory(group=None):
     ]
 
 
-def command(args):
+def command(args, *, env=None):
     return subprocess.run(
-        args, cwd=REPO_ROOT, capture_output=True, text=True, encoding="utf-8", errors="replace"
+        args, cwd=REPO_ROOT, env=env, capture_output=True, text=True, encoding="utf-8", errors="replace"
     )
 
 
-def checked_output(args):
-    result = command(args)
+def checked_output(args, *, env=None):
+    result = command(args, env=env)
     if result.returncode:
         raise ValueError(f"{args[0]} exited with code {result.returncode}: {result.stderr.strip()}")
     return result.stdout.strip()
 
 
-def build_target(package, target):
-    lines = checked_output([
+def build_target(package, target, *, provisional_profiles=None, training=None):
+    arguments = [
         "cargo", "bench", "--locked", "--no-run", "-p", package, "--bench", target,
-        "--message-format=json-render-diagnostics",
-    ])
-    artifact = None
-    for line in lines.splitlines():
-        message = json.loads(line)
-        if (message["reason"] == "compiler-artifact" and message["target"]["name"] == target
-                and "bench" in message["target"]["kind"]):
-            artifact = message
-    if not artifact or not artifact["executable"]:
-        raise ValueError(f"Cargo did not report the {target} executable")
-    return Path(artifact["executable"]), artifact["profile"]
+        "--message-format=json",
+    ]
+    if training is not None:
+        return training.build(package, "bench", target, "bench", (), arguments)
+    pgo = prepare_native_pgo(REPO_ROOT, package=package, kind="bench", name=target, cargo_profile="bench",
+                             provisional_profiles=provisional_profiles)
+    output = checked_output([*arguments, "--target", pgo.target], env=pgo.environment)
+    artifact = cargo_artifact(output, pgo.settings)
+    binary = (REPO_ROOT / artifact["executable"]).resolve()
+    return binary, artifact["profile"], pgo.artifact_identity(binary)
 
 
 def build_overrides_present():

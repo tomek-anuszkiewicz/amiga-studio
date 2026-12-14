@@ -10,6 +10,7 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
@@ -126,11 +127,15 @@ class AcquisitionContractTests(unittest.TestCase):
         self.addCleanup(patcher.stop)
         return patcher.start()
 
-    def build(self, package, target):
+    def build(self, package, target, *, provisional_profiles=None, training=None):
         self.events.append(("build", package, target))
-        return self.binary, {"opt_level": "3"}
+        digest = "a" * 64 if provisional_profiles is None else provisional_profiles["a" * 64].sha256
+        return self.binary, {"opt_level": "3"}, {
+            "sha256": peak.sha256(self.binary), "cargo_lock_sha256": "b" * 64,
+            "pgo": {"mode": "profile-use", "profile_sha256": digest, "settings": {"target": "fixture-target"}},
+        }
 
-    def benchmark(self, binary, operation, case_id, directory):
+    def benchmark(self, binary, operation, case_id, directory, *, env=None):
         self.assertEqual(binary, self.binary)
         self.events.append((operation, case_id))
         workload = {
@@ -170,6 +175,7 @@ class AcquisitionContractTests(unittest.TestCase):
         self.assertEqual(evidence["functional_checks"], "passed")
         self.assertEqual(evidence["source"], self.source)
         self.assertEqual(evidence["peak"]["ns_per_unit"], 2_500_000)
+        self.assertEqual(evidence["inputs"]["artifact"]["pgo"]["profile_sha256"], "a" * 64)
         self.assertTrue(Path(evidence["manifest"]).is_file())
         self.assertTrue(Path(evidence["trace"]).is_file())
         self.assertEqual(evidence, json.loads((Path(evidence["trace"]).parent / "result.json").read_bytes()))
@@ -183,15 +189,16 @@ class AcquisitionContractTests(unittest.TestCase):
         for case in cases:
             inputs = prepared.evidence_inputs(case)
             reference["cases"][case] = reference_record(deepcopy(inputs["workload"]), inputs["environment"])
-            reference["cases"][case]["reference_ns"] = ns
+            limit = 10 if case == CPU else 5
+            reference["cases"][case].update(reference_ns=ns, lower_percent=-limit, upper_percent=limit)
         return reference
 
     def test_unavailable_target_leaves_the_later_target_available(self):
-        def build(package, target):
+        def build(package, target, **kwargs):
             if package == "cpu_tests":
                 self.events.append(("build", package, target))
                 raise ValueError("first target unavailable")
-            return self.build(package, target)
+            return self.build(package, target, **kwargs)
 
         with patch.object(peak, "build_target", side_effect=build):
             prepared = peak.prepare(self.root / "target-failed", [CPU, CHIP], calibration=True)
@@ -287,6 +294,25 @@ class AcquisitionContractTests(unittest.TestCase):
         Path(prior["trace"]).write_bytes(b"modified")
         with self.assertRaisesRegex(ValueError, "retained trace changed"):
             accept.compare_case(CPU, prior)
+
+    def test_provisional_profile_uses_same_approval_but_requires_fresh_observations(self):
+        calibration = peak.prepare(self.root / "calibration", [CPU, CHIP], calibration=True)
+        prior = calibration.run_case(CPU)
+        reference = self.reference_from(calibration, [CPU, CHIP])
+        reference["cases"][CHIP]["upper_percent"] = 6
+        write_report(self.reference, reference)
+        provisional = {"a" * 64: SimpleNamespace(sha256="c" * 64)}
+        checked = peak.prepare(self.root / "checked", [CPU, CHIP], provisional_profiles=provisional)
+        with self.assertRaisesRegex(ValueError, "no compatible verified observations"):
+            checked.compare_case(CPU, prior)
+        cpu = checked.run_case(CPU)
+        self.assertEqual(cpu["verdict"], "passed")
+        self.assertEqual(cpu["inputs"]["artifact"]["pgo"]["profile_sha256"], "c" * 64)
+        self.assertEqual(cpu["inputs"]["environment"], prior["inputs"]["environment"])
+        self.assertEqual(cpu["reference"]["sha256"], peak.sha256(self.reference))
+        chip = checked.run_case(CHIP)
+        self.assertEqual(chip["verdict"], "unverified")
+        self.assertIn("approved inclusive ±5% band", chip["reason"])
 
     def test_compare_run_recomputes_each_component_and_keeps_failures_in_scope(self):
         run = self.root / "aggregate"

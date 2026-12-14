@@ -45,11 +45,11 @@ python tools/verify/verify.py runner gui -- --scenario mixed_load_fps --output .
 ## Measure or Inspect Activity
 
 ```powershell
-cargo run --release -p machine_loop --example mixed_load_fps -- audit --output .agent/tmp/mixed-load-fps/audit
-cargo run --locked --release -p machine_loop --example mixed_load_fps -- bench --output .agent/tmp/mixed-load-fps/bench
+python tools/verify/verify.py --_native-mixed-load-fps audit --output .agent/tmp/mixed-load-fps/audit
+python tools/verify/verify.py --_native-mixed-load-fps bench --output .agent/tmp/mixed-load-fps/bench
 ```
 
-Use `--ntsc` for NTSC. Set the measurement interval with `--warmup N`, `--fields N`,
+Both commands build the example with the stored native profile. Use `--ntsc` for NTSC. Set the measurement interval with `--warmup N`, `--fields N`,
 and `--series N`. The `--help` flag explains the defaults. Both modes start with
 32 warmup fields by default. Audit then observes one series of 32 fields. Bench
 measures three series of 120 fields. Both modes count fields when the Agnus

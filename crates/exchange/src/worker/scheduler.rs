@@ -12,6 +12,10 @@ use crate::shared::storage::{PendingMedia, PreparedMedia};
 use std::sync::atomic::Ordering;
 use std::sync::TryLockError;
 
+#[cfg(all(target_arch = "wasm32", feature = "browser-test-observation"))]
+#[path = "../../tests/support/browser_worker_observation.rs"]
+mod browser_worker_observation;
+
 #[cfg(all(test, not(target_arch = "wasm32")))]
 #[path = "../../tests/support/test_host_runtime_storage_notification.rs"]
 mod test_host_runtime_storage_notification;
@@ -94,55 +98,8 @@ impl WorkerLoop {
     }
 
     #[cfg(all(target_arch = "wasm32", feature = "browser-test-observation"))]
-    pub(crate) fn observe_browser_owner(&self, quick_restore: bool) -> Result<String, String> {
-        if quick_restore {
-            return self
-                .last_quick_restore
-                .clone()
-                .unwrap_or_else(|| Err("No progress restore has completed".into()));
-        }
-        super::browser_owner_observation::capture(&self.owner)
-    }
-
-    #[cfg(all(target_arch = "wasm32", feature = "browser-test-observation"))]
-    pub(crate) fn observe_video(&self, ports: &WorkerPorts) -> Result<String, String> {
-        let boxes = ports
-            .commands
-            .0
-            .mailboxes
-            .lock()
-            .map_err(|_| "Command storage is poisoned".to_string())?;
-        let queued = boxes.commands.iter().any(|work| {
-            matches!(
-                work,
-                CommandWork::Request(HostRequest {
-                    command: HostCommand::CurrentPicture { .. },
-                    ..
-                })
-            )
-        });
-        let picture = ports.pictures.0.video.observe_publication()?;
-        self.diagnostic.capture(&self.owner, queued, picture)
-    }
-
-    #[cfg(all(target_arch = "wasm32", feature = "browser-test-observation"))]
-    pub(crate) fn observe_df0_track_zero(&self) -> Result<Vec<u32>, String> {
-        super::browser_owner_observation::df0_track_zero(&self.owner)
-    }
-
-    #[cfg(all(target_arch = "wasm32", feature = "browser-test-observation"))]
-    pub(crate) fn observe_guest_disk_read(&self) -> Result<String, String> {
-        super::browser_owner_observation::guest_disk_read(&self.owner)
-    }
-
-    #[cfg(all(target_arch = "wasm32", feature = "browser-test-observation"))]
     pub(crate) fn arm_emulation_failure(&mut self) {
         self.owner.arm_emulation_failure();
-    }
-
-    #[cfg(all(target_arch = "wasm32", feature = "browser-test-observation"))]
-    pub(crate) fn overlap_state(&self) -> (HostStatus, bool) {
-        (self.owner.status(), self.owner.game_overlapping())
     }
 
     pub(crate) fn tick(

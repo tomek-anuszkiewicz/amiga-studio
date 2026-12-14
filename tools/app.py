@@ -1,14 +1,15 @@
 """Build and run the native Studio or the browser Player."""
 
 import argparse
-import json
 import subprocess
 import sys
 
 from web import REPO_ROOT, add_package_arguments
 
+sys.path.insert(0, str(REPO_ROOT))
+from tools.native_release import build_native
 
-NATIVE_BINARY = "amiga-studio"
+
 WEB_LAUNCHER = REPO_ROOT / "tools/web.py"
 
 
@@ -16,32 +17,8 @@ def exit_status(returncode):
     return returncode if returncode >= 0 else 128 - returncode
 
 
-def build_native(profile):
-    command = [
-        "cargo", "build", "-p", "gui", "--bin", NATIVE_BINARY,
-        "--profile", profile, "--message-format=json-render-diagnostics",
-    ]
-    result = subprocess.run(
-        command, cwd=REPO_ROOT, stdout=subprocess.PIPE, encoding="utf-8", errors="replace",
-    )
-    if result.returncode:
-        return exit_status(result.returncode), None
-
-    for line in result.stdout.splitlines():
-        if not line.startswith("{"):
-            continue
-        message = json.loads(line)
-        if message.get("reason") == "compiler-artifact" and message.get("executable"):
-            target = message["target"]
-            if target["name"] == NATIVE_BINARY and "bin" in target["kind"]:
-                return 0, (REPO_ROOT / message["executable"]).resolve()
-    raise ValueError(f"Cargo did not report the {NATIVE_BINARY} executable.")
-
-
 def native(action, profile, launch_arguments):
-    status, executable = build_native(profile)
-    if status:
-        return status
+    executable = build_native(REPO_ROOT, profile=profile)
     if action == "build":
         print(executable)
         return 0
@@ -55,8 +32,6 @@ def browser(options):
         command.append(str(options.game.resolve()))
     if options.output:
         command.extend(("--output", str(options.output.resolve())))
-    if options.docker:
-        command.append("--docker")
     if options.action == "run" and options.port is not None:
         command.extend(("--port", str(options.port)))
     return exit_status(subprocess.run(command, cwd=REPO_ROOT).returncode)
@@ -106,6 +81,8 @@ def main(arguments):
         return browser(options)
     except KeyboardInterrupt:
         return 130
+    except subprocess.CalledProcessError as error:
+        return exit_status(error.returncode)
     except (OSError, ValueError) as error:
         print(error, file=sys.stderr)
         return 1

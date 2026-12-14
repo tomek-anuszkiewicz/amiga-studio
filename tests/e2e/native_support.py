@@ -10,29 +10,12 @@ import time
 
 
 ROOT = Path(__file__).resolve().parents[2]
-NATIVE_BUILD = [
-    "cargo", "build", "--release", "--locked", "-p", "gui", "--bin", "amiga-studio",
-    "--message-format=json-render-diagnostics",
-]
+sys.path.insert(0, str(ROOT))
+from tools.native_release import build_native as build_application
 
 
 def build_native(*, features=("native-app-tests",)):
-    command = [*NATIVE_BUILD]
-    if features:
-        command.extend(("--features", ",".join(features)))
-    result = subprocess.run(command, cwd=ROOT, stdout=subprocess.PIPE,
-                            encoding="utf-8", errors="replace")
-    binary = None
-    for line in result.stdout.splitlines():
-        message = json.loads(line)
-        if message["reason"] == "compiler-message":
-            print(message["message"]["rendered"] or message["message"]["message"], file=sys.stderr)
-        if message["reason"] == "compiler-artifact" and message["target"]["name"] == "amiga-studio":
-            binary = message.get("executable")
-    result.check_returncode()
-    if binary is None:
-        raise ValueError("Cargo did not report the native test executable")
-    return ROOT / binary
+    return build_application(ROOT, features=features, locked=True)
 
 
 def evidence_directory(name):
