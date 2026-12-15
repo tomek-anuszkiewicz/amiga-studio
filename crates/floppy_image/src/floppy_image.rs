@@ -8,11 +8,10 @@ pub mod mfm;
 mod track;
 
 use adf::complete_sectors;
+pub use config::floppy_geometry::SevenCckGrid;
+pub use config::VideoStandard;
 use extended_adf::{project_raw_bits, raw_collision, write_raw_track, EntryKind};
 use image::{Format, Image};
-use track::SevenCckGrid;
-
-pub use config::VideoStandard;
 pub use track::{PreparedTrack, RecordedTrack};
 
 const TRACKS_PER_DISK: usize = 160;
@@ -46,24 +45,25 @@ impl DiskImageFormat {
         if surface >= TRACKS_PER_DISK {
             return Err("The recorded surface is outside the disk geometry".into());
         }
-        let grid = SevenCckGrid::new(recording.standard);
-        grid.validate(recording)?;
+        let grid = SevenCckGrid::new(recording.standard.color_clock_hz());
+        let bit_count = grid.bit_count();
+        recording.validate(grid)?;
         match (&self.0, Image::parse(bytes)?) {
             (Format::Ordinary, Image::Ordinary) => Ok(apply_sector_payloads(
                 bytes,
                 surface,
                 complete_sectors(
-                    grid.impulses(recording),
+                    recording.impulses(grid),
                     surface as u8,
-                    grid.turn_cck,
-                    grid.bit_count,
+                    grid.turn_cck(),
+                    bit_count,
                 ),
             )),
             (Format::Extended(original), Image::Extended(entries)) => {
                 let entry = entries
                     .get(surface)
                     .ok_or("The current UAE-1ADF has no descriptor for the recorded surface")?;
-                let normalized = EntryKind::Raw(grid.bit_count);
+                let normalized = EntryKind::Raw(bit_count);
                 let current_kind = entry.kind();
                 let mounted_kind = original.get(surface).copied().unwrap_or(EntryKind::Raw(0));
                 if current_kind != mounted_kind && current_kind != normalized {
@@ -74,12 +74,12 @@ impl DiskImageFormat {
                 let mut payload = project_raw_bits(
                     recording.packed_bits,
                     recording.exceptional_positions,
-                    grid.turn_cck,
-                    grid.bit_count,
+                    grid.turn_cck(),
+                    bit_count,
                 )
                 .map_err(|bit| raw_collision(surface, bit))?;
                 let current = entry.data(bytes);
-                let tail = grid.bit_count % u8::BITS;
+                let tail = bit_count % u8::BITS;
                 let last = payload.len() - 1;
                 if tail != 0 {
                     if let Some(&old) = current.get(last) {
@@ -89,7 +89,7 @@ impl DiskImageFormat {
                 if current_kind == normalized && current.starts_with(&payload) {
                     return Ok(false);
                 }
-                write_raw_track(bytes, entry, surface, grid.bit_count, &payload).map(|()| true)
+                write_raw_track(bytes, entry, surface, bit_count, &payload).map(|()| true)
             }
             _ => Err("The bound disk image format changed during recording".into()),
         }
@@ -115,7 +115,7 @@ fn apply_sector_payloads(
 
 impl Image {
     fn prepare_tracks(&self, bytes: &[u8], standard: VideoStandard) -> Vec<PreparedTrack> {
-        let count = SevenCckGrid::new(standard).bit_count;
+        let count = SevenCckGrid::new(standard.color_clock_hz()).bit_count();
         (0..TRACKS_PER_DISK)
             .map(|surface| self.prepare_track(surface, bytes, count))
             .collect()

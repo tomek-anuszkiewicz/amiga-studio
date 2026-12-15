@@ -8,6 +8,7 @@ pub mod big_array;
 pub mod chip_ram;
 pub mod dmal;
 mod fatal;
+pub mod floppy_geometry;
 pub mod mutation;
 pub mod registers;
 

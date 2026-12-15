@@ -322,6 +322,129 @@ fn acknowledge(track: &CompletedTrack) -> HostCommand {
 }
 
 #[test]
+fn successful_disk_completion_leaves_a_later_guest_recording_open() {
+    use crate::test_support::indexed_sector_write;
+
+    let (_, mut first_write) = indexed_sector_write(0, &[0x93; 512], 0);
+    let (data, second_write) = indexed_sector_write(1, &[0x93; 512], 8192);
+    first_write.truncate(first_write.len() - 2);
+    first_write.extend([
+        0x08, 0x39, 0x00, 0x01, 0x00, 0xdf, 0xf0, 0x1f, // BTST #1,$DFF01F (DSKBLK)
+        0x67, 0xf6, // BEQ.S to BTST until Paula finishes the first DMA
+        0x10, 0x39, 0x00, 0xbf, 0xdd, 0x00, // Clear CIA-B's INDEX latch
+        0x08, 0x39, 0x00, 0x04, 0x00, 0xbf, 0xdd, 0x00, // BTST #4,$BFDD00 (INDEX)
+        0x67, 0xf6, // Wait for the next turn before changing heads
+    ]);
+    let mut guest = vec![
+        0x13, 0xfc, 0x00, 0xff, 0x00, 0xbf, 0xd3, 0x00, // Enable CIA-B port B outputs
+        0x13, 0xfc, 0x00, 0x7f, 0x00, 0xbf, 0xd1,
+        0x00, // Set motor level before selecting DF0
+    ];
+    guest.extend(first_write);
+    guest.extend(second_write);
+    let mut session = debugger::DebuggerSession::new();
+    session.load_binary(0x2000, &data, false).unwrap();
+    session.load_binary(0x10000, &guest, true).unwrap();
+    let mut owner = MachineOwner::from_debugger(session, ViewMode::Developer);
+    owner.mount_raw_recording_fixture();
+    let untouched = owner.live_recording_impulses(1);
+    let mut worker = WorkerLoop::new(owner);
+    let (mut front, ends) = queues(Wake::new(|_| {}));
+    let ports = &ends.ports;
+    let initial = worker.owner.status();
+    front
+        .commands
+        .try_send(initial.request(1, HostCommand::Run))
+        .unwrap();
+    let mut tick = 0;
+    let mut advance = |worker: &mut WorkerLoop| {
+        tick += 1;
+        worker.tick(ports, f64::from(tick) * 0.02, || 0.0);
+        take_matching(
+            &mut ports.events.0.mailboxes.lock().unwrap().events,
+            |event| matches!(event, HostEvent::Frontend(FrontendEvent::CompletedTrack(_))),
+        )
+    };
+
+    let first = (0..160)
+        .find_map(|_| {
+            let events = advance(&mut worker);
+            if events.is_empty() {
+                return None;
+            }
+            let [HostEvent::Frontend(FrontendEvent::CompletedTrack(track))]: [HostEvent; 1] =
+                events.try_into().unwrap_or_else(|events: Vec<_>| {
+                    panic!("Expected one initial recording, saw {}", events.len())
+                })
+            else {
+                panic!("Expected an initial recording");
+            };
+            Some(track)
+        })
+        .expect("The guest should complete its first disk write");
+    assert_eq!(
+        (first.drive(), first.surface(), first.sequence()),
+        (0, 0, 1)
+    );
+    assert_eq!(first.binding(), Some(DiskBindingId(1)));
+
+    let partial = (0..96)
+        .find_map(|_| {
+            assert!(advance(&mut worker).is_empty());
+            let pulses = worker.owner.live_recording_impulses(1);
+            (worker.owner.recording_gate_open() && pulses != untouched).then_some(pulses)
+        })
+        .expect("The second guest write should change the track while its gate is open");
+    let opened = worker.owner.status();
+    assert!(opened.drives[0].write_access);
+    front
+        .commands
+        .try_send(opened.request(0, acknowledge(&first)))
+        .unwrap();
+
+    let mut open_at_later_field = false;
+    let mut finished = Vec::new();
+    for _ in 0..64 {
+        let events = advance(&mut worker);
+        let status = worker.owner.status();
+        assert!(status.drives[0].write_access);
+        if worker.owner.recording_gate_open() {
+            open_at_later_field |= status.field_number > opened.field_number;
+            assert!(
+                events.is_empty(),
+                "Exchange published {} track(s) while the second write gate was still open",
+                events.len()
+            );
+        } else if !events.is_empty() {
+            finished = events;
+            break;
+        }
+    }
+    assert!(
+        open_at_later_field,
+        "The second write should remain open past a field boundary after acknowledgement"
+    );
+    let [HostEvent::Frontend(FrontendEvent::CompletedTrack(second))] = finished.as_slice() else {
+        panic!("Expected one complete recording after the second write gate closed");
+    };
+    assert_eq!(
+        (second.drive(), second.surface(), second.sequence()),
+        (0, 1, 2)
+    );
+    assert_eq!(second.mount_id(), first.mount_id());
+    assert_eq!(second.binding(), first.binding());
+    let complete = impulses(second);
+    assert!(
+        complete != partial,
+        "The write should continue after the acknowledgement"
+    );
+    assert!(
+        complete == worker.owner.live_recording_impulses(1),
+        "The completed track should contain every pulse from the live track at physical closure"
+    );
+}
+
+#[test]
 fn a_guest_extended_field_keeps_ordered_recordings_until_field_end() {
     use machine_loop::emulator_loop::MAX_FRAME_SLICE_CCK;
 

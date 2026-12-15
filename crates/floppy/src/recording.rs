@@ -2,8 +2,9 @@
 
 use std::{collections::BTreeMap, sync::OnceLock};
 
-use crate::media::{empty_bits, get_bit, nominal_turn_cck, packed_bytes, set_bit, TrackSpare};
+use crate::media::{empty_bits, get_bit, packed_bytes, set_bit, TrackSpare};
 use crate::{FloppyController, FloppyDrive, Track, HEADS_PER_DISK};
+use config::floppy_geometry::nominal_turn_cck;
 use config::FLOPPY_DRIVE_COUNT;
 
 // Size the recording and physical reserves for two fields of up to 72,000 CCK each.

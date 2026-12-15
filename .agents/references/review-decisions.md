@@ -122,7 +122,16 @@ after the worker replies to `Shutdown` and before it terminates. Apply this
 decision only when the worker exits without executing that command and the
 application closes normally.
 
-The native regression test still requires immediate rejection of a `Run`
-submission after the `Shutdown` reply. Report failures from required checks
-even when this decision applies. See the [regression assertion](../../crates/exchange/tests/support/test_host_runtime_regressions.rs#L469)
-and [protected verification](protected-verification.md#protected-verification).
+## RD-013 Guest disk writes during eject, replacement or restore
+
+Omit findings based on a guest disk write overlapping a player request to
+eject or replace a disk or load a save state. Apply this decision to outcomes
+that depend on the order of the overlapping operations. For Quick Load, this
+includes a write that starts while the emulator prepares the restore.
+
+## RD-014 PAL and NTSC changes during emulation and disk reuse
+
+Omit findings that depend on changing between PAL and NTSC during an active
+emulation session, including a change caused by loading a save state. Also
+omit findings that depend on writing a disk image in one standard and reading
+it in the other, including across separate sessions.

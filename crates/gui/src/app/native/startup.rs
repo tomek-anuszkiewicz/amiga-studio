@@ -6,6 +6,7 @@ use crate::host_commands::ViewMode;
 use crate::player::PlayerScreen;
 use crate::runtime::AppHost;
 use exchange::Startup;
+use std::path::PathBuf;
 use std::time::Instant;
 
 pub const APPLICATION_TITLE: &str = "Amiga 500 Developer Studio";
@@ -77,14 +78,26 @@ impl EmulatorApp {
         Self::with_file_picker(cc, FilePicker::default())
     }
 
+    /// Initializes the native application with floppy reports next to the profile settings.
+    pub fn with_profile_directory(cc: &eframe::CreationContext<'_>, directory: PathBuf) -> Self {
+        Self::with_native_storage(cc, FilePicker::default(), Some(directory))
+    }
+
     /// Initializes the native application with the supplied file picker.
     pub fn with_file_picker(cc: &eframe::CreationContext<'_>, file_picker: FilePicker) -> Self {
+        Self::with_native_storage(cc, file_picker, eframe::storage_dir(APPLICATION_ID))
+    }
+
+    fn with_native_storage(
+        cc: &eframe::CreationContext<'_>,
+        file_picker: FilePicker,
+        data_directory: Option<PathBuf>,
+    ) -> Self {
         let mut app = Self {
             file_picker,
             ..Self::default()
         };
-        app.host
-            .enable_floppy_log(eframe::storage_dir(APPLICATION_ID));
+        app.host.enable_floppy_log(data_directory);
         app.host.enable_native_gamepads();
         let zoom = cc.egui_ctx.zoom_factor();
         app.game_appearance.zoom_factor = zoom;

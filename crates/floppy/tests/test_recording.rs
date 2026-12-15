@@ -5,8 +5,9 @@ mod magnetic_storage;
 #[path = "support/recording_before.rs"]
 mod recording_before;
 
+use config::floppy_geometry::SevenCckGrid;
 use config::VideoStandard;
-use drive::{seven_cck_bit_count, ScheduledFloppy, Track};
+use drive::{ScheduledFloppy, Track};
 use floppy as drive;
 use magnetic_storage::magnetic_storage_bytes;
 use recording_before::track_before;
@@ -38,7 +39,7 @@ fn full_turns_and_same_clock_side_change_and_reset_fit_the_atomic_reservation() 
     for standard in [VideoStandard::Pal, VideoStandard::Ntsc] {
         let hz = standard.color_clock_hz();
         let turn = hz / 5;
-        let cells = seven_cck_bit_count(hz);
+        let cells = SevenCckGrid::new(hz).bit_count();
         let packed = cells.div_ceil(8) as usize;
         let exact_track = match standard {
             VideoStandard::Pal => 88_673,

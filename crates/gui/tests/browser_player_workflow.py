@@ -1565,7 +1565,18 @@ def check_progress_quota(page, client, url, output, disk_id, *, opened_by_script
         assert resumed["generation"] == paused["generation"]
         assert page.evaluate("adfTransactions.puts") == 1
         assert browser_record(page, "progress", [GAME_ID, "quick"]) is None
-        return {"cause": "QuotaExceededError", "running": True, "closed": False, "committed": False}
+
+        assert resumed["snapshot"]["state"]["cpu"]["d"][0] == 0x19, "The guest was not waiting for fire"
+        page.keyboard.down("z")  # Default port 2 joystick fire.
+        try:
+            # The guest sets this marker when it sees fire, before arming disk DMA.
+            fired = wait_for_video(page, lambda sample: sample["running"] and sample["d0"] == 0x37,
+                                   "waiting for the guest to receive joystick fire after the failed Quick Save")
+            assert fired["generation"] == resumed["generation"]
+        finally:
+            page.keyboard.up("z")
+        return {"cause": "QuotaExceededError", "running": True, "closed": False, "committed": False,
+                "guest_fire_received": True}
     finally:
         if not page.is_closed():
             client.send("Storage.overrideQuotaForOrigin", {"origin": origin})

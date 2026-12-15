@@ -3,7 +3,7 @@
 use exchange::commands::{CompletedTrack, MediaPrepared, ReadMedia, StorageFailure};
 use exchange::machine_config::VideoStandard;
 use exchange::media::{DiskSource, PreparedDisk, PreparedTrack};
-use floppy_image::{DiskImageFormat, RecordedTrack};
+use floppy_image::{DiskImageFormat, RecordedTrack, SevenCckGrid};
 
 #[cfg(target_arch = "wasm32")]
 mod browser;
@@ -79,8 +79,8 @@ fn apply_recording(
         .into_iter()
         .find(|standard| standard.color_clock_hz() == track.clock_hz())
         .ok_or("Unsupported video standard in completed disk recording")?;
-    let turn = video.color_clock_hz() / 5;
-    if track.turn_cck() != turn || track.bit_count() != turn / 7 {
+    let grid = SevenCckGrid::new(video.color_clock_hz());
+    if track.turn_cck() != grid.turn_cck() || track.bit_count() != grid.bit_count() {
         return Err("The recording geometry does not match the video standard".into());
     }
     format.apply_recorded_track(

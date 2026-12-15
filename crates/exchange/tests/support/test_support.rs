@@ -38,7 +38,7 @@ pub fn completed_track(
     packed_bits: Vec<u8>,
     exceptional_positions: Vec<u32>,
 ) -> crate::commands::CompletedTrack {
-    let turn_cck = machine_loop::floppy::nominal_turn_cck(clock_hz);
+    let grid = config::floppy_geometry::SevenCckGrid::new(clock_hz);
     crate::commands::CompletedTrack {
         mount_id: mount.mount_id,
         binding: Some(mount.binding),
@@ -48,8 +48,8 @@ pub fn completed_track(
         disk_id: mount.disk_id,
         surface,
         clock_hz,
-        turn_cck,
-        bit_count: turn_cck / 7,
+        turn_cck: grid.turn_cck(),
+        bit_count: grid.bit_count(),
         packed_bits,
         exceptional_positions,
     }

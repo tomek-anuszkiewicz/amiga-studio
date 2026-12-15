@@ -16,18 +16,16 @@ $env:PYTHONPATH = (Resolve-Path .agent/tmp/e2e/python).Path
 python tools/verify/verify.py test e2e run case NATIVE-INPUT-01
 ```
 
-The driver makes its own copy of the bundled Disk Patrol Library. It moves the
-ordinary Player settings aside for the duration of the test, then checks that
-they match their initial state after the Player closes. The printed evidence
-directory contains cropped game images, observed ship body coordinates relative
-to the crop, and cleanup results. The case uses ordinary 1× playback and a
-fixed 1× image scale. The idle captures show changing scenery and a stationary
-orange ship body. A further capture shows the body to the right on the same row
-while the key is held.
+The driver gives the Player a temporary settings directory with
+`--profile-dir` and creates a separate copy of the bundled Disk Patrol Library.
+It selects that copy through **Configurations** and checks that the choice
+was saved in the temporary profile. The driver checks the ordinary settings
+for changes and removes its temporary files after closing the Player. If an
+interrupted run leaves the Player open, close it before retrying. Each run
+creates a fresh profile and Library.
 
-If an interrupted run leaves a settings guard, the next run stops. Keep the
-Player closed while recovering the settings. In the Windows Roaming AppData
-folder, inspect `amiga-studio/native-input-01-settings`. If it contains
-`original-data`, preserve any test-created `amiga-studio/data` separately and
-move `original-data` back to `amiga-studio/data`. Resolve the interrupted run
-before removing the guard and retrying.
+The printed evidence directory contains cropped game images, observed ship
+body coordinates relative to the crop, and cleanup results. The case uses
+ordinary 1× playback and a fixed 1× image scale. The idle captures show changing
+scenery and a stationary orange ship body. A further capture shows the body to
+the right on the same row while the key is held.

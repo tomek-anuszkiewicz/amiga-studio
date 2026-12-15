@@ -1,4 +1,5 @@
-use crate::drive::{nominal_turn_cck, MagneticRecording};
+use crate::drive::MagneticRecording;
+use config::floppy_geometry::nominal_turn_cck;
 
 /// Read pulses before the first write sample, after any track normalization.
 /// The gate records prior values inside its arc and leaves the rest unchanged.

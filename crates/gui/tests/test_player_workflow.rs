@@ -508,70 +508,95 @@ fn library_draft_startup_disks_do_not_change_the_paused_session() {
 }
 
 #[test]
-fn library_load_state_restores_selected_games_save_instead_of_active_game() {
-    use egui_kittest::{kittest::Queryable, Harness};
+fn library_load_state_uses_manual_pause_for_same_and_different_entries() {
+    use egui::accesskit::Role;
+    use egui_kittest::kittest::Queryable;
+
+    const SAVED_D7: u32 = 0x1234_5678;
     let (root, library) = library();
-    let mut app = EmulatorApp::default();
-    app.set_view_mode(ViewMode::ScreenOnly);
-    app.player.native.library_root = Some(root.clone());
-    app.player.catalog.configurations[0].launch.rom = "kick.rom".into();
-    app.start_library_game(library.games[0].clone(), None);
+    let selected = &library.games[0];
+    let mut app = game_app(&root);
+    app.start_library_game(selected.clone(), None);
     common::command(&mut app, HostCommand::Pause);
     common::edit_fixture(
         &mut app,
         HostCommand::Studio(StudioCommand::SetRegister {
             register: exchange::commands::EditRegister::D(7),
-            value: 0x12345678,
+            value: SAVED_D7,
         }),
     );
-    let saved = common::snapshot_json(&mut app);
-    let saved_path = common::persist_save(&library.games[0], &saved).unwrap();
-    app.start_library_game(library.games[1].clone(), None);
-    common::command(&mut app, HostCommand::Pause);
-    let before = common::snapshot(&mut app);
-    app.navigate_player(PlayerScreen::Library);
-    app.player.native.library = GameLibrary::discover(&root).unwrap();
-    app.player.native.selected_game = None;
-    let mut h = Harness::builder()
-        .with_size(egui::vec2(1280.0, 900.0))
-        .build_ui_state(|ui, app: &mut EmulatorApp| app.update_ui(ui), app);
-    common::settle_harness(&mut h);
-    h.get_by_label("one").click_accesskit();
-    common::wait_harness(&mut h, |app| {
-        app.player
-            .native
-            .selected_saves
-            .iter()
-            .any(|save| save.path == saved_path)
-    });
-    assert_eq!(h.state().player.native.selected_saves.len(), 1);
-    assert_eq!(common::snapshot(h.state_mut()), before);
-    let generation = h.state().host.status.generation;
-    h.get_by_label("Load state").click_accesskit();
-    common::wait_harness(&mut h, |app| {
-        app.host.status.running && app.host.status.generation > generation
-    });
-    assert!(h.query_by_label("Replace session").is_none());
-    assert_eq!(
-        h.state()
-            .player
-            .native
-            .active_game
-            .as_ref()
-            .unwrap()
-            .manifest
-            .id,
-        "one"
-    );
-    assert_eq!(h.state().player.screen, PlayerScreen::Session);
-    common::command(h.state_mut(), HostCommand::Pause);
-    let restored = TestSave::from_json(&common::snapshot_json(h.state_mut())).unwrap();
-    assert_eq!(restored.cpu().d_long(7), 0x12345678);
-    assert_eq!(restored.header.association.game_id.as_deref(), Some("one"));
-    assert_eq!(
-        restored.header.association.mounted[0].as_deref(),
-        Some("disk-one")
-    );
+    assert!(app.host.status.manually_paused);
+    let saved_path = common::persist_save(selected, &common::snapshot_json(&mut app)).unwrap();
+    let mut h = session_harness(app);
+
+    for outgoing in &library.games {
+        for manually_paused in [false, true] {
+            h.state_mut().start_library_game(outgoing.clone(), None);
+            common::wait_harness(&mut h, |app| app.host.status.running);
+            assert_eq!(
+                h.state()
+                    .player
+                    .native
+                    .active_game
+                    .as_ref()
+                    .unwrap()
+                    .manifest
+                    .id,
+                outgoing.manifest.id
+            );
+            assert!(!h.state().host.status.manually_paused);
+            if manually_paused {
+                h.get_by_label("Pause").click_accesskit();
+                common::wait_harness(&mut h, |app| !app.host.status.running);
+            }
+            h.get_by_label("Library").click_accesskit();
+            common::wait_harness(&mut h, |app| !app.host.status.running);
+            assert_eq!(h.state().host.status.manually_paused, manually_paused);
+            let before = common::snapshot(h.state_mut());
+            assert_eq!(common::read_cpu(h.state_mut()).d_long(7), 0);
+
+            h.get_by_role_and_label(Role::Button, "one")
+                .click_accesskit();
+            common::wait_harness(&mut h, |app| {
+                app.player
+                    .native
+                    .selected_saves
+                    .iter()
+                    .any(|save| save.path == saved_path)
+            });
+            assert_eq!(h.state().player.native.selected_saves.len(), 1);
+            assert_eq!(common::snapshot(h.state_mut()), before);
+            let generation = h.state().host.status.generation;
+            h.get_by_label("Load state").click_accesskit();
+            common::wait_harness(&mut h, |app| {
+                app.host.status.generation > generation
+                    && app.player.screen == PlayerScreen::Session
+            });
+            let app = h.state();
+            assert_eq!(app.host.status.generation, generation + 1);
+            assert_eq!(
+                app.host.status.running, !manually_paused,
+                "ordinary load from {}, manually paused: {manually_paused}",
+                outgoing.manifest.id
+            );
+            assert_eq!(app.host.status.manually_paused, manually_paused);
+            assert_eq!(
+                app.player.native.active_game.as_ref().unwrap().manifest.id,
+                "one"
+            );
+            assert!(h.query_by_label("Replace session").is_none());
+            if !manually_paused {
+                common::command(h.state_mut(), HostCommand::Pause);
+            }
+            let restored = TestSave::from_json(&common::snapshot_json(h.state_mut())).unwrap();
+            assert_eq!(restored.cpu().d_long(7), SAVED_D7);
+            assert_eq!(restored.header.association.game_id.as_deref(), Some("one"));
+            assert_eq!(
+                restored.header.association.mounted[0].as_deref(),
+                Some("disk-one")
+            );
+        }
+    }
 }
 
 #[test]
@@ -660,7 +685,8 @@ fn library_load_state_uses_the_selected_configuration_when_two_roots_reuse_a_gam
     let generation = h.state().host.status.generation;
     h.get_by_label("Load state").click_accesskit();
     common::wait_harness(&mut h, |app| app.host.status.generation > generation);
-    assert!(h.state().host.status.running);
+    assert!(!h.state().host.status.running);
+    assert!(h.state().host.status.manually_paused);
     assert!(h.query_by_label("Replace session").is_none());
 
     let app = h.state();

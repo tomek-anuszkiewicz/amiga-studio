@@ -1,8 +1,8 @@
 //! Discrete spindle and head motion in color clocks between connector events.
 
-use crate::media::nominal_turn_cck;
 use crate::schedule::PhysicalAction;
-use crate::{FloppyDrive, SPINDLE_STEPS_PER_SECOND, TURNS_PER_SECOND};
+use crate::{FloppyDrive, SPINDLE_STEPS_PER_SECOND};
+use config::floppy_geometry::{nominal_turn_cck, TURNS_PER_SECOND};
 
 const INDEX_STEPS: u32 = 2_000;
 const SPINDLE_STEPS_PER_TURN: u32 = SPINDLE_STEPS_PER_SECOND / TURNS_PER_SECOND;

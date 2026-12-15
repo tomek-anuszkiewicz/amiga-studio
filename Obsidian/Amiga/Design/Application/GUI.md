@@ -6,7 +6,7 @@ category: "Design"
 subsystem: "gui"
 status: "active"
 created: 2026-09-05
-updated: 2026-12-12
+updated: 2026-12-15
 related: ["[egui best practices](../../../../.agents/references/egui-best-practices.md)", "[Debugger.md](Debugger.md)", "[General Architecture.md](../General%20Architecture.md)", "[Keyboard.md](../Keyboard.md)", "[Mouse.md](../Mouse.md)", "[Audio.md](../Audio.md)", "[Denise.md](../Denise.md)", "[RTC.md](../RTC.md)"]
 tracked_paths:
   - "crates/gui"
@@ -42,9 +42,12 @@ Application settings, then click **Save**. Cancel in the directory picker or
 the editor preserves the committed directory. A new writable library supplies
 the **Standard A500** configuration. Library operations require an accessible
 selected directory. If the directory is unavailable, the native app directs the player
-to Configurations. It stores the chosen root, last-used picker directories,
-recent Kickstart import paths and presentation preferences in the current
-user's native application storage. The browser loads the packaged game's
+to Configurations. By default, the app stores the chosen root, last-used
+picker directories, recent Kickstart import paths and presentation preferences
+in the current user's native application storage. Launch
+`amiga-studio --profile-dir <directory>` to read and write settings in that
+directory's `app.ron`. Select the Library through **Configurations** as usual.
+The browser loads the packaged game's
 [configuration](../Configuration.md#named-frontend-configurations) and committed input preferences.
 
 A game references one configuration in its library and owns its ordered disks,
@@ -347,7 +350,8 @@ Game or Studio keeps its run or pause state, and later valid operations can
 proceed.
 
 On desktop, the app appends one text entry for each failed runtime floppy
-recording to `floppy-errors.log` in its per-user application data directory.
+recording to `floppy-errors.log` in the selected profile directory or, by
+default, in its per-user application data directory.
 Each entry records the operation, available drive and disk, cause and known
 publication outcome. The app writes entries in report order independently
 of emulation and game progress. The file keeps successful entries even
@@ -446,8 +450,8 @@ at the current color-clock tick (CCK). Returning to Game restores the live
 CPU if the developer browsed history. After accepting the stopped view switch,
 the GUI requests the exact picture for the incoming view. After an ordinary
 view switch, the destination stays paused until the player chooses Run or Resume. A
-successful Library boot opens Game with playback running. An explicit load
-keeps a prior manual pause.
+successful Library boot opens Game with playback running. An ordinary Library
+load follows the manual pause state when the player chooses **Load**.
 
 Game and Studio accept input and supply fresh samples to an available host
 sound consumer only during acknowledged continuous Run. Guest input and host
@@ -563,8 +567,12 @@ independently of its disk picker directory and the library root. Cancel keeps
 the history. If the remembered folder is absent, the picker uses an existing
 parent or its default.
 
-For a [file restore](SaveState.md#4-file-loading-and-restoration), the worker verifies the recorded ROM
-and opens the current source for each recorded disk. The [firmware catalog specification](../Configuration.md#named-frontend-configurations)
+For a [file restore](SaveState.md#4-file-loading-and-restoration), the worker
+verifies the recorded ROM and requests the source for each recorded disk. The
+application opens each current disk image, prepares its tracks for the saved
+video standard and returns them to the worker. The worker validates the
+prepared media and installs the saved machine and drives together. The
+[firmware catalog specification](../Configuration.md#named-frontend-configurations)
 describes recorded ROM choices and the packaged input settings.
 
 ## Edit input bindings
@@ -700,8 +708,12 @@ worker. The worker reports validation errors in the saved machine or the
 required sources. Other entries remain available. While the worker waits
 for a source or a disk recording to settle, the GUI stays responsive and
 **Pause** can stop the live session. A successful load installs the complete
-state and its drives together. The final reply tells the GUI which session
-was installed and whether the worker resumed or stayed paused.
+state and its drives together. On native Player, if the player had manually
+paused when choosing **Load**, the restored game stays paused. Otherwise it
+starts running. The same rule applies to the current Library entry and a
+different entry. Opening **Library** pauses for navigation and preserves the
+player's manual pause state. The final reply tells the GUI which session was
+installed and whether the worker resumed or stayed paused.
 
 **Save** captures ordinary progress in one action. **Quick save** replaces the
 quick slot after success. **Quick load** opens that slot using the same

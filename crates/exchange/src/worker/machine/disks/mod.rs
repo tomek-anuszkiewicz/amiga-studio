@@ -129,11 +129,15 @@ fn resolve_opened(opened: MediaPrepared) -> Result<OpenDisk, String> {
 impl MachineOwner {
     fn refresh_disk_protection(&mut self) {
         for index in 0..FLOPPY_DRIVE_COUNT {
-            if self.machine.floppy.drive(index).disk_inserted && self.disks.managed[index] {
-                self.machine.floppy.drive_mut(index).write_protected =
-                    self.disks.settling_write_protection[index]
-                        || self.disks.read_only[index]
-                        || !self.disks.write_access(index);
+            let physical = self.machine.floppy.drive(index);
+            if physical.disk_inserted && self.disks.managed[index] {
+                let protected = self.disks.settling_write_protection[index]
+                    || self.disks.read_only[index]
+                    || !self.disks.write_access(index);
+                // A mutable drive edit closes an open recording.
+                if physical.write_protected != protected {
+                    self.machine.floppy.drive_mut(index).write_protected = protected;
+                }
             }
         }
     }

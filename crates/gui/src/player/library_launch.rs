@@ -113,6 +113,7 @@ impl EmulatorApp {
             return;
         }
         let explicit_save = save.is_some();
+        let resume = !self.host.status.manually_paused;
         let continuing = self.continuing_game(&game, explicit_save);
         let current = match game.resolve_current() {
             Ok(current) => current,
@@ -222,7 +223,7 @@ impl EmulatorApp {
                     game_id: game.manifest.id.clone(),
                     ports: configuration.controls.ports.each_ref().map(|p| p.device),
                     quick: quick_load,
-                    resume: !continuing || !self.host.status.manually_paused,
+                    resume,
                 })
             } else {
                 for (drive, id) in association.mounted.iter().enumerate() {

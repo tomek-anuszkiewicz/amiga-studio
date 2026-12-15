@@ -1,8 +1,9 @@
 //! Ordinary DD ADF sector representation and track encoding.
 
 use super::magnetic::{sector_occurrences, sectors_on_track};
-use super::track::{clear_padding, FAST_CELL_CCK};
+use super::track::clear_padding;
 use super::{mfm, FORMATTED_DISK_BYTES, SECTORS_PER_TRACK, SECTOR_DATA_BYTES};
+use config::floppy_geometry::CELL_CCK;
 
 pub const SECTOR_TRACK_BYTES: usize = SECTORS_PER_TRACK * SECTOR_DATA_BYTES;
 
@@ -44,7 +45,7 @@ pub fn complete_sectors(
         positions.map(u64::from),
         surface,
         u64::from(turn_cck),
-        u64::from(FAST_CELL_CCK),
+        u64::from(CELL_CCK),
         bit_count,
     );
     unique_sectors(sectors)

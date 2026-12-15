@@ -7,7 +7,7 @@
 mod media;
 mod motion;
 mod schedule;
-pub use media::{nominal_turn_cck, seven_cck_bit_count, Track, TrackTiming};
+pub use media::{Track, TrackTiming};
 pub use schedule::ScheduledFloppy;
 mod recording;
 use recording::Recording;
@@ -39,7 +39,6 @@ const STATUS_RELEASED: u8 = 0x3C;
 const HEAD_TRAVEL_US: u32 = 3_000;
 const HEAD_SETTLE_US: u32 = 15_000;
 const SIDE_READ_RECOVERY_US: u32 = 100;
-const TURNS_PER_SECOND: u32 = 5;
 const SPINDLE_STEPS_PER_SECOND: u32 = 500_000;
 
 /// Standard Double Density disk geometry constants

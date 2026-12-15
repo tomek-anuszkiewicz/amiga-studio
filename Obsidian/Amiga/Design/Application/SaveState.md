@@ -6,7 +6,7 @@ category: "Design"
 subsystem: "general"
 status: "active"
 created: 2026-08-31
-updated: 2026-12-12
+updated: 2026-12-15
 related: ["[General Architecture.md](../General%20Architecture.md)", "[MemoryBus.md](../MemoryBus.md)", "[CPU Motorola M68000.md](../CPU%20Motorola%20M68000.md)", "[Machine Loop.md](../Machine%20Loop.md)", "[Agnus.md](../Agnus.md)", "[RTC.md](../RTC.md)"]
 tracked_paths:
   - "crates/machine_loop/src/state.rs"
@@ -191,11 +191,14 @@ unchecked request. A read or validation failure rejects the entire load.
 
 Before capturing a manual or quick save, the frontend settles completed
 recordings relevant to source validation. Capture leaves an open gate active.
-Before replacing the drives on load, the frontend settles outstanding
-recordings and reads the current committed sources. The settlement applies
-to the dependent command. While storage is pending, CCKs continue at the
-normal cadence when running, and an independent **Pause** reaches its usual
-stop.
+For a load, the frontend settles outstanding recordings relevant to the
+request and reads the current committed sources. The settlement applies to
+the dependent command. While storage is pending, CCKs continue at the normal
+cadence when running, and an independent **Pause** reaches its usual stop.
+A guest write overlapping a load can commit after the host has prepared
+the source for that disk. This includes a write that starts after the player
+chooses **Quick load** while preparation is pending. The restored drive can
+then use the image prepared before the overlapping write committed.
 
 The host opens every source before the worker installs any of them. The restored
 drives may include a given native physical file or packaged browser disk only
@@ -203,9 +206,15 @@ once, including read-only drives. A duplicate rejects the load. The worker
 installs the validated machine and prepared drives together. The host keeps
 the reservations for the accepted storage bindings.
 Installation advances no CCK and creates no disk insertion edge. A rejected
-load leaves the machine, run state and bindings intact. A successful explicit
-load uses the current run or manual pause intent. The worker applies that
-intent when it installs the state and sends the final reply.
+load leaves the machine, run state and bindings intact. In the browser, a
+successful explicit load uses the current run or manual pause intent. For an
+ordinary native Library load, the Player records whether the player had
+manually paused when they chose **Load**. A successful restore stays paused
+if the player had manually paused and starts running otherwise. The selected
+entry can be the current game or a different game. Opening **Library** pauses
+for navigation and preserves manual pause intent. The save records the machine
+state, and the load takes its pause intent from the Player. The worker applies
+that intent when it installs the state and sends the final reply.
 [Disk outcomes](../Floppy.md#durable-disk-images)
 
 The native in-memory slot outside a Library game also retains samples already
@@ -224,9 +233,9 @@ Ordinary ADF keeps validated sector payloads. Extended ADF can keep the raw
 transitions when they fit the track's bit grid. A failed publication preserves
 the latest committed image. [Recording rules](../Floppy.md#spindle-heads-and-magnetic-recording)
 
-A file load starts with the complete current source and continues its saved
-transfer normally. File saves and full internal snapshots exclude recording
-observations.
+A file load uses the complete image prepared from the current source and
+continues its saved transfer normally. File saves and full internal snapshots
+exclude recording observations.
 
 Each native library game owns a collection of named start states outside its
 `saves/` directory. Each manifest entry has a stable file identity and a
@@ -245,10 +254,10 @@ Ordinary native progress and the two native slots stay local.
 Named start states load only when selected explicitly. They use the same
 restore and play behavior as an ordinary save file. The frontend reports a
 missing matching Kickstart when the player requests a load. The host opens
-the current disk sources. The worker validates the saved state, game and
-media association, and committed input settings and prepares the saved
-drives before replacing a live session. A successful restore uses the captured
-hardware.
+the current disk sources and prepares their tracks. The worker validates the
+saved state, game and media association, prepared tracks and committed input
+settings before installing the saved machine and drives. A successful restore
+uses the captured hardware.
 **Start game** and Game Reset boot with the configured startup assignments.
 
 After restoration, the frontend releases held controls, queues key releases

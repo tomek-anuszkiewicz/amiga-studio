@@ -9,6 +9,7 @@ import shutil
 import stat
 import subprocess
 import sys
+import tempfile
 import time
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -23,6 +24,24 @@ def reject_running_player():
     if any(row and row[0].lower() == "amiga-studio.exe"
            for row in csv.reader(listing.stdout.splitlines())):
         raise RuntimeError("Close every Amiga Studio or Player instance before running this case")
+
+
+@contextmanager
+def exclusive_run():
+    import win32event
+
+    mutex = win32event.CreateMutex(None, False, r"Local\AmigaNativePlayerInputTest")
+    try:
+        acquired = win32event.WaitForSingleObject(mutex, 0)
+        if acquired not in (win32event.WAIT_OBJECT_0, win32event.WAIT_ABANDONED):
+            raise RuntimeError("The Player Right Arrow test is already running")
+        try:
+            reject_running_player()
+            yield
+        finally:
+            win32event.ReleaseMutex(mutex)
+    finally:
+        mutex.Close()
 
 
 def ordinary_storage():
@@ -52,47 +71,6 @@ def storage_snapshot(path):
         raise RuntimeError("Player storage contains a special file")
     with path.open("rb") as stream:
         return entry.st_mtime_ns, hashlib.file_digest(stream, "sha256").digest()
-
-
-@contextmanager
-def separate_settings(data, status):
-    if data.parent.exists() and not data.parent.is_dir():
-        raise RuntimeError("The Player settings parent is not a directory")
-    if data.parent.exists() and data.parent.lstat().st_file_attributes & stat.FILE_ATTRIBUTE_REPARSE_POINT:
-        raise RuntimeError("The Player settings parent is a reparse point")
-    parent_existed = data.parent.exists()
-    data.parent.mkdir(parents=True, exist_ok=True)
-    guard = data.parent / "native-input-01-settings"
-    try:
-        guard.mkdir()
-    except FileExistsError:
-        raise RuntimeError("Player settings guard already exists. Finish the other run or recover its settings first.") from None
-    backup = guard / "original-data"
-    test_data = guard / "test-data"
-    isolated = False
-    try:
-        reject_running_player()
-        before = storage_snapshot(data)
-        status["settings_initially_present"] = before is not None
-        if before is not None:
-            data.rename(backup)
-        isolated = True
-        yield
-    finally:
-        if isolated:
-            reject_running_player()
-            if data.exists():
-                data.rename(test_data)
-            if before is not None:
-                backup.rename(data)
-            if storage_snapshot(data) != before:
-                raise RuntimeError("Ordinary Player settings differ after cleanup")
-            status["settings_restored"] = True
-            if test_data.exists():
-                shutil.rmtree(test_data)
-        guard.rmdir()
-        if not parent_existed:
-            data.parent.rmdir()
 
 
 def wait_until(description, seconds, observe):
@@ -398,23 +376,31 @@ def close_player(process, hwnd):
             process.wait(timeout=5)
 
 
-def main():
-    if sys.platform != "win32":
-        raise RuntimeError("This case requires the Windows desktop")
-    # Check dependencies before separating ordinary Player data.
-    from PIL import ImageGrab
-    from pywinauto import Desktop
-    import win32gui
+def check_profile_library(profile, library, directory):
+    settings = (profile / "app.ron").read_text(encoding="utf-8")
+    # The settings entry stores a RON record inside a RON string.
+    # The generated path suffix distinguishes this Library from every other run.
+    library_suffix = str(library.relative_to(directory.parent)).replace("\\", r"\\\\")
+    if not any(
+        line.lstrip().startswith('"native_player_settings":')
+        and "root:Some(" in line
+        and library_suffix in line
+        for line in settings.splitlines()
+    ):
+        raise AssertionError("The Player did not persist the copied Library in the test profile")
 
-    reject_running_player()
-    executable = build_native(features=())
-    directory = evidence_directory("native-input-01")
-    library = directory / "library"
-    shutil.copytree(ROOT / "tests/browser_demo/library", library)
-    status = {}
+
+def run_profiled_player(executable, directory, status):
+    ordinary = ordinary_storage()
+    before = storage_snapshot(ordinary)
+    status["settings_initially_present"] = before is not None
     try:
-        with separate_settings(ordinary_storage(), status):
-            process = subprocess.Popen([executable, "--game"], cwd=ROOT,
+        with tempfile.TemporaryDirectory(prefix="run-", dir=directory) as workspace:
+            profile = Path(workspace) / "profile"
+            library = Path(workspace) / "library"
+            shutil.copytree(ROOT / "tests/browser_demo/library", library)
+            reject_running_player()
+            process = subprocess.Popen([executable, "--game", "--profile-dir", profile], cwd=ROOT,
                                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             hwnd = None
             try:
@@ -425,8 +411,30 @@ def main():
             finally:
                 close_player(process, hwnd)
                 status["player_closed"] = True
+            check_profile_library(profile, library, directory)
+            status["profile_library_saved"] = True
     finally:
-        (directory / "observations.json").write_text(json.dumps(status, indent=2) + "\n", encoding="utf-8")
+        if storage_snapshot(ordinary) != before:
+            raise RuntimeError("Ordinary Player settings differ after the test")
+        status["ordinary_settings_unchanged"] = True
+
+
+def main():
+    if sys.platform != "win32":
+        raise RuntimeError("This case requires the Windows desktop")
+    # Check dependencies before launching the Player.
+    from PIL import ImageGrab
+    from pywinauto import Desktop
+    import win32gui
+
+    with exclusive_run():
+        executable = build_native(features=())
+        directory = evidence_directory("native-input-01")
+        status = {}
+        try:
+            run_profiled_player(executable, directory, status)
+        finally:
+            (directory / "observations.json").write_text(json.dumps(status, indent=2) + "\n", encoding="utf-8")
     print("Disk Patrol ship stayed still at idle and moved right while Right Arrow was held")
 
 

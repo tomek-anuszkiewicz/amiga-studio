@@ -1,21 +1,12 @@
 //! Packed magnetic surfaces and exact transition positions.
 
-use crate::{FloppyDrive, TURNS_PER_SECOND};
+use crate::FloppyDrive;
+use config::floppy_geometry::{nominal_turn_cck, SevenCckGrid};
 use config::VideoStandard;
 use serde::{Deserialize, Serialize};
 
-const WRITE_CELL_CCK: u32 = 7;
-
 const WRITE_READ_RECOVERY_US: u32 = 1_200;
 const BIT_BYTE_MSB: u8 = 0x80;
-
-pub const fn nominal_turn_cck(clock_hz: u32) -> u32 {
-    clock_hz / TURNS_PER_SECOND
-}
-
-pub const fn seven_cck_bit_count(clock_hz: u32) -> u32 {
-    nominal_turn_cck(clock_hz) / WRITE_CELL_CCK
-}
 
 pub const fn packed_bytes(bits: u32) -> usize {
     bits.div_ceil(u8::BITS) as usize
@@ -98,10 +89,10 @@ impl<'de> Deserialize<'de> for Track {
             } => {
                 let grid = SevenCckGrid::new(*clock_hz);
                 supported_clock(*clock_hz)
-                    && data.len() == packed_bytes(grid.cells)
+                    && data.len() == packed_bytes(grid.bit_count())
                     && exceptions
                         .as_ref()
-                        .is_none_or(|bytes| bytes.len() == packed_bytes(grid.turn - grid.cells))
+                        .is_none_or(|bytes| bytes.len() == packed_bytes(grid.off_grid_count()))
             }
         };
         if !valid {
@@ -117,58 +108,13 @@ fn supported_clock(clock_hz: u32) -> bool {
         .any(|video| video.color_clock_hz() == clock_hz)
 }
 
-#[derive(Clone, Copy, Debug)]
-struct SevenCckGrid {
-    turn: u32,
-    cells: u32,
-    // Splitting the remainder around INDEX keeps the splice centered.
-    phase: u32,
-}
-
-impl SevenCckGrid {
-    pub(super) const fn new(clock_hz: u32) -> Self {
-        let turn = nominal_turn_cck(clock_hz);
-        Self {
-            turn,
-            cells: seven_cck_bit_count(clock_hz),
-            phase: (turn % WRITE_CELL_CCK) / 2,
-        }
-    }
-
-    fn boundary(self, bit: u32) -> u32 {
-        self.phase + WRITE_CELL_CCK * (bit + 1)
-    }
-
-    fn cells_before(self, tick: u32) -> u32 {
-        (tick.saturating_sub(self.phase + 1) / WRITE_CELL_CCK).min(self.cells)
-    }
-
-    fn position(self, tick: u32) -> Result<u32, u32> {
-        let before = self.cells_before(tick);
-        if before < self.cells && self.boundary(before) == tick {
-            Ok(before)
-        } else {
-            Err(tick - before)
-        }
-    }
-
-    fn exceptional_tick(self, bit: u32) -> u32 {
-        let first = self.boundary(0);
-        if bit < first {
-            return bit;
-        }
-        let skipped = ((bit - first) / (WRITE_CELL_CCK - 1) + 1).min(self.cells);
-        bit + skipped
-    }
-}
-
 impl Track {
     pub const fn silent() -> Self {
         Self(TrackEncoding::Silent)
     }
 
     pub fn from_seven_cck_cells(clock_hz: u32, data: Vec<u8>) -> Result<Self, String> {
-        let cells = seven_cck_bit_count(clock_hz);
+        let cells = SevenCckGrid::new(clock_hz).bit_count();
         if !supported_clock(clock_hz) || data.len() != packed_bytes(cells) {
             return Err("Packed track length does not match the seven-CCK grid".into());
         }
@@ -214,23 +160,23 @@ impl Track {
 
         let source = SevenCckGrid::new(*source_clock);
         let receiving = SevenCckGrid::new(clock_hz);
-        let regular = set_bits(data, source.cells).map(|bit| source.boundary(bit));
+        let regular = set_bits(data, source.bit_count()).map(|bit| source.boundary(bit));
         let exceptional = exceptions
             .iter()
-            .flat_map(|bytes| set_bits(bytes, source.turn - source.cells))
+            .flat_map(|bytes| set_bits(bytes, source.off_grid_count()))
             .map(|bit| source.exceptional_tick(bit));
-        let mut data = empty_bits(receiving.cells);
+        let mut data = empty_bits(receiving.bit_count());
         let mut exceptions = None;
         // Keep the pulses already reachable between INDEX edges at this drive clock.
         for tick in regular
             .chain(exceptional)
-            .filter(|&tick| tick < receiving.turn)
+            .filter(|&tick| tick < receiving.turn_cck())
         {
             match receiving.position(tick) {
                 Ok(bit) => set_bit(&mut data, bit, true),
                 Err(bit) => {
-                    let bytes = exceptions
-                        .get_or_insert_with(|| empty_bits(receiving.turn - receiving.cells));
+                    let bytes =
+                        exceptions.get_or_insert_with(|| empty_bits(receiving.off_grid_count()));
                     set_bit(bytes, bit, true);
                 }
             }
@@ -248,7 +194,7 @@ impl Track {
             TrackEncoding::Silent => None,
             TrackEncoding::Uniform { bits, data } => Some((*bits, data)),
             TrackEncoding::SevenCck { clock_hz, data, .. } => {
-                Some((seven_cck_bit_count(*clock_hz), data))
+                Some((SevenCckGrid::new(*clock_hz).bit_count(), data))
             }
         }
     }
@@ -262,7 +208,7 @@ impl Track {
                 ..
             } => {
                 let grid = SevenCckGrid::new(*clock_hz);
-                set_bits(bytes, grid.turn - grid.cells)
+                set_bits(bytes, grid.off_grid_count())
                     .map(|bit| grid.exceptional_tick(bit))
                     .collect()
             }
@@ -312,7 +258,7 @@ impl Track {
             TrackEncoding::SevenCck { clock_hz, data, .. } => {
                 let grid = SevenCckGrid::new(*clock_hz);
                 let mut positions = self.exceptional_positions();
-                positions.extend(set_bits(data, grid.cells).map(|bit| grid.boundary(bit)));
+                positions.extend(set_bits(data, grid.bit_count()).map(|bit| grid.boundary(bit)));
                 positions
             }
         };
@@ -336,16 +282,17 @@ impl Track {
                 exceptions,
             } => {
                 let grid = SevenCckGrid::new(*clock_hz);
+                let turn = grid.turn_cck();
                 let at = tick + 1;
                 let before = grid.cells_before(at);
                 let regular =
-                    next_bit(data, before, grid.cells).map_or(grid.turn, |bit| grid.boundary(bit));
+                    next_bit(data, before, grid.bit_count()).map_or(turn, |bit| grid.boundary(bit));
                 let exceptional = exceptions.as_ref().and_then(|bytes| {
                     let end = regular - grid.cells_before(regular);
                     next_bit(bytes, at - before, end).map(|bit| grid.exceptional_tick(bit))
                 });
                 let next = exceptional.unwrap_or(regular);
-                (next < grid.turn).then_some(next - tick)
+                (next < turn).then_some(next - tick)
             }
         }
     }
@@ -359,7 +306,7 @@ impl Track {
         let normalized = matches!(self.0, TrackEncoding::Uniform { .. });
         let previous = core::mem::replace(&mut self.0, TrackEncoding::Silent);
         if let TrackEncoding::Uniform { bits, data } = previous {
-            let count = seven_cck_bit_count(clock_hz);
+            let count = SevenCckGrid::new(clock_hz).bit_count();
             let retained = count.min(bits);
             let bytes = packed_bytes(retained);
             cells[..bytes].copy_from_slice(&data[..bytes]);
@@ -411,7 +358,7 @@ impl Track {
                 Ok(bit) => set_bit(data, bit, pulse),
                 Err(bit) => {
                     if exceptions.is_none() && pulse {
-                        *exceptions = Some(new_exceptions(grid.turn - grid.cells));
+                        *exceptions = Some(new_exceptions(grid.off_grid_count()));
                     }
                     if let Some(bytes) = exceptions {
                         set_bit(bytes, bit, pulse);
@@ -440,7 +387,7 @@ impl Track {
         {
             exceptions.get_or_insert_with(|| {
                 let grid = SevenCckGrid::new(*clock_hz);
-                empty_bits(grid.turn - grid.cells)
+                empty_bits(grid.off_grid_count())
             });
         }
     }
@@ -474,9 +421,10 @@ impl TrackSpare {
             self.retired.reserve(surfaces);
         }
         let grid = SevenCckGrid::new(clock_hz);
-        self.cells.resize_with(surfaces, || empty_bits(grid.cells));
+        self.cells
+            .resize_with(surfaces, || empty_bits(grid.bit_count()));
         self.exceptions
-            .resize_with(surfaces, || empty_bits(grid.turn - grid.cells));
+            .resize_with(surfaces, || empty_bits(grid.off_grid_count()));
     }
 }
 

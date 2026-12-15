@@ -695,7 +695,8 @@ fn a_named_state_requires_the_profile_edit_before_the_player_loads_again() {
     click(&mut h, "Load Intro");
     common::wait_harness(&mut h, |app| app.host.status.generation > generation);
     assert_eq!(h.state().host.status.generation, generation + 1);
-    assert!(h.state().host.status.running);
+    assert!(!h.state().host.status.running);
+    assert!(h.state().host.status.manually_paused);
     assert_eq!(h.state().player.mounted[0].as_deref(), Some("disk"));
     assert_eq!(read_manifest(game).configuration, "standard");
     assert_eq!(
@@ -709,7 +710,5 @@ fn a_named_state_requires_the_profile_edit_before_the_player_loads_again() {
             .id,
         game.manifest.id
     );
-    click(&mut h, "Pause");
-    common::wait_harness(&mut h, |app| !app.host.status.running);
     assert_eq!(common::snapshot(h.state_mut()).cpu().d_long(7), 0x3456);
 }

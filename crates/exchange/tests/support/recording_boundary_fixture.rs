@@ -4,14 +4,15 @@
 
 use super::MachineOwner;
 use crate::media::{DiskBinding, DiskBindingId, DiskSource, PreparedDisk, PreparedTrack};
+use config::floppy_geometry::nominal_turn_cck;
 use machine_loop::floppy::{FloppyInputs, ScheduledFloppy, TRACKS_PER_DISK};
 
 const CLOCK_HZ: u32 = config::VideoStandard::Pal.color_clock_hz();
-const TURN_CCK: u32 = CLOCK_HZ / 5;
+const TURN_CCK: u32 = nominal_turn_cck(CLOCK_HZ);
 
 impl MachineOwner {
     pub(crate) fn mount_ordered_recording_fixture(&mut self) {
-        let bits = TURN_CCK / 7;
+        let bits = config::floppy_geometry::SevenCckGrid::new(CLOCK_HZ).bit_count();
         let mut packed_bits = vec![0; bits.div_ceil(8) as usize];
         for bit in [0, bits - 8, bits - 1] {
             packed_bits[(bit / 8) as usize] |= 0x80 >> (bit % 8);
@@ -21,6 +22,19 @@ impl MachineOwner {
             clock_hz: CLOCK_HZ,
             packed_bits,
         };
+        self.mount_recording_fixture(tracks);
+    }
+
+    pub(crate) fn mount_raw_recording_fixture(&mut self) {
+        let mut tracks = vec![PreparedTrack::Empty; TRACKS_PER_DISK];
+        tracks[..2].fill(PreparedTrack::Raw {
+            bit_count: 7,
+            packed_bits: vec![0x80],
+        });
+        self.mount_recording_fixture(tracks);
+    }
+
+    fn mount_recording_fixture(&mut self, tracks: Vec<PreparedTrack>) {
         self.mount_disk_source(
             0,
             Some("source-id".into()),
@@ -40,6 +54,14 @@ impl MachineOwner {
 
     pub(crate) fn live_recording_gates(&self) -> usize {
         self.machine.floppy.recording_storage().unwrap().gates
+    }
+
+    pub(crate) fn recording_gate_open(&self) -> bool {
+        !self.machine.floppy.pins.write_enable_high
+    }
+
+    pub(crate) fn live_recording_impulses(&self, surface: usize) -> Vec<u32> {
+        self.machine.floppy.tracks(0).as_ref().unwrap()[surface].impulse_positions(CLOCK_HZ)
     }
 
     pub(crate) fn close_two_ordered_recordings(&mut self) {

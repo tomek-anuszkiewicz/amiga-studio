@@ -5,8 +5,8 @@ use crate::commands::{
     CompletedTrack, DiskWriteFinished, FrontendEvent, HostCommand, MountAccepted, MountRetired,
 };
 use crate::media::DiskBindingId;
-use config::FLOPPY_DRIVE_COUNT;
-use machine_loop::floppy::{nominal_turn_cck, MagneticRecordings};
+use config::{floppy_geometry::nominal_turn_cck, FLOPPY_DRIVE_COUNT};
+use machine_loop::floppy::MagneticRecordings;
 
 #[derive(Debug)]
 pub(super) struct OutstandingWrites {
