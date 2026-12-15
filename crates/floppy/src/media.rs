@@ -1,8 +1,11 @@
 //! Packed magnetic surfaces and exact transition positions.
 
+mod grid;
+
 use crate::FloppyDrive;
 use config::floppy_geometry::{nominal_turn_cck, SevenCckGrid};
 use config::VideoStandard;
+use grid::Grid;
 use serde::{Deserialize, Serialize};
 
 const WRITE_READ_RECOVERY_US: u32 = 1_200;
@@ -54,6 +57,7 @@ fn set_bits(data: &[u8], end: u32) -> impl Iterator<Item = u32> + '_ {
 pub enum TrackTiming {
     Silent,
     Uniform,
+    Sector { clock_hz: u32 },
     SevenCck { clock_hz: u32 },
 }
 
@@ -63,15 +67,76 @@ pub struct Track(TrackEncoding);
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 enum TrackEncoding {
     Silent,
-    Uniform {
-        bits: u32,
-        data: Box<[u8]>,
-    },
-    SevenCck {
-        clock_hz: u32,
-        data: Box<[u8]>,
-        exceptions: Option<Box<[u8]>>,
-    },
+    Uniform { bits: u32, data: Box<[u8]> },
+    SevenCck(GridTrack),
+    Sector(GridTrack),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+struct GridTrack {
+    clock_hz: u32,
+    data: Box<[u8]>,
+    exceptions: Option<Box<[u8]>>,
+}
+
+impl GridTrack {
+    fn new(clock_hz: u32, data: Box<[u8]>) -> Self {
+        Self {
+            clock_hz,
+            data,
+            exceptions: None,
+        }
+    }
+
+    fn writer_grid(&self) -> Grid {
+        Grid::Writer(SevenCckGrid::new(self.clock_hz))
+    }
+
+    fn sector_grid(&self) -> Grid {
+        Grid::Sector(SevenCckGrid::new(self.clock_hz))
+    }
+
+    fn off_grid_pulses(&self, grid: Grid) -> impl Iterator<Item = u32> + '_ {
+        self.exceptions
+            .iter()
+            .flat_map(move |bytes| set_bits(bytes, grid.off_grid_count()))
+            .map(move |bit| grid.exceptional_tick(bit))
+    }
+
+    fn pulses(&self, grid: Grid) -> impl Iterator<Item = u32> + '_ {
+        set_bits(&self.data, grid.count())
+            .map(move |bit| grid.boundary(bit))
+            .chain(self.off_grid_pulses(grid))
+    }
+
+    fn set_sample(
+        &mut self,
+        grid: Grid,
+        tick: u32,
+        pulse: bool,
+        new_exceptions: impl FnOnce(u32) -> Box<[u8]>,
+    ) {
+        match grid.position(tick) {
+            Ok(bit) => set_bit(&mut self.data, bit, pulse),
+            Err(bit) => {
+                if self.exceptions.is_none() && pulse {
+                    self.exceptions = Some(new_exceptions(grid.off_grid_count()));
+                }
+                if let Some(bytes) = &mut self.exceptions {
+                    set_bit(bytes, bit, pulse);
+                }
+            }
+        }
+    }
+
+    fn on_writer_grid(&self, source: Grid, clock_hz: u32) -> Self {
+        let receiving = Grid::Writer(SevenCckGrid::new(clock_hz));
+        let mut track = Self::new(clock_hz, empty_bits(receiving.count()));
+        for tick in self.pulses(source).filter(|&tick| tick < receiving.turn()) {
+            track.set_sample(receiving, tick, true, empty_bits);
+        }
+        track
+    }
 }
 
 impl<'de> Deserialize<'de> for Track {
@@ -82,15 +147,12 @@ impl<'de> Deserialize<'de> for Track {
             TrackEncoding::Uniform { bits, data } => {
                 *bits != 0 && data.len() == packed_bytes(*bits)
             }
-            TrackEncoding::SevenCck {
-                clock_hz,
-                data,
-                exceptions,
-            } => {
-                let grid = SevenCckGrid::new(*clock_hz);
-                supported_clock(*clock_hz)
-                    && data.len() == packed_bytes(grid.bit_count())
-                    && exceptions
+            TrackEncoding::SevenCck(track) | TrackEncoding::Sector(track) => {
+                let grid = track.writer_grid();
+                supported_clock(track.clock_hz)
+                    && track.data.len() == packed_bytes(grid.count())
+                    && track
+                        .exceptions
                         .as_ref()
                         .is_none_or(|bytes| bytes.len() == packed_bytes(grid.off_grid_count()))
             }
@@ -114,15 +176,20 @@ impl Track {
     }
 
     pub fn from_seven_cck_cells(clock_hz: u32, data: Vec<u8>) -> Result<Self, String> {
+        Self::checked_grid_track(clock_hz, data).map(|track| Self(TrackEncoding::SevenCck(track)))
+    }
+
+    /// Prepare synthesized sector cells with uniform angular spacing.
+    pub fn from_sector_cells(clock_hz: u32, data: Vec<u8>) -> Result<Self, String> {
+        Self::checked_grid_track(clock_hz, data).map(|track| Self(TrackEncoding::Sector(track)))
+    }
+
+    fn checked_grid_track(clock_hz: u32, data: Vec<u8>) -> Result<GridTrack, String> {
         let cells = SevenCckGrid::new(clock_hz).bit_count();
         if !supported_clock(clock_hz) || data.len() != packed_bytes(cells) {
-            return Err("Packed track length does not match the seven-CCK grid".into());
+            return Err("Packed track length does not match the video standard".into());
         }
-        Ok(Self(TrackEncoding::SevenCck {
-            clock_hz,
-            data: data.into_boxed_slice(),
-            exceptions: None,
-        }))
+        Ok(GridTrack::new(clock_hz, data.into_boxed_slice()))
     }
 
     /// Prepare one packed turn with uniform angular spacing, including at INDEX.
@@ -137,55 +204,33 @@ impl Track {
     }
 
     pub fn timing(&self) -> TrackTiming {
-        match self.0 {
+        match &self.0 {
             TrackEncoding::Silent => TrackTiming::Silent,
             TrackEncoding::Uniform { .. } => TrackTiming::Uniform,
-            TrackEncoding::SevenCck { clock_hz, .. } => TrackTiming::SevenCck { clock_hz },
+            TrackEncoding::Sector(track) => TrackTiming::Sector {
+                clock_hz: track.clock_hz,
+            },
+            TrackEncoding::SevenCck(track) => TrackTiming::SevenCck {
+                clock_hz: track.clock_hz,
+            },
         }
     }
 
-    /// Move mounted sector pulses into the receiving drive's storage geometry.
-    pub(super) fn prepare_for_clock(&mut self, clock_hz: u32) {
-        let TrackEncoding::SevenCck {
-            clock_hz: source_clock,
-            data,
-            exceptions,
-        } = &self.0
-        else {
-            return;
-        };
-        if *source_clock == clock_hz {
-            return;
+    fn grid_track(&self) -> Option<(&GridTrack, Grid)> {
+        match &self.0 {
+            TrackEncoding::Sector(track) => Some((track, track.sector_grid())),
+            TrackEncoding::SevenCck(track) => Some((track, track.writer_grid())),
+            _ => None,
         }
+    }
 
-        let source = SevenCckGrid::new(*source_clock);
-        let receiving = SevenCckGrid::new(clock_hz);
-        let regular = set_bits(data, source.bit_count()).map(|bit| source.boundary(bit));
-        let exceptional = exceptions
-            .iter()
-            .flat_map(|bytes| set_bits(bytes, source.off_grid_count()))
-            .map(|bit| source.exceptional_tick(bit));
-        let mut data = empty_bits(receiving.bit_count());
-        let mut exceptions = None;
-        // Keep the pulses already reachable between INDEX edges at this drive clock.
-        for tick in regular
-            .chain(exceptional)
-            .filter(|&tick| tick < receiving.turn_cck())
-        {
-            match receiving.position(tick) {
-                Ok(bit) => set_bit(&mut data, bit, true),
-                Err(bit) => {
-                    let bytes =
-                        exceptions.get_or_insert_with(|| empty_bits(receiving.off_grid_count()));
-                    set_bit(bytes, bit, true);
-                }
+    /// Retain the mounted pulses that fit within the receiving drive's turn.
+    pub(super) fn prepare_for_clock(&mut self, clock_hz: u32) {
+        if let Some((track, grid)) = self.grid_track() {
+            if track.clock_hz != clock_hz {
+                self.0 = TrackEncoding::SevenCck(track.on_writer_grid(grid, clock_hz));
             }
         }
-        self.0 = TrackEncoding::SevenCck {
-            clock_hz,
-            data,
-            exceptions,
-        };
     }
 
     /// The meaningful bit count and packed magnetic cells, most significant bit first.
@@ -193,26 +238,29 @@ impl Track {
         match &self.0 {
             TrackEncoding::Silent => None,
             TrackEncoding::Uniform { bits, data } => Some((*bits, data)),
-            TrackEncoding::SevenCck { clock_hz, data, .. } => {
-                Some((SevenCckGrid::new(*clock_hz).bit_count(), data))
+            TrackEncoding::Sector(track) | TrackEncoding::SevenCck(track) => {
+                Some((track.writer_grid().count(), &track.data))
             }
         }
     }
 
-    /// Ordered, exact angular positions for pulses outside the seven-CCK grid.
+    /// Ordered, exact angular positions for pulses outside the packed cell boundaries.
     pub fn exceptional_positions(&self) -> Vec<u32> {
-        match &self.0 {
-            TrackEncoding::SevenCck {
-                clock_hz,
-                exceptions: Some(bytes),
-                ..
-            } => {
-                let grid = SevenCckGrid::new(*clock_hz);
-                set_bits(bytes, grid.off_grid_count())
-                    .map(|bit| grid.exceptional_tick(bit))
-                    .collect()
-            }
-            _ => Vec::new(),
+        self.grid_track().map_or_else(Vec::new, |(track, grid)| {
+            track.off_grid_pulses(grid).collect()
+        })
+    }
+
+    /// Complete recording as writer-grid cells and ordered positions outside their boundaries.
+    /// Call after detaching a recording from the emulated clock loop.
+    pub fn recording_cells(&self) -> Option<(Vec<u8>, Vec<u32>)> {
+        let (track, grid) = self.grid_track()?;
+        if matches!(grid, Grid::Sector(_)) {
+            let recording = track.on_writer_grid(grid, track.clock_hz);
+            let exceptions = recording.off_grid_pulses(recording.writer_grid()).collect();
+            Some((recording.data.into_vec(), exceptions))
+        } else {
+            Some((track.data.to_vec(), track.off_grid_pulses(grid).collect()))
         }
     }
 
@@ -231,16 +279,15 @@ impl Track {
                 let after = uniform_bits_at(end_tick, *bits, turn);
                 next_bit(data, before, after).is_some()
             }
-            TrackEncoding::SevenCck {
-                clock_hz,
-                data,
-                exceptions,
-            } => {
-                let grid = SevenCckGrid::new(*clock_hz);
-                match grid.position(tick) {
-                    Ok(bit) => get_bit(data, bit),
-                    Err(bit) => exceptions.as_ref().is_some_and(|bytes| get_bit(bytes, bit)),
-                }
+            TrackEncoding::Sector(_) | TrackEncoding::SevenCck(_) => {
+                self.grid_track()
+                    .is_some_and(|(track, grid)| match grid.position(tick) {
+                        Ok(bit) => get_bit(&track.data, bit),
+                        Err(bit) => track
+                            .exceptions
+                            .as_ref()
+                            .is_some_and(|bytes| get_bit(bytes, bit)),
+                    })
             }
         }
     }
@@ -255,12 +302,9 @@ impl Track {
                     .map(|bit| uniform_boundary(bit, *bits, turn) % turn)
                     .collect()
             }
-            TrackEncoding::SevenCck { clock_hz, data, .. } => {
-                let grid = SevenCckGrid::new(*clock_hz);
-                let mut positions = self.exceptional_positions();
-                positions.extend(set_bits(data, grid.bit_count()).map(|bit| grid.boundary(bit)));
-                positions
-            }
+            TrackEncoding::Sector(_) | TrackEncoding::SevenCck(_) => self
+                .grid_track()
+                .map_or_else(Vec::new, |(track, grid)| track.pulses(grid).collect()),
         };
         positions.sort_unstable();
         positions.dedup();
@@ -276,30 +320,19 @@ impl Track {
                 let bit = next_bit(data, uniform_bits_at(tick, *bits, turn), *bits)?;
                 Some(uniform_boundary(bit, *bits, turn) - tick)
             }
-            TrackEncoding::SevenCck {
-                clock_hz,
-                data,
-                exceptions,
-            } => {
-                let grid = SevenCckGrid::new(*clock_hz);
-                let turn = grid.turn_cck();
-                let at = tick + 1;
-                let before = grid.cells_before(at);
-                let regular =
-                    next_bit(data, before, grid.bit_count()).map_or(turn, |bit| grid.boundary(bit));
-                let exceptional = exceptions.as_ref().and_then(|bytes| {
-                    let end = regular - grid.cells_before(regular);
-                    next_bit(bytes, at - before, end).map(|bit| grid.exceptional_tick(bit))
-                });
-                let next = exceptional.unwrap_or(regular);
-                (next < turn).then_some(next - tick)
+            TrackEncoding::Sector(_) | TrackEncoding::SevenCck(_) => {
+                let (track, grid) = self.grid_track()?;
+                grid.read_distance(tick, &track.data, track.exceptions.as_deref())
             }
         }
     }
 
     /// Normalize before the first accepted write, moving the old allocation off-clock.
     pub(super) fn normalize(&mut self, clock_hz: u32, spare: &mut TrackSpare) -> bool {
-        if matches!(self.0, TrackEncoding::SevenCck { .. }) {
+        if matches!(
+            self.0,
+            TrackEncoding::Sector(_) | TrackEncoding::SevenCck(_)
+        ) {
             return false;
         }
         let mut cells = take_reserved(&mut spare.cells);
@@ -325,11 +358,7 @@ impl Track {
             // Each normalization consumes a cell buffer and can retire one raw buffer.
             spare.retired.push(data);
         }
-        self.0 = TrackEncoding::SevenCck {
-            clock_hz,
-            data: cells,
-            exceptions: None,
-        };
+        self.0 = TrackEncoding::SevenCck(GridTrack::new(clock_hz, cells));
         normalized
     }
 
@@ -347,54 +376,41 @@ impl Track {
         pulse: bool,
         new_exceptions: impl FnOnce(u32) -> Box<[u8]>,
     ) {
-        if let TrackEncoding::SevenCck {
-            clock_hz,
-            data,
-            exceptions,
-        } = &mut self.0
-        {
-            let grid = SevenCckGrid::new(*clock_hz);
-            match grid.position(tick) {
-                Ok(bit) => set_bit(data, bit, pulse),
-                Err(bit) => {
-                    if exceptions.is_none() && pulse {
-                        *exceptions = Some(new_exceptions(grid.off_grid_count()));
-                    }
-                    if let Some(bytes) = exceptions {
-                        set_bit(bytes, bit, pulse);
-                    }
-                }
+        if let Some((track, grid)) = self.grid_track_mut() {
+            track.set_sample(grid, tick, pulse, new_exceptions);
+        }
+    }
+
+    fn grid_track_mut(&mut self) -> Option<(&mut GridTrack, Grid)> {
+        match &mut self.0 {
+            TrackEncoding::Sector(track) => {
+                let grid = track.sector_grid();
+                Some((track, grid))
             }
+            TrackEncoding::SevenCck(track) => {
+                let grid = track.writer_grid();
+                Some((track, grid))
+            }
+            _ => None,
         }
     }
 
     pub(super) fn has_exceptions(&self) -> bool {
-        matches!(
-            &self.0,
-            TrackEncoding::SevenCck {
-                exceptions: Some(_),
-                ..
-            }
-        )
+        self.grid_track()
+            .is_some_and(|(track, _)| track.exceptions.is_some())
     }
 
     pub(super) fn ensure_exceptions(&mut self) {
-        if let TrackEncoding::SevenCck {
-            clock_hz,
-            exceptions,
-            ..
-        } = &mut self.0
-        {
-            exceptions.get_or_insert_with(|| {
-                let grid = SevenCckGrid::new(*clock_hz);
-                empty_bits(grid.off_grid_count())
-            });
+        if let Some((track, grid)) = self.grid_track_mut() {
+            track
+                .exceptions
+                .get_or_insert_with(|| empty_bits(grid.off_grid_count()));
         }
     }
 
     pub(super) fn remove_exceptions(&mut self) {
-        if let TrackEncoding::SevenCck { exceptions, .. } = &mut self.0 {
-            *exceptions = None;
+        if let Some((track, _)) = self.grid_track_mut() {
+            track.exceptions = None;
         }
     }
 }

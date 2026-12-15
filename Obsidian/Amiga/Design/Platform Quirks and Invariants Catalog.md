@@ -6,7 +6,7 @@ category: "Design"
 subsystem: "general"
 status: "active"
 created: 2026-09-12
-updated: 2026-12-12
+updated: 2026-12-15
 related: ["[General Architecture.md](General%20Architecture.md)", "[CPU Motorola M68000.md](CPU%20Motorola%20M68000.md)", "[CPU Micro-Step State Machine.md](CPU%20Micro-Step%20State%20Machine.md)", "[MemoryBus.md](MemoryBus.md)", "[Physical Memory.md](Physical%20Memory.md)", "[Custom Chip Register Ownership and Access Matrix.md](Custom%20Chip%20Register%20Ownership%20and%20Access%20Matrix.md)"]
 ---
 
@@ -156,9 +156,13 @@ The patent's double-density write mode emits a bit every 14 system clocks
 and corrects the adder count to keep that interval. The Technical Reference
 Manual specifies two system clocks per chipset color clock, so the modeled
 FAST write period is seven CCKs. At the PAL and NTSC clocks that is about
-1.974 and 1.956 microseconds, respectively. The emulator uses this period
-within synthesized sectors so a full-speed aligned FAST write and the
-original sector use the same spacing.
+1.974 and 1.956 microseconds, respectively. The modeled slow write period
+is fourteen CCKs. Synthesized tracks count
+complete nominal FAST cells and space them evenly over the turn, as untouched
+raw tracks do with their declared cell count. At nominal 300 RPM, boundaries
+eight synthesized cells apart usually cross 56 CCKs apart and occasionally 57.
+The byte-ready interval also depends on the pulses and Paula's recovered phase.
+A 16-microsecond interval is about 56.75 PAL or 57.27 NTSC CCKs.
 [Hardware Reference Manual, disk control](../Reference/Hardware%20Reference%20Manual/08%20-%20Chapter%208%20-%20Interface%20Hardware.md) · [US4780844A, write mode](https://patents.google.com/patent/US4780844A/en) · [Technical Reference Manual, clocks](../Reference/A500%20A2000%20Technical%20Reference%20Manual/03%20-%20Section%203.1%20Designing%20hardware%20for%20the%20Amiga%20Expansion%20Architecture.md#clocks)
 
 On PAL emulator revision `a05997f`, Paula serialized 2,048 bits in

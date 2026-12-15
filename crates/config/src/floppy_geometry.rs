@@ -8,7 +8,7 @@ pub const fn nominal_turn_cck(clock_hz: u32) -> u32 {
     clock_hz / TURNS_PER_SECOND
 }
 
-/// Geometry of a synthesized or recorded track, with angle zero at INDEX.
+/// Storage grid for recorded pulses, with angle zero at INDEX.
 #[derive(Clone, Copy, Debug)]
 pub struct SevenCckGrid {
     turn_cck: u32,

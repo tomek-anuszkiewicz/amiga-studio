@@ -6,7 +6,7 @@ category: "Design"
 subsystem: "general"
 status: "active"
 created: 2026-08-31
-updated: 2026-12-14
+updated: 2026-12-15
 related: ["[GUI.md](Application/GUI.md)", "[Machine Loop.md](Machine%20Loop.md)", "[Floppy.md](Floppy.md)", "[SaveState.md](Application/SaveState.md)", "[MemoryBus.md](MemoryBus.md)", "[Cross-Chip Signals and Action Dispatch Catalog.md](Cross-Chip%20Signals%20and%20Action%20Dispatch%20Catalog.md)", "[Custom Chip Register Ownership and Access Matrix.md](Custom%20Chip%20Register%20Ownership%20and%20Access%20Matrix.md)"]
 ---
 
@@ -190,6 +190,19 @@ Register delays draw on reference models, with fallback timing where the
 physical delay remains unknown. [Connector and bus-word delivery](Machine%20Loop.md#captured-connector-transport-and-pending-bus-words),
 [custom-register timing](MemoryBus.md#custom-registers-and-specialized-chips),
 [CIA sampling](CIA.md#runtime-register-capture-and-bus-synchronization)
+
+On a floppy track, a raw MFM cell spans an angle of rotation. The
+motherboard's CCKs advance independently of the spindle. The emulated drive
+emits a read pulse on the first CCK when the spindle brings a magnetic
+transition to or past the head. The machine loop routes the pulse to Paula's
+`DKRD` input on the next CCK. Even equally spaced transitions can fall different
+numbers of CCKs apart
+when their angular spacing takes a fractional number of CCKs to traverse.
+Paula recovers the raw bits from the pulse timing, including zeros in cells
+without a pulse, and sets the byte-ready flag in `DSKBYTR` after assembling
+eight raw bits. [Drive motion and track cells](Floppy.md#spindle-heads-and-magnetic-recording),
+[Paula disk engine](Paula.md#reconstructed-disk-engine-contract),
+[disk timing evidence](Platform%20Quirks%20and%20Invariants%20Catalog.md#disk-cell-timing-for-synthesized-tracks)
 
 An ordinary 68000 byte or word access takes four CPU clocks, or two CCKs.
 When DMA owns the needed Chip RAM slot, the active CPU bus phase waits.

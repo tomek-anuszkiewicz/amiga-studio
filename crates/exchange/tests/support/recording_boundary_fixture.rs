@@ -92,7 +92,7 @@ impl MachineOwner {
             floppy.step_cck();
             released && !floppy.pins.index_high
         }));
-        // Replace the first grid pulse at CCK 10 with a pulse at CCK 11.
+        // Replace the first sector pulse at CCK 8 with a pulse at CCK 11.
         // The second gate adds CCK 23 without touching the previous gate.
         for tick in 1..=12 {
             step(floppy, true, tick == 11);

@@ -79,7 +79,7 @@ pub fn tracks(standard: VideoStandard, payload: &[u8]) -> Vec<Track> {
                 let last = packed.len() - 1;
                 packed[last] &= 0xff << (8 - bit_count % 8);
             }
-            Track::from_seven_cck_cells(clock, packed).unwrap()
+            Track::from_sector_cells(clock, packed).unwrap()
         })
         .collect()
 }

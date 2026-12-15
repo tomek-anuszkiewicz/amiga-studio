@@ -101,7 +101,7 @@ impl MachineOwner {
             mount.sequence += 1;
             let clock_hz = snapshot.clock_hz();
             let track = snapshot.track();
-            let Some((bit_count, packed_bits)) = track.packed_cells() else {
+            let Some((packed_bits, exceptional_positions)) = track.recording_cells() else {
                 config::fatal_emulation_error(format_args!(
                     "Changed floppy surface {} on DF{drive} has no recording cell grid",
                     snapshot.surface()
@@ -117,9 +117,9 @@ impl MachineOwner {
                 surface: snapshot.surface(),
                 clock_hz,
                 turn_cck: nominal_turn_cck(clock_hz),
-                bit_count,
-                packed_bits: packed_bits.to_vec(),
-                exceptional_positions: track.exceptional_positions(),
+                bit_count: config::floppy_geometry::SevenCckGrid::new(clock_hz).bit_count(),
+                packed_bits,
+                exceptional_positions,
             };
             let outstanding = self
                 .disks

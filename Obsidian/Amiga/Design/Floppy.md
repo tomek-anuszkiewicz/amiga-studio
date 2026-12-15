@@ -6,7 +6,7 @@ category: "Design"
 subsystem: "floppy"
 status: "active"
 created: 2026-09-06
-updated: 2026-12-12
+updated: 2026-12-15
 related: ["[CIA.md](CIA.md)", "[Paula.md](Paula.md)", "[Agnus.md](Agnus.md)", "[DMA.md](DMA.md)", "[MemoryBus.md](MemoryBus.md)", "[Machine Loop.md](Machine%20Loop.md)"]
 tracked_paths:
   - "crates/floppy"
@@ -157,20 +157,17 @@ Clock bits carry the preceding data bit across boundaries. The codec packs the
 eleven 1,088-byte sectors and the MFM gap with the first bit in the high bit of
 the first byte. Sector zero's preamble comes first.
 
-At 300 RPM a turn takes 709,379 CCKs in PAL or 715,909 CCKs in NTSC. Each
-complete cell on a sector-backed track takes seven CCKs at full speed. The
-codec fits as many complete cells as the turn allows and fills the positions
-after the sectors with the MFM gap. The drive puts the remaining clocks at
-the splice between the end gap and the first preamble. The first complete
-cell begins after the first part of the splice, and the final cell ends
-before the remaining part. The PAL final byte uses only its three high bits.
+At 300 RPM a turn takes 709,379 CCKs in PAL or 715,909 CCKs in NTSC. The
+codec keeps the number of complete nominal seven-CCK cells that fit in a turn
+and fills the positions after the sectors with the MFM gap. The drive spaces
+these cells evenly over the entire turn, starting at INDEX. The PAL final byte
+uses only its three high bits.
 
 | Standard | Cells per turn | First and last trailing boundary after INDEX | Packed bytes per surface | Packed bytes for 160 surfaces |
-| --- | ---: | --- | ---: | ---: |
-| PAL | 101,339 | 10 and 709,376 CCKs | 12,668 | 2,026,880 |
-| NTSC | 102,272 | 9 and 715,906 CCKs | 12,784 | 2,045,440 |
+| --- | ---: | ---: | ---: | ---: |
+| PAL | 101,339 | 8 and 709,379 CCKs | 12,668 | 2,026,880 |
+| NTSC | 102,272 | 8 and 715,909 CCKs | 12,784 | 2,045,440 |
 
-The seven-CCK period follows the modeled FAST write clock.
 [Disk cell timing and evidence](Platform%20Quirks%20and%20Invariants%20Catalog.md#disk-cell-timing-for-synthesized-tracks)
 
 ## Spindle, heads and magnetic recording
@@ -208,20 +205,23 @@ step checks the first entry and reuses the connector levels. Writes still
 sample every CCK under an open gate. A full turn at speed takes
 one fifth of the configured PAL or NTSC color-clock frequency in CCK.
 The head starts at cylinder zero. The spindle angle starts at the INDEX
-origin, in the splice on an ordinary ADF track. Each revolution opens the
-INDEX window when the angle returns to the origin, including on raw tracks
-without sectors. The aperture covers one fiftieth of a turn, giving 4 ms low
+origin. Each revolution opens the INDEX window when the angle returns to
+the origin, including on raw tracks without sectors. The aperture covers one fiftieth of a turn, giving 4 ms low
 at full speed within the generic 1 to 8 ms interface range. INDEX and the
 recorded transitions follow the same angle during acceleration, coast and seeks.
 
-An untouched raw track distributes its declared bits evenly around the turn.
-On a raw track with M bits, bit k ends at fraction k/M of the turn, counting
-from one. The drive emits a pulse for a one on the first CCK at or after
-that boundary. The last bit ends at INDEX and bit zero follows it. The
-unused low bits in the last partial byte have no angular positions. The
-timing rule applies even when the declared count equals the sector-backed
-cell count. An unformatted or missing surface starts with no transitions
-and occupies no track payload. READ DATA pulses last one CCK.
+Untouched sector-backed and raw tracks distribute their meaningful cells
+evenly around the turn. For a track with N cells, cell k ends at fraction k/N
+of the turn, counting from one. The drive emits a pulse for a one on the first
+CCK that reaches or passes that angle. The last cell ends at the next INDEX.
+Crossings use the same spindle angle throughout the turn. At steady speed,
+the first crossing of cell k is the ceiling of k times the turn period divided
+by N. Several transitions reached on the same CCK produce one connector pulse.
+An untouched raw surface uses its declared count, even when it equals the
+sector-backed count. The unused low bits of a partial byte have no angular
+positions. An unformatted or missing surface starts with no transitions
+and occupies no track payload. READ DATA pulses last one CCK. The machine
+loop delivers the level to Paula on the next CCK.
 [Drive interface timing](https://markfixesstuff.com/wp-content/uploads/2026/11/Commodore-Amiga-2000-Service-Manual-Main-Unit-1989.pdf#page=84)
 
 A selected STEP acknowledges CHANGE when media is present, including at a
@@ -255,7 +255,9 @@ data zeroes, with clock and data pairs aligned from INDEX. When the prefix
 ends in a clock bit, the next bit is zero data. When it ends in a data bit,
 that bit determines the next clock bit. Even a raw track with exactly the
 local bit count adopts the grid. A silent surface stays silent outside
-the write. A sector-backed track uses the local grid when it is prepared
+the write. A sector-backed track retains the timing of its untouched cells
+when written. The new transitions keep the exact sample positions, including
+between those cells. A sector-backed track uses the local turn when it is prepared
 for the receiving video standard. If the track was prepared for the other
 clock, the GUI warns and the mount proceeds. Before installation the drive
 adapts the track to its local turn, keeping the pulse positions that fit
@@ -333,8 +335,8 @@ transitions onto its bit grid. Each pulse maps to the nearest trailing bit
 boundary, with an exact tie assigned to the later boundary. If two pulses
 map to the same bit, including across the edge of a written interval, the
 host reports the track and bit and retains the latest committed image.
-For a normalized changed track, the codec writes a type 1 descriptor
-with the writer's local grid count. On the next mount a type 1 descriptor
+For a changed track, the codec writes a type 1 descriptor with the writer's
+local cell count. On the next mount a type 1 descriptor
 uses uniform raw spacing over the receiving drive's turn. The codec
 reuses sufficient allocations and grows smaller ones to an even byte
 length, shifting following payloads. In a partially used last byte it

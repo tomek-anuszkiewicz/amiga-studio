@@ -6,7 +6,7 @@ category: "Design"
 subsystem: "paula"
 status: "active"
 created: 2026-09-06
-updated: 2026-12-12
+updated: 2026-12-15
 related: ["[Audio.md](Audio.md)", "[Interrupts.md](Interrupts.md)", "[Floppy.md](Floppy.md)", "[Game Ports.md](Game%20Ports.md)", "[Agnus.md](Agnus.md)", "[DMA.md](DMA.md)", "[Machine Loop.md](Machine%20Loop.md)"]
 tracked_paths:
   - "crates/paula"
@@ -247,11 +247,12 @@ reported loss of the final write bits remain uncalibrated. ADKCON retains
 the precompensation control bits. The model provides no measurement of pulse shifts.
 
 Paula transfers raw MFM words. The GUI's image codec handles sector
-encoding and decoding. The drive sends READ DATA pulses through the
-connector, and the separator re-anchors on each falling pulse. At full
-spindle speed the interior of a synthesized sector has seven-CCK cells.
-An untouched raw track uses the count declared in its image and can
-deliver different spacing. Both streams use the same separator.
+encoding and decoding. The machine loop delivers each drive READ DATA pulse
+to `DKRD` on the next CCK. Spindle rotation can place equally spaced transitions
+different numbers of CCKs apart. The same separator recovers the bits from
+both synthesized sectors and raw tracks. It also recovers zero bits when
+no pulse arrives for a cell. Paula sets `DSKBYTR.DSKBYT` after assembling
+eight bits. The ready time depends on the pulse pattern and recovered phase.
 [Floppy reads](Floppy.md#autonomous-adf-reads-and-continuation)
 
 The write serializer takes the selected period from ADKCON and advances

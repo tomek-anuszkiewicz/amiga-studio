@@ -432,14 +432,147 @@ fn sample_byte_ready(m: &mut A500Machine, through_cck: u64) -> Vec<(u64, u8)> {
 }
 
 #[test]
-fn sector_track_byte_ready_repeats_every_fifty_six_clocks_in_pal_and_ntsc() {
-    let fixture = include_bytes!("../../floppy/tests/fixtures/zero_sector_surface_0.bin");
-    for (standard, splice, expected_bytes) in [
-        (VideoStandard::Pal, 3, 12_668),
-        (VideoStandard::Ntsc, 2, 12_784),
+fn raw_pal_track_delivers_index_transitions_and_recovers_bytes_at_variable_intervals() {
+    const BITS: usize = 100_444;
+    const TURN: u64 = 709_379;
+    const SYNC: u16 = 0x5125;
+    const BYTE_COUNT: usize = 1_025;
+    const PATTERN: [u8; 2] = [0xaa, 0x92];
+    let payload: Vec<_> = PATTERN.into_iter().cycle().take(BYTE_COUNT).collect();
+    let mut packed = vec![0; BITS.div_ceil(8)];
+    for (byte, value) in SYNC
+        .to_be_bytes()
+        .into_iter()
+        .chain(payload.iter().copied())
+        .enumerate()
+    {
+        for bit in 0..8 {
+            // Sync starts sixteen cells before the first pattern bit, which
+            // is the cell ending at INDEX.
+            let position = (BITS - 17 + byte * 8 + bit) % BITS;
+            packed[position / 8] |= ((value >> (7 - bit)) & 1) << (7 - position % 8);
+        }
+    }
+    let mut tracks = vec![floppy::Track::silent(); 160];
+    tracks[0] = floppy::Track::from_packed_revolution(BITS as u32, packed).unwrap();
+    let mut m = mounted(
+        VideoStandard::Pal,
+        0,
+        floppy::FloppyDisk::from_tracks(tracks).unwrap(),
+    );
+    assert!(m.paula.set_dsksync(SYNC));
+    assert!(m.paula.set_adkcon(0x8500));
+    // With the board running, observe the last few cells before the wrap.
+    const BEFORE_INDEX: u32 = 160;
+    advance_drive_clock(&mut m, TURN as u32 - BEFORE_INDEX);
+    let at = |offset: u64| (offset * TURN).div_ceil(BITS as u64);
+    let index = m.cck + u64::from(BEFORE_INDEX);
+    let end = at((BYTE_COUNT * 8 - 1) as u64) + 6;
+    let known_ones = [0, 2, 4, 6, 8, 11, 14];
+    let positions: Vec<_> = (0..BYTE_COUNT.div_ceil(2) as u64)
+        .flat_map(|pair| known_ones.map(|bit| pair * 16 + bit))
+        .filter(|&bit| bit < (BYTE_COUNT * 8) as u64)
+        .collect();
+    let expected_pulses: Vec<_> = positions.iter().copied().map(at).collect();
+    assert_eq!(
+        &expected_pulses[..15],
+        &[0, 15, 29, 43, 57, 78, 99, 113, 128, 142, 156, 170, 191, 212, 226]
+    );
+    let mut observed_pulses = Vec::new();
+    let mut received_pulses = Vec::new();
+    let mut observed_bytes = Vec::new();
+    while m.cck < index + end {
+        let released = m.floppy.pins.index_high;
+        m.step_cck();
+        let byte = m.paula.read_dskbytr();
+        if m.cck < index {
+            assert!(m.floppy.pins.index_high);
+            continue;
+        }
+        let tick = m.cck - index;
+        if tick == 0 {
+            assert!(released && !m.floppy.pins.index_high);
+            assert_ne!(m.paula.intreqr() & 0x1000, 0, "sync before INDEX");
+        }
+        if !m.floppy.pins.read_data_high {
+            observed_pulses.push(tick);
+        }
+        if !m.paula.pins.disk_read_high {
+            received_pulses.push(tick);
+        }
+        if byte & 0x8000 != 0 {
+            observed_bytes.push((tick, byte as u8));
+        }
+    }
+    assert_eq!(observed_pulses, expected_pulses);
+    assert_eq!(
+        received_pulses,
+        observed_pulses
+            .iter()
+            .map(|tick| tick + 1)
+            .collect::<Vec<_>>()
+    );
+    assert!(observed_pulses.windows(2).all(|pair| pair[1] > pair[0] + 1));
+    for gap in [14, 15] {
+        assert!(positions
+            .windows(2)
+            .zip(observed_pulses.windows(2))
+            .any(|(bits, clocks)| { bits[1] - bits[0] == 2 && clocks[1] - clocks[0] == gap }));
+    }
+    for (cell, clock) in [(4096, 28_928), (8192, 57_856)] {
+        assert_eq!(
+            observed_pulses[positions.binary_search(&cell).unwrap()],
+            clock
+        );
+    }
+    assert_eq!(
+        observed_bytes
+            .iter()
+            .map(|&(_, byte)| byte)
+            .collect::<Vec<_>>(),
+        payload
+    );
+    for gap in [56, 57] {
+        assert!(observed_bytes
+            .windows(2)
+            .any(|pair| pair[1].0 - pair[0].0 == gap));
+    }
+    for (byte, clocks) in [(512, 28_928), (1024, 57_856)] {
+        assert!((observed_bytes[byte].0 - observed_bytes[0].0).abs_diff(clocks) <= 1);
+    }
+    assert!(!m.paula.dma_active);
+}
+
+#[test]
+fn synthesized_sector_byte_ready_crosses_the_expected_pal_and_ntsc_clocks() {
+    use floppy_image::{prepare_tracks, PreparedTrack, FORMATTED_DISK_BYTES};
+
+    let image = vec![0; FORMATTED_DISK_BYTES];
+    for (standard, turn, cells, expected_bytes, first_byte, checkpoint) in [
+        (
+            VideoStandard::Pal,
+            709_379,
+            101_339,
+            12_668,
+            2096,
+            [118_165, 118_221, 118_278, 118_334],
+        ),
+        (
+            VideoStandard::Ntsc,
+            715_909,
+            102_272,
+            12_784,
+            2541,
+            [143_085, 143_141, 143_198, 143_254],
+        ),
     ] {
+        let prepared = prepare_tracks(&image, standard).unwrap();
+        let PreparedTrack::Sector { packed_bits } = prepared.into_iter().next().unwrap() else {
+            panic!("Expected an encoded sector surface");
+        };
         let mut tracks = vec![floppy::Track::silent(); 160];
-        tracks[0] = common::sector_track(standard, fixture);
+        tracks[0] =
+            floppy::Track::from_sector_cells(standard.color_clock_hz(), packed_bits).unwrap();
         assert_eq!(
             magnetic_storage_bytes(&tracks[0]),
             Some((expected_bytes, 0))
@@ -452,19 +585,30 @@ fn sector_track_byte_ready_repeats_every_fifty_six_clocks_in_pal_and_ntsc() {
         assert!(!m.floppy.pins.index_high);
         assert!(m.paula.set_dsksync(0x4489));
         assert!(m.paula.set_adkcon(0x8500));
-        let at = |byte: u64| splice + byte * 56 + 4;
-        let index_cck = m.cck;
-        // The 64-byte header is followed by the zero payload, encoded as $AA.
-        m.step_cycles(at(64));
+        let at = |byte: u64| ((byte * 8 - 1) * turn).div_ceil(cells) + 11;
+        let index = m.cck;
+        // Clear earlier sector syncs before the preamble of the selected sector.
+        let preamble = (first_byte - 1) / 1088 * 1088;
+        let preamble_cck = (preamble * 8 * turn).div_ceil(cells);
+        m.step_cycles(preamble_cck);
+        assert!(m.paula.set_intreq(0x1000));
+        m.step_cycles(at(first_byte - 1) - preamble_cck);
         m.paula.read_dskbytr();
         assert_ne!(m.paula.intreqr() & 0x1000, 0);
-        let observed = sample_byte_ready(&mut m, index_cck + at(96));
+        let observed = sample_byte_ready(&mut m, index + at(first_byte + 31));
         assert_eq!(
             observed,
-            (65..=96)
-                .map(|byte| (index_cck + at(byte), 0xaa))
+            (first_byte..first_byte + 32)
+                .map(|byte| (index + at(byte), 0xaa))
                 .collect::<Vec<_>>(),
             "{standard:?}"
+        );
+        assert_eq!(
+            observed[14..18]
+                .iter()
+                .map(|&(cck, _)| cck - index)
+                .collect::<Vec<_>>(),
+            checkpoint
         );
         assert!(!m.paula.dma_active);
     }
@@ -673,7 +817,7 @@ fn cold_warm_and_guest_reset_cancel_seek_and_dma_and_retain_the_recording_and_an
     assert_eq!(before["disk_change_flip_flop"], false);
     assert_ne!(before["spindle_fraction"], 0);
     assert_ne!(before["cell_phase"], 0);
-    assert!(before["track_data"][46]["SevenCck"]["exceptions"]
+    assert!(before["track_data"][46]["Sector"]["exceptions"]
         .as_array()
         .unwrap()
         .iter()
@@ -767,7 +911,7 @@ fn resetting_mid_seek_preserves_the_recording_and_fractional_angle_and_cancels_p
     assert!(before["head_travel"].is_array());
     assert_ne!(before["spindle_fraction"], 0);
     assert_ne!(before["cell_phase"], 0);
-    assert!(before["track_data"][0]["SevenCck"]["exceptions"]
+    assert!(before["track_data"][0]["Sector"]["exceptions"]
         .as_array()
         .unwrap()
         .iter()
@@ -858,12 +1002,15 @@ fn full_snapshots_keep_all_track_wire_tags_and_resume_the_exact_pulses_and_dma()
                 assert_eq!(raw["data"][12_500], 0xb3);
             }
         } else {
-            let grid = &wire["SevenCck"];
+            let grid = &wire[if declared == 0 { "Sector" } else { "SevenCck" }];
             assert_eq!(grid["clock_hz"], hz);
             assert_eq!(grid["data"][0], 0xaa);
             assert_eq!(grid["data"].as_array().unwrap().len(), 12_668);
             if written {
-                assert_eq!(grid["exceptions"][0], 0x20);
+                assert_eq!(
+                    grid["exceptions"][0],
+                    if declared == 0 { 0x40 } else { 0x20 }
+                );
             } else {
                 assert!(grid["exceptions"].is_null());
             }

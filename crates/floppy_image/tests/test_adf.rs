@@ -21,6 +21,9 @@ use prepared_tracks::prepared_tracks_match_adf;
 
 #[test]
 fn sector_and_gap_clock_joins_follow_a_final_payload_one() {
+    const PAL_TURN_CCKS: u64 = 709_379;
+    const PAL_SECTOR_CELLS: u64 = 101_339;
+
     let mut adf = vec![0; FORMATTED_DISK_BYTES];
     for sector in adf.chunks_exact_mut(512) {
         sector[511] = 1;
@@ -32,10 +35,12 @@ fn sector_and_gap_clock_joins_follow_a_final_payload_one() {
         .insert_disk(prepared_disk(&adf, standard).unwrap());
     spin_to_index(&mut controller, standard);
     let mut bits = Vec::new();
-    for tick in 1..=709_379 {
+    let mut next_cell = 1;
+    for tick in 1..=PAL_TURN_CCKS {
         controller.step_cck();
-        if tick >= 10 && (tick - 10) % 7 == 0 {
+        if tick == (next_cell * PAL_TURN_CCKS).div_ceil(PAL_SECTOR_CELLS) {
             bits.push(!controller.pins.read_data_high);
+            next_cell += 1;
         }
     }
     let bytes: Vec<u8> = bits

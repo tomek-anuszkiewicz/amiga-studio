@@ -82,7 +82,7 @@ impl PreparedTrack {
             Self::Sector {
                 clock_hz,
                 packed_bits,
-            } => Track::from_seven_cck_cells(clock_hz, packed_bits),
+            } => Track::from_sector_cells(clock_hz, packed_bits),
             Self::Raw {
                 bit_count,
                 packed_bits,

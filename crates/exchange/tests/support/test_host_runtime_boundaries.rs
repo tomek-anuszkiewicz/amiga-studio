@@ -14,6 +14,11 @@ use crate::shared::queues::take_matching;
 use crate::test_support::binary_fixture::LoadBinaryFixture;
 use std::time::Duration;
 
+// The fixture's unchanged pulses are at INDEX and seven cells before INDEX.
+const PAL_TURN_CCKS: u32 = 709_379;
+const PAL_SECTOR_CELLS: u32 = 101_339;
+const FIXTURE_PULSE_BEFORE_INDEX: u32 = PAL_TURN_CCKS - 7 * PAL_TURN_CCKS / PAL_SECTOR_CELLS;
+
 fn color_owner(color: u32, ccks: u64) -> MachineOwner {
     let mut session = debugger::DebuggerSession::new();
     session.load_binary(0x1000, &[0x60, 0xfe], true).unwrap();
@@ -513,8 +518,8 @@ fn a_guest_extended_field_keeps_ordered_recordings_until_field_end() {
         );
         assert_eq!(track.sequence(), index as u64 + 1);
     }
-    assert_eq!(impulses(first), [11, 709_327, 709_376]);
-    assert_eq!(impulses(second), [11, 23, 709_327, 709_376]);
+    assert_eq!(impulses(first), [0, 11, FIXTURE_PULSE_BEFORE_INDEX]);
+    assert_eq!(impulses(second), [0, 11, 23, FIXTURE_PULSE_BEFORE_INDEX]);
 }
 
 #[test]
@@ -613,8 +618,8 @@ fn a_dependent_save_keeps_reply_order_while_pause_and_its_picture_finish_before_
             config::VideoStandard::Pal.color_clock_hz()
         );
     }
-    assert_eq!(impulses(first), [11, 709_327, 709_376]);
-    assert_eq!(impulses(second), [11, 23, 709_327, 709_376]);
+    assert_eq!(impulses(first), [0, 11, FIXTURE_PULSE_BEFORE_INDEX]);
+    assert_eq!(impulses(second), [0, 11, 23, FIXTURE_PULSE_BEFORE_INDEX]);
     // Change the guest background while the held and queued pictures still show
     // the outgoing color. Complete two fields to replace every visible scanline.
     const STOPPED_COLOR: u32 = 0xff33_6699;

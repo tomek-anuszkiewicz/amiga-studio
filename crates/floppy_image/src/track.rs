@@ -8,7 +8,7 @@ use config::{floppy_geometry::SevenCckGrid, VideoStandard};
 pub enum PreparedTrack {
     /// An unformatted surface with no track payload.
     Empty,
-    /// Seven-CCK cells with the INDEX splice for the receiving video standard.
+    /// Sector cells spaced evenly over a turn for the receiving video standard.
     Sector { packed_bits: Vec<u8> },
     /// The declared number of cells spaced uniformly over one turn.
     Raw {

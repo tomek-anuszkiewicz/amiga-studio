@@ -88,7 +88,7 @@ fn prepare(work: Workload) -> Result<A500Machine, String> {
             .map(|track| match track {
                 PreparedTrack::Empty => Ok(Track::silent()),
                 PreparedTrack::Sector { packed_bits } => {
-                    Track::from_seven_cck_cells(PAL.color_clock_hz(), packed_bits)
+                    Track::from_sector_cells(PAL.color_clock_hz(), packed_bits)
                 }
                 PreparedTrack::Raw {
                     bit_count,
@@ -282,15 +282,17 @@ fn verify_write(
                 .get(surface_bytes.clone())
                 .and_then(|bytes| bytes.try_into().ok())
                 .ok_or("Recorded surface lies outside the benchmark ADF")?;
-            let track = snapshot.track();
-            let (_, packed_bits) = track.packed_cells().ok_or("No packed recording")?;
+            let (packed_bits, exceptional_positions) = snapshot
+                .track()
+                .recording_cells()
+                .ok_or("No packed recording")?;
             format.apply_recorded_track(
                 &mut adf,
                 surface,
                 RecordedTrack {
                     standard: PAL,
-                    packed_bits,
-                    exceptional_positions: &track.exceptional_positions(),
+                    packed_bits: &packed_bits,
+                    exceptional_positions: &exceptional_positions,
                 },
             )?;
             interpreted += adf[surface_bytes]

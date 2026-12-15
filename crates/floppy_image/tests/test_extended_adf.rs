@@ -23,6 +23,13 @@ use track_recording::{bit, next_index, nominal_index, read_one_turn, set_bit};
 
 use extended_adf::{image, malformed_images};
 
+const PAL_TURN_CCKS: u64 = 709_379;
+const PAL_SECTOR_CELLS: u64 = 101_339;
+
+fn pal_sector_cell_crossing(cell: u64) -> u64 {
+    ((cell + 1) * PAL_TURN_CCKS).div_ceil(PAL_SECTOR_CELLS)
+}
+
 #[test]
 fn a_later_complete_raw_track_includes_an_earlier_uncommitted_change() {
     let standard = VideoStandard::Pal;
@@ -523,14 +530,12 @@ fn recording_a_normal_entry_grows_it_and_preserves_the_other_165_descriptors_and
         .insert_disk(prepared_disk(&original, standard).unwrap());
     nominal_index(&mut drive, standard);
     let mut source = vec![0; 12_668];
-    for tick in 1..=709_379 {
+    let mut next_cell = 0;
+    for tick in 1..=PAL_TURN_CCKS {
         drive.step_cck();
-        if (10..=709_376).contains(&tick) && (tick - 10) % 7 == 0 {
-            set_bit(
-                &mut source,
-                ((tick - 10) / 7) as usize,
-                !drive.pins.read_data_high,
-            );
+        if tick == pal_sector_cell_crossing(next_cell) {
+            set_bit(&mut source, next_cell as usize, !drive.pins.read_data_high);
+            next_cell += 1;
         } else {
             assert!(drive.pins.read_data_high);
         }
@@ -610,7 +615,7 @@ fn the_same_magnetic_gap_erasure_publishes_only_to_the_extended_image() {
     // 0xAA starts with a pulse, which the gate erases at its trailing edge.
     let cell = 98_400;
     assert_eq!(packed[12_300], 0xaa);
-    let tick = 10 + 7 * cell;
+    let tick = pal_sector_cell_crossing(cell);
     for drive in &mut controllers {
         for _ in 1..tick {
             drive.step_cck();

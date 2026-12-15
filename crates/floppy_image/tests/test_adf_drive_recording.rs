@@ -82,9 +82,9 @@ fn record_three_external_gates(disk: FloppyDisk) -> Result<ScheduledFloppy, Stri
 
 #[test]
 fn circular_track_has_exact_bit_rate_polarity_and_index_without_rounding_drift() {
-    for (standard, lap, first, cells) in [
-        (VideoStandard::Pal, 709_379, 10, 101_339),
-        (VideoStandard::Ntsc, 715_909, 9, 102_272),
+    for (standard, lap, cells) in [
+        (VideoStandard::Pal, 709_379_u64, 101_339_u64),
+        (VideoStandard::Ntsc, 715_909_u64, 102_272_u64),
     ] {
         let mut controller = ScheduledFloppy::new(standard);
         controller
@@ -95,19 +95,23 @@ fn circular_track_has_exact_bit_rate_polarity_and_index_without_rounding_drift()
         let mut bits = Vec::new();
         let mut indices = Vec::new();
         let mut releases = Vec::new();
-        for tick in 1..=lap * 2 {
-            let angle = (tick - 1) % lap + 1;
-            let high = controller.pins.index_high;
-            controller.step_cck();
-            if angle >= first && (angle - first) % 7 == 0 && (angle - first) / 7 < cells {
-                bits.push(!controller.pins.read_data_high);
-            } else {
-                assert!(controller.pins.read_data_high, "pulse is one sampled CCK");
-            }
-            if high && !controller.pins.index_high {
-                indices.push(tick);
-            } else if !high && controller.pins.index_high {
-                releases.push(tick);
+        for turn in 0..2 {
+            let mut cell = 1;
+            for angle in 1..=lap {
+                let tick = turn * lap + angle;
+                let high = controller.pins.index_high;
+                controller.step_cck();
+                if angle == (cell * lap).div_ceil(cells) {
+                    bits.push(!controller.pins.read_data_high);
+                    cell += 1;
+                } else {
+                    assert!(controller.pins.read_data_high, "pulse is one sampled CCK");
+                }
+                if high && !controller.pins.index_high {
+                    indices.push(tick);
+                } else if !high && controller.pins.index_high {
+                    releases.push(tick);
+                }
             }
         }
         let cells = cells as usize;
@@ -296,11 +300,43 @@ fn labeled_recording_changes_only_sector_zero_and_keeps_its_exact_final_bytes() 
     let drive = drive_at_index(&adf, standard).unwrap();
     let format = DiskImageFormat::from_bytes(&adf).unwrap();
     // The corresponding DMA recording starts 213 CCK after INDEX.
-    let records = record_dma_pattern(drive, 213, &labeled_write_with_mixed_tail()).into_snapshots();
+    let raw = labeled_write_with_mixed_tail();
+    let records = record_dma_pattern(drive, 213, &raw).into_snapshots();
     let mut data = [0xa5; 512];
     data[510..].copy_from_slice(&[0x16, 0xf3]);
     assert_eq!(records.len(), 1);
     assert_eq!((records[0].drive(), records[0].surface()), (0, 0));
+    let fixture = include_bytes!("../../floppy/tests/fixtures/zero_sector_surface_0.bin");
+    let end = 213 + raw.len() as u32 * 56;
+    let in_gate = |tick| (213..end).contains(&tick);
+    let mut expected = Vec::new();
+    for bit in 0..101_339_u64 {
+        let tick = ((bit + 1) * 709_379).div_ceil(101_339) % 709_379;
+        let one = fixture
+            .get(bit as usize / 8)
+            .map_or(bit % 2 == 0, |byte| *byte & (0x80 >> (bit % 8)) != 0);
+        if one && !in_gate(tick as u32) {
+            expected.push(tick as u32);
+        }
+    }
+    for (offset, byte) in raw.iter().enumerate() {
+        for bit in 0..8 {
+            if byte & (0x80 >> bit) != 0 {
+                expected.push(213 + (offset as u32 * 8 + bit) * 7);
+            }
+        }
+    }
+    expected.sort_unstable();
+    assert_eq!(records[0].impulse_positions(), expected);
+    let (writer_cells, off_grid) = records[0].track().recording_cells().unwrap();
+    let mut exported = off_grid;
+    exported.extend(
+        (0..101_339_u32)
+            .filter(|&bit| writer_cells[bit as usize / 8] & (0x80 >> (bit % 8)) != 0)
+            .map(|bit| 10 + bit * 7),
+    );
+    exported.sort_unstable();
+    assert_eq!(exported, expected);
     let mut updated = adf.clone();
     assert!(apply_snapshot(&format, &mut updated, &records[0], standard).unwrap());
     assert_eq!(&updated[..512], &data);
@@ -350,27 +386,35 @@ fn a_recording_with_overwritten_headers_and_a_trailing_gap_updates_only_sector_z
 }
 
 #[test]
-fn prepared_sector_tracks_produce_seven_clock_cells_and_a_centered_index_splice() {
+fn prepared_sector_tracks_distribute_cells_from_index_to_index() {
     let adf = vec![0; FORMATTED_DISK_BYTES];
     let prefix = include_bytes!("../../floppy/tests/fixtures/zero_sector_surface_0.bin");
-    for (standard, lap, first, count, aperture) in [
-        (VideoStandard::Pal, 709_379, 10, 101_339, 14_188),
-        (VideoStandard::Ntsc, 715_909, 9, 102_272, 14_319),
+    for (standard, lap, count, aperture) in [
+        (VideoStandard::Pal, 709_379_u64, 101_339_u64, 14_188),
+        (VideoStandard::Ntsc, 715_909_u64, 102_272_u64, 14_319),
     ] {
         let mut drive = ScheduledFloppy::new(standard);
         drive
             .drive_mut(0)
             .insert_disk(prepared_disk(&adf, standard).unwrap());
         spin_to_index(&mut drive, standard);
+        let boundary = |cell: u64| (cell * lap).div_ceil(count);
+        assert_eq!(boundary(1), 8);
+        assert_eq!(boundary(count), lap);
+        let one = |bit: usize| {
+            prefix
+                .get(bit / 8)
+                .map_or(bit % 2 == 0, |byte| *byte & (0x80 >> (bit % 8)) != 0)
+        };
+        assert_eq!(!drive.pins.read_data_high, one(count as usize - 1));
         for _ in 0..2 {
+            let mut cell = 1;
             for tick in 1..=lap {
                 drive.step_cck();
-                let expected_pulse = tick >= first && (tick - first) % 7 == 0 && {
-                    let cell = ((tick - first) / 7) as usize;
-                    cell < count
-                        && prefix
-                            .get(cell / 8)
-                            .map_or(cell % 2 == 0, |byte| *byte & (0x80 >> (cell % 8)) != 0)
+                let expected_pulse = tick == boundary(cell) && {
+                    let pulse = one(cell as usize - 1);
+                    cell += 1;
+                    pulse
                 };
                 assert_eq!(
                     !drive.pins.read_data_high, expected_pulse,

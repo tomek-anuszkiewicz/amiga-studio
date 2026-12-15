@@ -1334,14 +1334,15 @@ fn file_roundtrip_resumes_disk_write_fifo_and_partial_bit_cell() {
 #[test]
 fn only_full_memory_restores_a_guest_pulse_in_the_track_gap() {
     const CELL_HZ: u64 = 500_000;
+    const PAL_TURN_CCKS: u64 = 709_379;
+    const PAL_SECTOR_CELLS: u64 = 101_339;
     // Each of the 11 sectors occupies 1088 raw bytes. This cell is in the gap.
     const GAP_CELL: u64 = 12_200 * 8 + 1;
 
     let standard = VideoStandard::Pal;
     let clock_hz = u64::from(standard.color_clock_hz());
-    let revolution_ticks = clock_hz / 5;
-    let grid_phase = (revolution_ticks % 7) / 2;
-    let gap_tick = grid_phase + (GAP_CELL + 1) * 7 + 2;
+    let crossing = |cell: u64| ((cell + 1) * PAL_TURN_CCKS).div_ceil(PAL_SECTOR_CELLS);
+    let gap_tick = crossing(GAP_CELL) + 2;
     let mut machine = A500Machine::new(A500Config::standard_1mb(standard));
     machine.cpu.state.set_stopped(true);
     machine.step_cycles(150);
@@ -1421,7 +1422,10 @@ fn only_full_memory_restores_a_guest_pulse_in_the_track_gap() {
     let phase = drive["cell_phase"].as_u64().unwrap();
     let angle = drive["rotation_bit"].as_u64().unwrap() * clock_hz + phase;
     assert_eq!(angle / CELL_HZ, gap_tick);
-    assert_eq!((gap_tick - grid_phase) % 7, 2, "pulse must be off grid");
+    assert!(
+        crossing(GAP_CELL) < gap_tick && gap_tick < crossing(GAP_CELL + 1),
+        "pulse must be between two sector cell boundaries"
+    );
     assert_eq!(drive["track_data"], expected_reference);
 
     let restored = SaveState::from_bytes(text.as_bytes())
@@ -1459,7 +1463,8 @@ fn only_full_memory_restores_a_guest_pulse_in_the_track_gap() {
     let mut file_floppy =
         machine_loop::floppy::ScheduledFloppy::from_state(restored.floppy, restored.cck);
     let mut sector = [0u8; 1088];
-    for tick in 1..=revolution_ticks {
+    let mut next_sector_cell = 0;
+    for tick in 1..=PAL_TURN_CCKS {
         for target in [&mut machine.floppy, &mut resumed.floppy, &mut file_floppy] {
             target.capture_inputs(FloppyInputs {
                 control: 0x77,
@@ -1470,19 +1475,19 @@ fn only_full_memory_restores_a_guest_pulse_in_the_track_gap() {
         }
         assert_eq!(resumed.floppy.pins, machine.floppy.pins);
 
-        if tick == revolution_ticks {
+        if tick == PAL_TURN_CCKS {
             assert!(!resumed.floppy.pins.read_data_high);
             assert!(file_floppy.pins.read_data_high);
         } else {
             assert_eq!(file_floppy.pins, machine.floppy.pins);
         }
 
-        let angle = (gap_tick + tick) % revolution_ticks;
-        if angle > grid_phase && (angle - grid_phase) % 7 == 0 {
-            let cell = ((angle - grid_phase) / 7 - 1) as usize;
-            if cell < sector.len() * 8 && !file_floppy.pins.read_data_high {
-                sector[cell / 8] |= 0x80 >> (cell % 8);
+        let angle = (gap_tick + tick) % PAL_TURN_CCKS;
+        if next_sector_cell < sector.len() * 8 && angle == crossing(next_sector_cell as u64) {
+            if !file_floppy.pins.read_data_high {
+                sector[next_sector_cell / 8] |= 0x80 >> (next_sector_cell % 8);
             }
+            next_sector_cell += 1;
         }
     }
     assert_eq!(sector, sector_disk::sector(0, 0, &payload[..512], false));
