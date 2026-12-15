@@ -264,7 +264,6 @@ ext
 exter
 failover
 fallthrough
-fb
 fc
 fef
 fft
@@ -276,7 +275,6 @@ filesystem
 fitz
 fixup
 flate
-flp
 fname
 fontsize
 foo
@@ -304,7 +302,6 @@ gl
 gnd
 goldens
 goto
-gp
 gpt
 gpu
 grayscale
@@ -354,7 +351,6 @@ inspectable
 instr
 inten
 intenar
-intr
 intreqr
 intro
 ipl
@@ -370,7 +366,6 @@ kdat
 keycode
 khtml
 lastexitcode
-latchers
 lc
 lcl
 leftarrow
@@ -396,7 +391,6 @@ mailto
 maskable
 mathbf
 maxsplit
-mbus
 mc
 mcp
 mcycles
@@ -413,7 +407,6 @@ mips
 misc
 mkdir
 mklink
-ml
 mm
 mmap
 mnem
@@ -422,7 +415,6 @@ modulos
 monospace
 monospaced
 mortem
-mou
 mp
 msedge
 msg
@@ -483,7 +475,6 @@ pdf
 pdfocr
 perf
 perflevel
-periph
 pf
 pid
 pil
@@ -493,7 +484,6 @@ pixmap
 planecount
 pluggable
 plusmn
-pmem
 popcount
 popup
 pos
@@ -641,7 +631,6 @@ structs
 strvbl
 stylesheet
 stylesheets
-subchip
 subcommands
 subfolder
 subgraph

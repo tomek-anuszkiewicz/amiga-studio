@@ -107,13 +107,28 @@ phases = [("Fixture", [("Controlled child", command, {})])]
 
 # Keep the commit handoff and aggregate report real while replacing benchmark execution.
 def prepare(*args, **kwargs):
-    inputs = {"fixture": "controlled benchmark"}
+    native_artifact = {
+        "sha256": "a" * 64,
+        "pgo": {
+            "mode": "profile-use",
+            "profile_sha256": "b" * 64,
+            "settings": {"target": "x86_64-pc-windows-msvc", "compiler": {"release": "fixture"}},
+        },
+    }
+
+    def evidence_inputs(case):
+        if isinstance(case, str) or case.platform == "native":
+            return {"artifact": native_artifact}
+        artifact = {"sha256": "c" * 64}
+        if case.id == "MX-FPS-03":
+            artifact["native_support"] = native_artifact
+        return {"artifact": artifact}
 
     def run_case(case):
         case_id = case if isinstance(case, str) else case.id
-        return {"case_id": case_id, "inputs": inputs, "verdict": "passed"}
+        return {"case_id": case_id, "inputs": evidence_inputs(case), "verdict": "passed"}
 
-    return SimpleNamespace(evidence_inputs=lambda case: inputs, run_case=run_case)
+    return SimpleNamespace(evidence_inputs=evidence_inputs, run_case=run_case)
 
 backend = SimpleNamespace(prepare=prepare)
 with (patch.object(verify, "REPO_ROOT", Path.cwd()),

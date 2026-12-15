@@ -120,14 +120,6 @@
     "crates/gui/src/layout/studio/mod.rs": ["rangef"],
     "crates/gui/src/layout/studio/workspace/mod.rs": ["rangef"],
     ".cargo/config.toml": ["wl"],
-    ".gitattributes": ["eol"],
-    "tools/docker/package_windows.py": [
-      "advapi", "bcrypt", "bcryptprimitives", "combase", "comctl", "comdlg",
-      "dbghelp", "dcomp", "dcompiler", "dinput", "dwmapi", "dxgi", "gdi",
-      "libstdc", "libwinpthread", "msvcp", "ntdll", "ole", "oleaut", "opengl",
-      "powrprof", "propsys", "rpcrt", "secur", "seh", "setupapi", "shlwapi",
-      "ucrtbase", "uiautomationcore", "userenv", "uxtheme", "winmm", "ws", "xinput"
-    ],
     "crates/exchange/host_bridge.js": ["fullscreenchange", "pagehide", "readwrite"],
     "crates/exchange/Cargo.toml": ["dep"],
     "crates/exchange/src/shared/media/mod.rs": ["ord"],
@@ -407,7 +399,7 @@
     "tools/verify/timing_report.py": ["xb"],
     "tools/verify/unused_public_cargo.py": ["configs"],
     "tools/verify/unused_public_syntax.py": ["builtin", "rfind"],
-    "tools/telemetry/tests/test_records.py": [],
+    "tools/telemetry/tests/test_records.py": ["mx"],
     "tools/telemetry/environment.py": ["lld", "shrinkwrap", "vv"],
     "tools/telemetry/tests/test_environment.py": ["vv"],
     "tools/telemetry/collector/collector.yaml": ["bearertokenauth"],
