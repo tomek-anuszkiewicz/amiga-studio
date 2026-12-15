@@ -157,10 +157,13 @@ and corrects the adder count to keep that interval. The Technical Reference
 Manual specifies two system clocks per chipset color clock, so the modeled
 FAST write period is seven CCKs. At the PAL and NTSC clocks that is about
 1.974 and 1.956 microseconds, respectively. The modeled slow write period
-is fourteen CCKs. Synthesized tracks count
-complete nominal FAST cells and space them evenly over the turn, as untouched
-raw tracks do with their declared cell count. At nominal 300 RPM, boundaries
-eight synthesized cells apart usually cross 56 CCKs apart and occasionally 57.
+is fourteen CCKs. Synthesized tracks and recordings share a grid that
+counts complete nominal FAST cells and spaces them evenly over a turn. An
+untouched raw track uses the same spacing rule with its declared cell count.
+The last cell ends at INDEX. The write serializer keeps its own cadence, and
+the drive records its pulses at the angles where they arrive. At nominal
+300 RPM, boundaries eight synthesized cells apart usually cross 56 CCKs
+apart and occasionally 57.
 The byte-ready interval also depends on the pulses and Paula's recovered phase.
 A 16-microsecond interval is about 56.75 PAL or 57.27 NTSC CCKs.
 [Hardware Reference Manual, disk control](../Reference/Hardware%20Reference%20Manual/08%20-%20Chapter%208%20-%20Interface%20Hardware.md) · [US4780844A, write mode](https://patents.google.com/patent/US4780844A/en) · [Technical Reference Manual, clocks](../Reference/A500%20A2000%20Technical%20Reference%20Manual/03%20-%20Section%203.1%20Designing%20hardware%20for%20the%20Amiga%20Expansion%20Architecture.md#clocks)

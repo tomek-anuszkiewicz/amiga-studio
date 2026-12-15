@@ -107,9 +107,11 @@ write-protected. [Disk image and mount rules](Floppy.md#durable-disk-images),
 ### Persist a guest disk write
 
 When guest software writes a disk, the machine loop carries Paula's disk
-signals to the emulated drive. The drive changes the magnetic track at the
-scheduled CCKs. A write closes when the effective write gate goes inactive
-or the head changes tracks. During ordinary execution, the worker sends
+signals to the emulated drive. The drive changes the magnetic track where
+each sample arrives, using the same angular grid for packed cells as
+synthesized reads. It stores pulses that fall between cell crossings at
+their exact positions. A write closes when the effective write gate goes
+inactive or the head changes tracks. During ordinary execution, the worker sends
 completed changes at field end or an earlier stop. Each event carries an
 immutable snapshot of the full track, including the magnetic impulse
 positions, and identifies the original mount, disk, drive and track. An open

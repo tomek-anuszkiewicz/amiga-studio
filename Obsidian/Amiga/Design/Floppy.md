@@ -248,20 +248,25 @@ INDEX or end within a byte. Pulses outside the swept interval survive, even
 when they would map to the same image bit as a new pulse. The drive asserts
 active-low write protection on CIA-A PA3 and leaves protected media intact.
 
-On the first accepted write to a populated raw surface, the drive keeps the
-prefix that fits on the local seven-CCK grid and discards bits beyond it.
-If the prefix ends before the new grid ends, the drive appends MFM-encoded
-data zeroes, with clock and data pairs aligned from INDEX. When the prefix
-ends in a clock bit, the next bit is zero data. When it ends in a data bit,
-that bit determines the next clock bit. Even a raw track with exactly the
-local bit count adopts the grid. A silent surface stays silent outside
-the write. A sector-backed track retains the timing of its untouched cells
-when written. The new transitions keep the exact sample positions, including
-between those cells. A sector-backed track uses the local turn when it is prepared
-for the receiving video standard. If the track was prepared for the other
-clock, the GUI warns and the mount proceeds. Before installation the drive
-adapts the track to its local turn, keeping the pulse positions that fit
-within that turn as exact clock offsets.
+Synthesized tracks and recordings use the same local track grid. It spaces
+the nominal number of cells evenly over the turn, with the last cell ending
+at INDEX. The write gate starts overwriting at the actual angle of the
+first accepted sample. Pulses at cell crossings go in the packed cells.
+The drive stores pulses between crossings at their exact angular positions.
+A sector-backed track keeps the positions of its surviving pulses when
+written. If a sector-backed track was prepared for the other clock, the GUI
+warns and the mount proceeds. Before installation the drive adapts the track
+to its local turn, keeping the pulse positions that fit within that turn as
+exact clock offsets.
+
+On the first accepted write to a populated raw surface, the drive keeps
+the prefix that fits on the local grid and discards bits beyond it. If the
+prefix ends before the grid ends, the drive appends MFM-encoded data zeroes,
+with clock and data pairs aligned from INDEX. When the prefix ends in a
+clock bit, the next bit is zero data. When it ends in a data bit, that bit
+determines the next clock bit. A raw track with exactly the local bit count
+also adopts this representation. A silent surface stays silent outside
+the write.
 
 The drive keeps the spindle angle, fractional rotation, speed, head and
 next INDEX edge while it changes the track's timing. It then applies the
@@ -330,13 +335,13 @@ If no validated sector payload changes, the ADF stays intact. The drive
 retains its mounted raw tracks, labels and recording phases until ejection.
 Reinsertion prepares tracks from the current ADF. [Player disk controls](Application/GUI.md)
 
-For an Extended ADF the disk-image adapter projects the complete track's
-transitions onto its bit grid. Each pulse maps to the nearest trailing bit
-boundary, with an exact tie assigned to the later boundary. If two pulses
-map to the same bit, including across the edge of a written interval, the
-host reports the track and bit and retains the latest committed image.
-For a changed track, the codec writes a type 1 descriptor with the writer's
-local cell count. On the next mount a type 1 descriptor
+For an Extended ADF the disk-image adapter copies pulses already at cell
+crossings into the corresponding file bits. It maps each other pulse to the
+nearest trailing bit boundary, with an exact tie assigned to the later
+boundary. If two pulses map to the same bit, including across the edge of a
+written interval, the host reports the track and bit and retains the latest
+committed image. For a changed track, the codec writes a type 1 descriptor
+with the local cell count. On the next mount a type 1 descriptor
 uses uniform raw spacing over the receiving drive's turn. The codec
 reuses sufficient allocations and grows smaller ones to an even byte
 length, shifting following payloads. In a partially used last byte it

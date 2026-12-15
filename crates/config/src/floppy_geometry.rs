@@ -8,12 +8,23 @@ pub const fn nominal_turn_cck(clock_hz: u32) -> u32 {
     clock_hz / TURNS_PER_SECOND
 }
 
-/// Storage grid for recorded pulses, with angle zero at INDEX.
+/// Number of evenly spaced trailing boundaries crossed by this tick.
+#[inline]
+pub fn uniform_bits_at(tick: u32, bits: u32, turn: u32) -> u32 {
+    (u64::from(tick) * u64::from(bits) / u64::from(turn)) as u32
+}
+
+/// First tick to reach the trailing boundary, with the last cell at the next INDEX.
+#[inline]
+pub fn uniform_boundary(bit: u32, bits: u32, turn: u32) -> u32 {
+    (u64::from(bit + 1) * u64::from(turn)).div_ceil(u64::from(bits)) as u32
+}
+
+/// Local grid for synthesized reads and recording, with angle zero at INDEX.
 #[derive(Clone, Copy, Debug)]
 pub struct UniformTrackGrid {
     turn_cck: u32,
     bit_count: u32,
-    phase: u32,
 }
 
 impl UniformTrackGrid {
@@ -23,8 +34,6 @@ impl UniformTrackGrid {
         Self {
             turn_cck,
             bit_count: turn_cck / CELL_CCK,
-            // Split the remainder around INDEX to center the splice.
-            phase: (turn_cck % CELL_CCK) / 2,
         }
     }
 
@@ -40,37 +49,50 @@ impl UniformTrackGrid {
         self.turn_cck - self.bit_count
     }
 
-    /// Angular CCK at the end of a packed cell, counted from zero.
+    /// Angular CCK within the turn, with the last cell's crossing at zero.
     #[inline]
-    pub const fn boundary(self, bit: u32) -> u32 {
-        self.phase + CELL_CCK * (bit + 1)
+    pub fn boundary(self, bit: u32) -> u32 {
+        if bit + 1 == self.bit_count {
+            0
+        } else {
+            uniform_boundary(bit, self.bit_count, self.turn_cck)
+        }
     }
 
-    /// Count of cell boundaries strictly before this angle.
+    /// Count of cell boundaries strictly before this angle, including INDEX.
     #[inline]
     pub fn cells_before(self, tick: u32) -> u32 {
-        (tick.saturating_sub(self.phase + 1) / CELL_CCK).min(self.bit_count)
+        if tick == 0 {
+            0
+        } else {
+            1 + uniform_bits_at(tick - 1, self.bit_count, self.turn_cck)
+        }
     }
 
     /// A cell index at a boundary, or the index among off-grid positions.
+    /// The tick must be within the turn.
     #[inline]
     pub fn position(self, tick: u32) -> Result<u32, u32> {
-        let before = self.cells_before(tick);
-        if before < self.bit_count && self.boundary(before) == tick {
-            Ok(before)
+        if tick == 0 {
+            return Ok(self.bit_count - 1);
+        }
+        let count = u64::from(self.bit_count);
+        let turn = u64::from(self.turn_cck);
+        let scaled_tick = u64::from(tick) * count;
+        let cells = (scaled_tick / turn) as u32;
+        // The remainder is below one cell increment only at a crossing.
+        if scaled_tick % turn < count {
+            Ok(cells - 1)
         } else {
-            Err(tick - before)
+            // INDEX and the other earlier crossings do not occupy off-grid positions.
+            Err(tick - 1 - cells)
         }
     }
 
     /// Angular CCK at the given off-grid position index.
     #[inline]
     pub fn exceptional_tick(self, bit: u32) -> u32 {
-        let first = self.boundary(0);
-        if bit < first {
-            return bit;
-        }
-        let skipped = ((bit - first) / (CELL_CCK - 1) + 1).min(self.bit_count);
-        bit + skipped
+        // Through tick t there are ceil(t * off_grid_count / turn_cck) off-grid ticks.
+        uniform_bits_at(bit, self.turn_cck, self.off_grid_count()) + 1
     }
 }

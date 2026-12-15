@@ -46,7 +46,7 @@ fn full_turns_and_same_clock_side_change_and_reset_fit_the_atomic_reservation() 
             VideoStandard::Ntsc => 89_489,
         };
         let angular_bytes = turn.div_ceil(8) as usize;
-        let blank = Track::from_seven_cck_cells(hz, vec![0; packed]).unwrap();
+        let blank = Track::from_grid_cells(hz, vec![0; packed]).unwrap();
         let mut drives = four_recording_drives(standard, &blank)?;
         drives.enable_floppy_recording_observer_with_capacity(8);
         let reserve = drives.recording_storage().unwrap();
@@ -141,9 +141,9 @@ fn detached_gates_keep_their_closure_surfaces_through_wrap_overlap_and_eject() {
     let hz = standard.color_clock_hz();
     let turn = hz / 5;
     let mut packed = vec![0; 12_668];
-    packed[0] = 0x80; // A pulse at the first trailing boundary, tick +10.
-    packed[12_667] = 0x20; // A pulse at the last trailing boundary, tick -3.
-    let track = Track::from_seven_cck_cells(hz, packed).unwrap();
+    packed[0] = 0x80; // A pulse at the first trailing boundary, tick +8.
+    packed[12_667] = 0x40; // A pulse at the penultimate boundary, tick -7.
+    let track = Track::from_grid_cells(hz, packed).unwrap();
     let mut observed = ScheduledFloppy::new(standard);
     observed
         .drive_mut(0)
@@ -227,8 +227,8 @@ fn detached_gates_keep_their_closure_surfaces_through_wrap_overlap_and_eject() {
         );
         assert_eq!(snapshot.impulse_positions(), expected);
     };
-    assert_snapshot(earlier.clone(), &[1, 10, turn - 3]);
-    assert_snapshot(later.clone(), &[3, 10, turn - 3]);
+    assert_snapshot(earlier.clone(), &[1, 8, turn - 7]);
+    assert_snapshot(later.clone(), &[3, 8, turn - 7]);
 
     let inspect = |gate: &mut floppy::MagneticRecording<'_>| {
         let header = (
@@ -272,8 +272,8 @@ fn detached_gates_keep_their_closure_surfaces_through_wrap_overlap_and_eject() {
 fn closing_an_unchanged_gate_leaves_no_track_snapshot() {
     let standard = VideoStandard::Ntsc;
     let mut packed = vec![0; 12_784];
-    packed[0] = 0x80; // The only pulse is at tick +9 from INDEX in NTSC.
-    let track = Track::from_seven_cck_cells(standard.color_clock_hz(), packed).unwrap();
+    packed[0] = 0x80; // The only pulse is at tick +8 from INDEX in NTSC.
+    let track = Track::from_grid_cells(standard.color_clock_hz(), packed).unwrap();
     let mut drive = ScheduledFloppy::new(standard);
     drive
         .drive_mut(0)
@@ -282,7 +282,7 @@ fn closing_an_unchanged_gate_leaves_no_track_snapshot() {
     drive.enable_floppy_recording_observer();
     capture(&mut drive, |pins| pins.write_enable_high = false);
     for tick in 1..=12 {
-        capture(&mut drive, |pins| pins.write_data_high = tick != 9);
+        capture(&mut drive, |pins| pins.write_data_high = tick != 8);
         drive.step_cck();
     }
     assert!(drive.take_floppy_recordings().into_snapshots().is_empty());
@@ -297,7 +297,7 @@ fn closing_an_unchanged_gate_leaves_no_track_snapshot() {
 fn boundary_collection_adopts_detached_versions_first() {
     let standard = VideoStandard::Pal;
     let hz = standard.color_clock_hz();
-    let blank = Track::from_seven_cck_cells(hz, vec![0; 12_668]).unwrap();
+    let blank = Track::from_grid_cells(hz, vec![0; 12_668]).unwrap();
     let mut tiny = ScheduledFloppy::new(standard);
     tiny.drive_mut(0)
         .insert_disk(disk_with_tracks([blank]).unwrap());
@@ -372,7 +372,7 @@ fn four_carried_turns_and_two_full_slices_fill_the_reservation_in_order() -> Res
     let standard = VideoStandard::Ntsc;
     let hz = standard.color_clock_hz();
     let turn = hz / 5;
-    let blank = Track::from_seven_cck_cells(hz, vec![0; 12_784])?;
+    let blank = Track::from_grid_cells(hz, vec![0; 12_784])?;
     let mut drives = four_recording_drives(standard, &blank)?;
     drives.enable_floppy_recording_observer();
     let reserved = drives.recording_storage().unwrap();

@@ -256,8 +256,9 @@ eight bits. The ready time depends on the pulse pattern and recovered phase.
 [Floppy reads](Floppy.md#autonomous-adf-reads-and-continuation)
 
 The write serializer takes the selected period from ADKCON and advances
-by seven CCKs in FAST mode or fourteen in slow mode. The drive records
-the actual angular position of each accepted pulse.
+by seven CCKs in FAST mode or fourteen in slow mode. The drive records the
+actual angular position of each accepted pulse, using the same full-turn
+track grid as synthesized reads and retaining pulses between its crossings.
 [Disk cell timing and evidence](Platform%20Quirks%20and%20Invariants%20Catalog.md#disk-cell-timing-for-synthesized-tracks)
 
 The [floppy drive](Floppy.md#spindle-heads-and-magnetic-recording) observes the

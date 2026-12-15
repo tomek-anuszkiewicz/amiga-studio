@@ -305,10 +305,10 @@ fn invalid_typed_boot_wakes_the_frontend_with_the_original_startup_error() {
 
 fn impulses(track: &CompletedTrack) -> Vec<u32> {
     let count = track.bit_count();
-    let splice = (track.turn_cck() - count * 7) / 2;
+    let turn = u64::from(track.turn_cck());
     let mut pulses: Vec<_> = (0..count)
         .filter(|&bit| track.packed_bits()[(bit / 8) as usize] & (0x80 >> (bit % 8)) != 0)
-        .map(|bit| splice + 7 * (bit + 1))
+        .map(|bit| (((u64::from(bit) + 1) * turn).div_ceil(u64::from(count)) % turn) as u32)
         .chain(track.exceptional_positions().iter().copied())
         .collect();
     pulses.sort_unstable();

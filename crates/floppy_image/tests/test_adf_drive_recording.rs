@@ -328,12 +328,12 @@ fn labeled_recording_changes_only_sector_zero_and_keeps_its_exact_final_bytes() 
     }
     expected.sort_unstable();
     assert_eq!(records[0].impulse_positions(), expected);
-    let (writer_cells, off_grid) = records[0].track().recording_cells().unwrap();
+    let (packed_cells, off_grid) = records[0].track().recording_cells().unwrap();
     let mut exported = off_grid;
     exported.extend(
-        (0..101_339_u32)
-            .filter(|&bit| writer_cells[bit as usize / 8] & (0x80 >> (bit % 8)) != 0)
-            .map(|bit| 10 + bit * 7),
+        (0..101_339_u64)
+            .filter(|&bit| packed_cells[bit as usize / 8] & (0x80 >> (bit % 8)) != 0)
+            .map(|bit| (((bit + 1) * 709_379).div_ceil(101_339) % 709_379) as u32),
     );
     exported.sort_unstable();
     assert_eq!(exported, expected);

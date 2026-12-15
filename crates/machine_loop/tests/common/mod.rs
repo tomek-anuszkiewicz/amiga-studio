@@ -43,7 +43,7 @@ pub fn sector_track(standard: VideoStandard, fixture: &[u8]) -> Track {
         }
         VideoStandard::Ntsc => bytes.resize(12_784, 0xaa),
     }
-    Track::from_sector_cells(standard.color_clock_hz(), bytes).unwrap()
+    Track::from_grid_cells(standard.color_clock_hz(), bytes).unwrap()
 }
 
 /// Fluent test harness wrapping an initialized `A500Machine` in low-memory Chip RAM mode

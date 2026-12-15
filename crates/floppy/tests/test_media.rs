@@ -103,14 +103,13 @@ fn deselection_and_side_changes_keep_spindle_phase_and_eject_releases_output() {
 #[test]
 fn a_write_pulse_before_angular_advance_is_preserved() {
     let mut drive = ScheduledFloppy::default();
-    drive
-        .drive_mut(0)
-        .insert_disk(pal_sector_disk().expect("assemble PAL sector test disk"));
+    let clock = config::VideoStandard::Pal.color_clock_hz();
+    let blank = Track::from_grid_cells(clock, vec![0; 12_668]).unwrap();
+    let disk = disk_with_tracks([blank]).unwrap();
+    drive.drive_mut(0).insert_disk(disk.clone());
     assert!(drive.recording_storage().is_none());
     drive.set_connections([true, true, false, false]).unwrap();
-    drive
-        .drive_mut(1)
-        .insert_disk(pal_sector_disk().expect("assemble PAL sector test disk"));
+    drive.drive_mut(1).insert_disk(disk);
     drive.drive_mut(1).write_protected = true;
     let original = drive.tracks(0).as_ref().unwrap()[0].clone();
     capture(&mut drive, |inputs| inputs.control = 0x7f);
@@ -266,12 +265,12 @@ fn side_and_write_recovery_delay_only_the_read_signal() {
 #[test]
 fn prepared_tracks_reject_incomplete_or_excess_dimensions() {
     let clock = VideoStandard::Pal.color_clock_hz();
-    assert!(Track::from_seven_cck_cells(clock, vec![0; 12_667]).is_err());
-    assert!(Track::from_seven_cck_cells(clock, vec![0; 12_669]).is_err());
+    assert!(Track::from_grid_cells(clock, vec![0; 12_667]).is_err());
+    assert!(Track::from_grid_cells(clock, vec![0; 12_669]).is_err());
     assert!(Track::from_packed_revolution(0, vec![]).is_err());
     assert!(Track::from_packed_revolution(9, vec![0]).is_err());
     assert!(Track::from_packed_revolution(8, vec![0; 2]).is_err());
-    let track = Track::from_seven_cck_cells(clock, vec![0; 12_668]).unwrap();
+    let track = Track::from_grid_cells(clock, vec![0; 12_668]).unwrap();
     assert!(floppy::FloppyDisk::from_tracks(vec![track.clone(); 159]).is_err());
     assert!(floppy::FloppyDisk::from_tracks(vec![track; 161]).is_err());
 }
@@ -333,7 +332,7 @@ fn first_accepted_erase_trims_or_pads_raw_prefix_and_equal_write_uses_new_geomet
         let hz = standard.color_clock_hz();
         let turn = hz / 5;
         let count = UniformTrackGrid::new(hz).bit_count();
-        let phase = (turn % 7) / 2;
+        let first_crossing = turn.div_ceil(count);
         for (raw_count, last_bit) in [
             (99_995, true),
             (99_994, false),
@@ -362,13 +361,13 @@ fn first_accepted_erase_trims_or_pads_raw_prefix_and_equal_write_uses_new_geomet
             let mut protected = drive.clone();
             protected.drive_mut(0).write_protected = true;
             capture(&mut protected, |pins| pins.write_enable_high = false);
-            for _ in 0..phase + 7 {
+            for _ in 0..first_crossing {
                 protected.step_cck();
             }
             assert_eq!(protected.tracks(0).as_ref().unwrap()[0], raw);
             assert!(protected.take_floppy_recordings().is_empty());
 
-            for _ in 1..phase + 7 {
+            for _ in 1..first_crossing {
                 drive.step_cck();
             }
             capture(&mut drive, |pins| {
@@ -385,7 +384,7 @@ fn first_accepted_erase_trims_or_pads_raw_prefix_and_equal_write_uses_new_geomet
             expected[0] = false;
             let compare = |track: &Track| {
                 let (cells, packed) = track.packed_cells().unwrap();
-                assert_eq!(track.timing(), TrackTiming::SevenCck { clock_hz: hz });
+                assert_eq!(track.timing(), TrackTiming::Grid { clock_hz: hz });
                 assert_eq!(cells, count);
                 for (bit, &value) in expected.iter().enumerate() {
                     assert_eq!(
@@ -419,10 +418,10 @@ fn first_accepted_erase_trims_or_pads_raw_prefix_and_equal_write_uses_new_geomet
             assert!(closed.normalized());
             assert_eq!(
                 (closed.first_tick(), closed.count(), closed.sample(0)),
-                (phase + 7, 1, (true, false))
+                (first_crossing, 1, (true, false))
             );
             compare(closed.track());
-            for _ in phase + 16..turn {
+            for _ in first_crossing + 9..turn {
                 let high = drive.pins.index_high;
                 drive.step_cck();
                 assert!(drive.pins.index_high || !high);
@@ -439,12 +438,10 @@ fn gate_leaves_both_colliding_pulses_on_the_mounted_track() {
         let hz = standard.color_clock_hz();
         let turn = hz / 5;
         let cells = UniformTrackGrid::new(hz).bit_count();
-        let on_grid = match standard {
-            VideoStandard::Pal => 10,
-            VideoStandard::Ntsc => 9,
-        };
+        let on_grid = turn.div_ceil(cells);
+        assert_eq!(on_grid, 8);
         let off_grid = on_grid - 1;
-        let original = Track::from_seven_cck_cells(hz, marked_data(cells, &[0])).unwrap();
+        let original = Track::from_grid_cells(hz, marked_data(cells, &[0])).unwrap();
         let mut drive = ScheduledFloppy::new(standard);
         drive
             .drive_mut(0)
@@ -534,9 +531,14 @@ fn repeated_seek_and_reset_can_normalize_both_heads_before_a_boundary() {
     let tracks = unobserved.tracks(0).as_ref().unwrap();
     assert!(tracks[..28]
         .iter()
-        .all(|track| track.timing() == TrackTiming::SevenCck { clock_hz: hz }));
-    assert_eq!(tracks[0].exceptional_positions(), [0]);
-    assert_eq!(tracks[1].exceptional_positions(), [0]);
+        .all(|track| track.timing() == TrackTiming::Grid { clock_hz: hz }));
+    for track in &tracks[..2] {
+        assert!(track.pulse_at(0, hz));
+        assert!(track.exceptional_positions().is_empty());
+        let (cells, packed) = track.packed_cells().unwrap();
+        assert_eq!(cells, 101_339);
+        assert_ne!(packed[12_667] & 0x20, 0);
+    }
     assert!(tracks[28..].iter().all(|track| track == &raw));
     let snapshots = observed.take_floppy_recordings().into_snapshots();
     assert_eq!(snapshots.len(), 28);

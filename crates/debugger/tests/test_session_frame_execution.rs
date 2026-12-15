@@ -29,7 +29,7 @@ fn studio_steps_each_clock_and_delivers_immutable_recordings_in_order() {
     let clock_hz = standard.color_clock_hz();
     let mut start = session(standard);
     let mut tracks = vec![Track::silent(); 160];
-    tracks[0] = Track::from_seven_cck_cells(clock_hz, vec![0; 12_668]).unwrap();
+    tracks[0] = Track::from_grid_cells(clock_hz, vec![0; 12_668]).unwrap();
     let floppy = &mut start.machine.floppy;
     floppy
         .drive_mut(0)
@@ -52,7 +52,7 @@ fn studio_steps_each_clock_and_delivers_immutable_recordings_in_order() {
         was_high && !floppy.pins.index_high
     });
     assert!(index);
-    // Park before the first nominal boundary so the writes land at angles 10 and 17.
+    // Park nine CCKs after INDEX so the writes land at angles 10 and 17.
     for _ in 0..9 {
         floppy.step_cck();
     }

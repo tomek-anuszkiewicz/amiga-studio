@@ -37,7 +37,6 @@ const CLOCK_HZ: u32 = config::VideoStandard::Pal.color_clock_hz();
 const TURN_CCK: usize = CLOCK_HZ as usize / 5;
 const RECORDED_BITS: usize = 101_339;
 const RECORDED_BYTES: usize = RECORDED_BITS.div_ceil(8);
-const SPLICE_PHASE: usize = 3;
 
 pub(super) fn run_case(name: &str) -> Result<(), String> {
     match name {
@@ -151,7 +150,7 @@ fn published_bit(tick: usize) -> usize {
 }
 
 fn recorded_boundary(index: usize) -> usize {
-    SPLICE_PHASE + (index + 1) * FAST_CCK
+    ((index + 1) * TURN_CCK).div_ceil(RECORDED_BITS) % TURN_CCK
 }
 
 fn normalized_prefix(before: &[u8]) -> Vec<u8> {
@@ -520,7 +519,7 @@ fn extended_adf_logs_raw_bit_collision_and_preserves_both_mounted_pulses() {
     let live_track = &state.floppy.drives[0].tracks().as_ref().unwrap()[0];
     assert_eq!(
         live_track.timing(),
-        drive::TrackTiming::SevenCck { clock_hz: CLOCK_HZ }
+        drive::TrackTiming::Grid { clock_hz: CLOCK_HZ }
     );
     assert_eq!(live_track.packed_cells().unwrap().0, RECORDED_BITS as u32);
     let pulses: Vec<_> = (1..=gate_ticks)
@@ -932,7 +931,7 @@ fn assert_live_raw_track(
 ) {
     assert_eq!(
         track.timing(),
-        drive::TrackTiming::SevenCck { clock_hz: CLOCK_HZ },
+        drive::TrackTiming::Grid { clock_hz: CLOCK_HZ },
         "DF{drive} recorded track timing"
     );
     assert_eq!(track.packed_cells().unwrap().0, RECORDED_BITS as u32);
@@ -993,6 +992,7 @@ fn ordered_pulses(exceptions: &[usize]) -> Vec<u32> {
             .step_by(2)
             .map(|bit| recorded_boundary(bit) as u32),
     );
+    pulses.sort_unstable();
     pulses
 }
 
@@ -1044,7 +1044,7 @@ impl MachineOwner {
         let clock = self.machine.cck;
         let floppy = &mut self.machine.floppy;
         index_before_pin_write(floppy, 0);
-        // Erase the first normalized pulse at 10. The first closed write leaves an
+        // Erase the first normalized pulse at 8. The first closed write leaves an
         // off-grid pulse at 11. A later write adds a second pulse at 23.
         for tick in 1..=12 {
             write_pin_tick(floppy, 0, true, tick == 11);

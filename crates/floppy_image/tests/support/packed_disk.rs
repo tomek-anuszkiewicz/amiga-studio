@@ -11,7 +11,7 @@ pub fn prepared_disk(bytes: &[u8], standard: VideoStandard) -> Result<FloppyDisk
         .map(|track| match track {
             PreparedTrack::Empty => Ok(Track::silent()),
             PreparedTrack::Sector { packed_bits } => {
-                Track::from_sector_cells(standard.color_clock_hz(), packed_bits)
+                Track::from_grid_cells(standard.color_clock_hz(), packed_bits)
             }
             PreparedTrack::Raw {
                 bit_count,

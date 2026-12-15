@@ -48,7 +48,7 @@ pub fn pal_sector_disk() -> Result<FloppyDisk, String> {
         let mut packed = fixture.to_vec();
         packed.resize(12_668, 0xaa);
         packed[12_667] &= 0xe0;
-        Track::from_seven_cck_cells(clock, packed)
+        Track::from_grid_cells(clock, packed)
     });
     alternating_surfaces(lower?, upper?)
 }

@@ -17,14 +17,14 @@ pub enum PreparedTrack {
     },
 }
 
-/// A completed recording on the writer's seven-CCK grid.
+/// A completed recording on the local full-turn grid.
 #[derive(Clone, Copy, Debug)]
 pub struct RecordedTrack<'a> {
     pub standard: VideoStandard,
-    /// All cells on the writer's grid, most significant bit first.
+    /// All cells on the local grid, most significant bit first.
     pub packed_bits: &'a [u8],
     /// Additional off-grid pulses in increasing nominal CCKs from INDEX.
-    /// Position zero is INDEX itself. On-grid pulses belong in `packed_bits`.
+    /// Pulses at cell crossings belong in `packed_bits`, including INDEX.
     pub exceptional_positions: &'a [u32],
 }
 
@@ -47,7 +47,10 @@ impl<'a> RecordedTrack<'a> {
     }
 
     pub(crate) fn impulses(self, grid: UniformTrackGrid) -> impl Iterator<Item = u32> + 'a {
-        let mut packed = (0..grid.bit_count())
+        // The last packed cell crosses at INDEX and comes first in angular order.
+        let last = grid.bit_count() - 1;
+        let mut packed = std::iter::once(last)
+            .chain(0..last)
             .filter_map(move |bit| {
                 let (byte, flag) = raw_bit_location(bit);
                 (self.packed_bits[byte] & flag != 0).then(|| grid.boundary(bit))

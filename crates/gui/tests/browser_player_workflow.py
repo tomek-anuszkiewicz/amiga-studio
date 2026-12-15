@@ -1185,17 +1185,14 @@ def check_pending_disk_commit(page, output, rom, disk, disk_id, original, expect
 
 
 def assert_extended_recordings(original, commits, gates):
-    # The first accepted sample keeps the source prefix on the PAL write
+    # The first accepted sample keeps the source prefix on the local PAL
     # grid and trims the last source cell. Later gates use the same grid.
     turn, fast = extended_adf.PAL_REVOLUTION_CCK, extended_adf.WRITE_CELL_CCK
     recorded_bits = extended_adf.WRITTEN_CELLS
     start = 12 + 160 * 12
     size = (recorded_bits + 15) // 16 * 2
     raw = original[start:start + size]
-    pulses = {
-        extended_adf.FIRST_WRITTEN_CELL_BOUNDARY_CCK + index * fast
-        for index in extended_adf.transition_cells(raw, recorded_bits)
-    }
+    pulses = set(extended_adf.track_pulses(raw, recorded_bits))
     descriptor_end = 12 + 12
     allocation = original[descriptor_end - 8:descriptor_end - 4]
     assert allocation == pack(">I", size)

@@ -71,8 +71,11 @@ fn observe_delivery(m: &mut A500Machine, repeated_writes: bool) -> Vec<(u64, boo
     let recovery = (u64::from(VideoStandard::Pal.color_clock_hz()) * 1_200).div_ceil(1_000_000);
     // Tick 1 is angular tick 8 from INDEX. Gate closure starts the full recovery delay.
     let eligible = 7 + OPEN_TICKS + 1 + recovery;
-    // The first accepted sample places the old bits on the PAL seven-CCK grid.
-    let first_read = 10 + (eligible - 10).div_ceil(7) * 7 - 7;
+    // The first accepted sample places the old bits on the local PAL grid.
+    const TURN: u64 = 709_379;
+    const CELLS: u64 = 101_339;
+    let first_cell = (eligible - 1) * CELLS / TURN + 1;
+    let first_read = (first_cell * TURN).div_ceil(CELLS) - 7;
     let mut edges = Vec::new();
     let mut levels = (true, true);
     for tick in 1..=first_read + 2 {
@@ -166,7 +169,7 @@ fn simultaneous_selection_and_gate_delivery_survives_clone_and_full_snapshot() {
         assert_eq!(
             pulses,
             if index == 0 {
-                vec![9, 31]
+                vec![9, 29]
             } else {
                 vec![8, 15, 22, 29]
             }

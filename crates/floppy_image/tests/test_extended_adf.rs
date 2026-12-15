@@ -43,7 +43,7 @@ fn a_later_complete_raw_track_includes_an_earlier_uncommitted_change() {
     nominal_index(&mut drive, standard);
 
     let mut at = 0;
-    for pulse_at in [8, 14] {
+    for pulse_at in [7, 14] {
         for _ in at + 1..pulse_at {
             drive.step_cck();
         }
@@ -64,12 +64,14 @@ fn a_later_complete_raw_track_includes_an_earlier_uncommitted_change() {
     expected[12_667] = 0xa0;
     let grid_pulses: Vec<_> = (0..101_339)
         .filter(|&cell| bit(&expected, cell))
-        .map(|cell| 10 + 7 * cell)
+        .map(|cell| (pal_sector_cell_crossing(u64::from(cell)) % PAL_TURN_CCKS) as u32)
         .collect();
-    let mut first_pulses = vec![8];
+    let mut first_pulses = vec![7];
     first_pulses.extend_from_slice(&grid_pulses);
-    let mut final_pulses = vec![8, 14];
+    let mut final_pulses = vec![7, 14];
     final_pulses.extend_from_slice(&grid_pulses);
+    first_pulses.sort_unstable();
+    final_pulses.sort_unstable();
     assert_eq!(snapshots[0].impulse_positions(), first_pulses);
     assert_eq!(snapshots[1].impulse_positions(), final_pulses);
 
@@ -199,9 +201,9 @@ fn mixed_packed_media_preserves_declared_raw_counts_and_ignores_padding() {
 #[test]
 fn packed_raw_update_grows_only_the_selected_allocation_and_reopens_on_both_clocks() {
     let later = (1, 15, vec![0x31, 0xbd, 0x44, 0x52]);
-    for (standard, count, size, first, last) in [
-        (VideoStandard::Pal, 101_339, 12_668, 10, 709_376),
-        (VideoStandard::Ntsc, 102_272, 12_784, 9, 715_906),
+    for (standard, count, size, turn) in [
+        (VideoStandard::Pal, 101_339, 12_668, 709_379),
+        (VideoStandard::Ntsc, 102_272, 12_784, 715_909),
     ] {
         for (old_kind, old_count, allocation) in [
             (1, 99_995, 12_500),
@@ -221,11 +223,11 @@ fn packed_raw_update_grows_only_the_selected_allocation_and_reopens_on_both_cloc
             set_bit(&mut packed, 253, true);
             set_bit(&mut packed, count as usize / 2, true);
             // These exact off-grid pulses straddle INDEX and project to the
-            // first and final bits. One is between the final grid edge and INDEX.
+            // first and final bits, respectively.
             let recording = RecordedTrack {
                 standard,
                 packed_bits: &packed,
-                exceptional_positions: &[first - 3, last + 2],
+                exceptional_positions: &[7, turn - 1],
             };
             let format = DiskImageFormat::from_bytes(&source).unwrap();
             let mut current = source;
@@ -281,7 +283,7 @@ fn packed_raw_projection_failures_leave_the_complete_image_intact() {
             RecordedTrack {
                 standard,
                 packed_bits: &packed,
-                exceptional_positions: &[8],
+                exceptional_positions: &[7],
             }
         )
         .unwrap_err()
@@ -327,10 +329,10 @@ fn prepared_raw_drive_keeps_the_gate_edge_pulse_when_file_projection_collides() 
     nominal_index(&mut drive, standard);
     assert_eq!(read_one_turn(&mut drive, 16, standard), vec![0x80, 0]);
 
-    // The first accepted sample normalizes the prefix. It records at CCK 8,
-    // while the first normalized cell's original pulse survives at CCK 10.
+    // The first accepted sample normalizes the prefix. It records at CCK 7,
+    // while the first normalized cell's original pulse survives at CCK 8.
     for pulse in [true, false] {
-        for _ in 1..8 {
+        for _ in 1..7 {
             drive.step_cck();
         }
         capture(&mut drive, |inputs| {
@@ -345,13 +347,13 @@ fn prepared_raw_drive_keeps_the_gate_edge_pulse_when_file_projection_collides() 
         let snapshot = &snapshots[0];
         assert_eq!(
             (snapshot.drive(), snapshot.surface(), snapshot.first_tick()),
-            (0, 0, 8)
+            (0, 0, 7)
         );
         assert_eq!(snapshot.normalized(), pulse);
         assert_eq!(snapshot.sample(0), (!pulse, pulse));
         assert_eq!(
-            &snapshot.impulse_positions()[..if pulse { 2 } else { 1 }],
-            if pulse { &[8, 10][..] } else { &[10][..] }
+            &snapshot.impulse_positions()[..if pulse { 3 } else { 2 }],
+            if pulse { &[0, 7, 8][..] } else { &[0, 8][..] }
         );
 
         let mut current = original.clone();
@@ -386,7 +388,7 @@ fn prepared_raw_drive_keeps_the_gate_edge_pulse_when_file_projection_collides() 
         next_index(&mut drive, standard);
         for at in 1..=10 {
             drive.step_cck();
-            assert_eq!(!drive.pins.read_data_high, (pulse && at == 8) || at == 10);
+            assert_eq!(!drive.pins.read_data_high, (pulse && at == 7) || at == 8);
         }
         next_index(&mut drive, standard);
     }
@@ -481,7 +483,7 @@ fn non_byte_aligned_track_wraps_and_only_recorded_bits_change_in_the_reopened_im
         }
     }
 
-    // The original first packed bit normalizes to CCK 10. CCK 6 maps to the
+    // The original first packed bit normalizes to CCK 8. CCK 6 maps to the
     // same file bit while both pulses survive in the drive.
     let standard = VideoStandard::Pal;
     let mut drive = ScheduledFloppy::new(standard);
@@ -502,7 +504,7 @@ fn non_byte_aligned_track_wraps_and_only_recorded_bits_change_in_the_reopened_im
     drive.step_cck();
     let snapshots = drive.take_floppy_recordings().into_snapshots();
     assert_eq!(snapshots.len(), 1);
-    assert_eq!(&snapshots[0].impulse_positions()[..2], &[6, 10]);
+    assert_eq!(&snapshots[0].impulse_positions()[..3], &[0, 6, 8]);
     let format = DiskImageFormat::from_bytes(&current).unwrap();
     let mut preserved = current.clone();
     for _ in 0..2 {

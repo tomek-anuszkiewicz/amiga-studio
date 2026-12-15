@@ -168,8 +168,8 @@ pub fn project_raw_bits(
     lap: u32,
     bits: u32,
 ) -> Result<Vec<u8>, u32> {
-    // The centered splice keeps each seven-CCK boundary closest to the
-    // same-numbered uniform boundary. Only exceptional pulses need projection.
+    // The packed cells already use the raw image's uniform boundaries.
+    // Only pulses between those crossings need projection.
     project(packed_grid.to_vec(), positions, lap, bits)
 }
 

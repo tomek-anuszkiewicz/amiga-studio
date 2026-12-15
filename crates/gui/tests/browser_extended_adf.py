@@ -9,7 +9,6 @@ GUEST_BUDGET_CCK = 3 * PAL_REVOLUTION_CCK
 TRACK_CELLS = 100_000
 WRITE_CELL_CCK = 7
 WRITTEN_CELLS = 101_339
-FIRST_WRITTEN_CELL_BOUNDARY_CCK = 10
 WRITE_WORDS = 8
 READ_WORDS = 24
 TIMING_ADDRESS = 0x3000
@@ -49,8 +48,8 @@ PROTECTED_READ = bytes.fromhex(
     "5294 a949 2955 0000 0000 0000 0000 5224 a92a a4a5 4aaa 8000 "
     "0000 0000 0000 0024 952a 524a 4952 9564 9514 aa4a 92a5 4a55"
 )
-# The accepted write puts the bits on Paula's seven-CCK clock. The read
-# after sync follows the authored pattern through the erasure and right marker.
+# Normalization puts the surviving prefix bits on the local track grid.
+# The read after sync follows the authored pattern through the erasure and right marker.
 WRITABLE_READ = WRITTEN_TRACK[len(PREAMBLE_AND_SYNC):len(PREAMBLE_AND_SYNC) + 2 * READ_WORDS]
 
 
@@ -62,23 +61,25 @@ def transition_cells(track, cells):
     return (index for index in range(cells) if track[index // 8] & (0x80 >> (index % 8)))
 
 
-def original_pulses():
+def track_pulses(track, cells):
     pulses = (
-        (((index + 1) * PAL_REVOLUTION_CCK + TRACK_CELLS - 1) // TRACK_CELLS)
+        (((index + 1) * PAL_REVOLUTION_CCK + cells - 1) // cells)
         % PAL_REVOLUTION_CCK
-        for index in transition_cells(ORIGINAL_TRACK, TRACK_CELLS)
+        for index in transition_cells(track, cells)
     )
     return sorted(pulses)
 
 
+def original_pulses():
+    return track_pulses(ORIGINAL_TRACK, TRACK_CELLS)
+
+
 def recorded_pulses():
-    return [FIRST_WRITTEN_CELL_BOUNDARY_CCK + index * WRITE_CELL_CCK
-            for index in transition_cells(WRITTEN_TRACK, WRITTEN_CELLS)]
+    return track_pulses(WRITTEN_TRACK, WRITTEN_CELLS)
 
 
 def recorded_image():
-    # Each pulse on the local grid is within three CCKs of the same cell's
-    # trailing boundary on the uniform raw grid, so projection retains its bit.
+    # The local grid and the normalized raw file have the same cell crossings.
     return image(WRITTEN_TRACK, cells=WRITTEN_CELLS)
 
 

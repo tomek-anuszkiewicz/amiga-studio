@@ -88,7 +88,7 @@ fn prepare(work: Workload) -> Result<A500Machine, String> {
             .map(|track| match track {
                 PreparedTrack::Empty => Ok(Track::silent()),
                 PreparedTrack::Sector { packed_bits } => {
-                    Track::from_sector_cells(PAL.color_clock_hz(), packed_bits)
+                    Track::from_grid_cells(PAL.color_clock_hz(), packed_bits)
                 }
                 PreparedTrack::Raw {
                     bit_count,

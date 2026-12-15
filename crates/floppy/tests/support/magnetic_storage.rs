@@ -14,7 +14,7 @@ pub fn magnetic_storage_bytes(track: &Track) -> Option<(usize, usize)> {
         return Some((bytes(&raw["data"])?, 0));
     }
 
-    let grid = track.get("SevenCck").or_else(|| track.get("Sector"))?;
+    let grid = track.get("Grid")?;
     let exceptions = match grid.get("exceptions")? {
         Value::Null => 0,
         data => bytes(data)?,

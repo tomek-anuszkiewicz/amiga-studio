@@ -571,8 +571,7 @@ fn synthesized_sector_byte_ready_crosses_the_expected_pal_and_ntsc_clocks() {
             panic!("Expected an encoded sector surface");
         };
         let mut tracks = vec![floppy::Track::silent(); 160];
-        tracks[0] =
-            floppy::Track::from_sector_cells(standard.color_clock_hz(), packed_bits).unwrap();
+        tracks[0] = floppy::Track::from_grid_cells(standard.color_clock_hz(), packed_bits).unwrap();
         assert_eq!(
             magnetic_storage_bytes(&tracks[0]),
             Some((expected_bytes, 0))
@@ -619,19 +618,18 @@ fn aligned_fast_dma_writes_128_words_and_reads_them_back_before_collection() {
     const WORDS: u16 = 128;
     const PERIODS: u64 = 2048;
     const SYNC: u16 = 0x5125;
-    for (standard, splice, expected_bytes, drive_offset) in [
-        (VideoStandard::Pal, 3, 12_668, 0_u32),
-        (VideoStandard::Ntsc, 2, 12_784, 6),
+    for (standard, turn, cells, expected_bytes) in [
+        (VideoStandard::Pal, 709_379_u64, 101_339, 12_668),
+        (VideoStandard::Ntsc, 715_909_u64, 102_272, 12_784),
     ] {
-        // The first reserved disk slot delivers the first sample 213 CCKs
-        // after this fixture starts at INDEX. Phase the NTSC drive so that
-        // this sample falls on its own seven-CCK grid as well.
-        let first_angle = 213 + u64::from(drive_offset);
-        let sync_last_bit = (first_angle - splice) / 7 - 1;
+        // The first reserved disk slot delivers its sample after 213 CCKs.
+        // Set the starting angle so that sample overwrites the 31st cell.
+        let first_angle = (31 * turn).div_ceil(cells);
+        let drive_offset = (first_angle - 213) as u32;
         let mut data = vec![0; expected_bytes];
-        pack_bytes(&mut data, sync_last_bit as usize - 16, SYNC.to_be_bytes());
+        pack_bytes(&mut data, 30 - 16, SYNC.to_be_bytes());
         let clock_hz = standard.color_clock_hz();
-        let track = floppy::Track::from_seven_cck_cells(clock_hz, data).unwrap();
+        let track = floppy::Track::from_grid_cells(clock_hz, data).unwrap();
         let mut tracks = vec![floppy::Track::silent(); 160];
         tracks[0] = track;
         let mut m = mounted(
@@ -680,7 +678,7 @@ fn aligned_fast_dma_writes_128_words_and_reads_them_back_before_collection() {
         assert!(m.floppy.pins.index_high);
         m.step_cck();
         assert!(!m.floppy.pins.index_high);
-        let sync_sample = next_index + first_angle - 7 + 4;
+        let sync_sample = next_index + (30 * turn).div_ceil(cells) + 4;
         m.step_cycles(sync_sample - m.cck);
         assert_ne!(m.paula.intreqr() & 0x1000, 0);
         m.paula.read_dskbytr();
@@ -817,7 +815,7 @@ fn cold_warm_and_guest_reset_cancel_seek_and_dma_and_retain_the_recording_and_an
     assert_eq!(before["disk_change_flip_flop"], false);
     assert_ne!(before["spindle_fraction"], 0);
     assert_ne!(before["cell_phase"], 0);
-    assert!(before["track_data"][46]["Sector"]["exceptions"]
+    assert!(before["track_data"][46]["Grid"]["exceptions"]
         .as_array()
         .unwrap()
         .iter()
@@ -911,7 +909,7 @@ fn resetting_mid_seek_preserves_the_recording_and_fractional_angle_and_cancels_p
     assert!(before["head_travel"].is_array());
     assert_ne!(before["spindle_fraction"], 0);
     assert_ne!(before["cell_phase"], 0);
-    assert!(before["track_data"][0]["Sector"]["exceptions"]
+    assert!(before["track_data"][0]["Grid"]["exceptions"]
         .as_array()
         .unwrap()
         .iter()
@@ -1002,15 +1000,12 @@ fn full_snapshots_keep_all_track_wire_tags_and_resume_the_exact_pulses_and_dma()
                 assert_eq!(raw["data"][12_500], 0xb3);
             }
         } else {
-            let grid = &wire[if declared == 0 { "Sector" } else { "SevenCck" }];
+            let grid = &wire["Grid"];
             assert_eq!(grid["clock_hz"], hz);
             assert_eq!(grid["data"][0], 0xaa);
             assert_eq!(grid["data"].as_array().unwrap().len(), 12_668);
             if written {
-                assert_eq!(
-                    grid["exceptions"][0],
-                    if declared == 0 { 0x40 } else { 0x20 }
-                );
+                assert_eq!(grid["exceptions"][0], 0x40);
             } else {
                 assert!(grid["exceptions"].is_null());
             }
