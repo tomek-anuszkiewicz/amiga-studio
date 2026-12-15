@@ -279,6 +279,14 @@ class ProvisionalProfile:
 
 
 @dataclass(frozen=True)
+class QualificationProfile:
+    profile: ProvisionalProfile
+    settings: tuple
+    target: str
+    target_dir: Path
+
+
+@dataclass(frozen=True)
 class NativePgoBuild:
     root: Path
     settings: dict
@@ -332,21 +340,21 @@ class NativePgoBuild:
         return record
 
 
-def prepare_native_pgo(root, *, package, kind, name, cargo_profile, features=(), target=None,
-                       environment=None, provisional_profiles=None):
-    """Prepare a Cargo child environment for one qualified native build."""
-    environment = direct_pgo_environment(environment)
-    settings = cargo_settings(root, target, environment)
-    settings["artifact"] = {
+def artifact_spec(package, kind, name, cargo_profile, features=()):
+    return {
         "package": package, "kind": kind, "name": name, "cargo_profile": cargo_profile,
         "features": sorted(features),
     }
-    source = source_identity(root, environment)
+
+
+def read_profile_manifest(root, *, allow_missing=False):
     manifest_path = root / PROFILE_STORE / "manifest.json"
     try:
         manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-    except (OSError, ValueError) as error:
-        raise ValueError(f"Cannot select native PGO profile for {settings['target']}: {error}") from error
+    except FileNotFoundError:
+        if allow_missing:
+            return {"schema": 1, "profiles": []}
+        raise
     if not isinstance(manifest, dict) or manifest.get("schema") != 1:
         raise ValueError(f"Unsupported native PGO manifest format in {PROFILE_STORE / 'manifest.json'}.")
     entries = manifest.get("profiles")
@@ -355,21 +363,51 @@ def prepare_native_pgo(root, *, package, kind, name, cargo_profile, features=(),
         for entry in entries
     ):
         raise ValueError(f"Invalid native PGO profile entries in {PROFILE_STORE / 'manifest.json'}.")
-    matches = [entry for entry in entries if settings in entry["qualified_builds"]]
+    return manifest
+
+
+def active_profile_path(root, settings, features, provisional_profiles):
+    try:
+        manifest = read_profile_manifest(root)
+    except (OSError, ValueError) as error:
+        raise ValueError(f"Cannot select native PGO profile for {settings['target']}: {error}") from error
+    matches = [entry for entry in manifest["profiles"] if settings in entry["qualified_builds"]]
     if len(matches) != 1:
         compiler = settings["compiler"]
+        artifact = settings["artifact"]
         raise ValueError(
             f"Expected one qualified native PGO profile for {settings['target']}, "
             f"rustc {compiler['release']} ({compiler['commit-hash']}), LLVM {compiler['LLVM version']}, "
-            f"{package}/{name} ({cargo_profile}, features: {', '.join(features) or 'none'}). "
+            f"{artifact['package']}/{artifact['name']} "
+            f"({artifact['cargo_profile']}, features: {', '.join(features) or 'none'}). "
             f"Check the compiler, linker and effective Rust flags against {PROFILE_STORE / 'manifest.json'}."
         )
+    profile_path = extract_profile(root, matches[0])
+    replacement = (provisional_profiles or {}).get(profile_path.parent.name)
+    return replacement.cache(root) if replacement is not None else profile_path
+
+
+def prepare_native_pgo(root, *, package, kind, name, cargo_profile, features=(), target=None,
+                       environment=None, provisional_profiles=None):
+    """Prepare a Cargo child environment for one qualified native build."""
+    environment = direct_pgo_environment(environment)
+    qualification = provisional_profiles if isinstance(provisional_profiles, QualificationProfile) else None
+    if qualification is not None:
+        if target is not None and target != qualification.target:
+            raise ValueError("The qualification target differs from the requested native build target.")
+        target = qualification.target
+        output = str(qualification.target_dir)
+        environment.update(CARGO_TARGET_DIR=output, CARGO_BUILD_BUILD_DIR=output)
+    settings = cargo_settings(root, target, environment)
+    settings["artifact"] = artifact_spec(package, kind, name, cargo_profile, features)
+    source = source_identity(root, environment)
     try:
-        active = matches[0]
-        profile_path = extract_profile(root, active)
-        replacement = (provisional_profiles or {}).get(profile_path.parent.name)
-        if replacement is not None:
-            profile_path = replacement.cache(root)
+        if qualification is None:
+            profile_path = active_profile_path(root, settings, features, provisional_profiles)
+        else:
+            if settings not in qualification.settings:
+                raise ValueError("The native build settings differ from the selected profile qualification.")
+            profile_path = qualification.profile.cache(root)
     except ValueError as error:
         raise ValueError(f"{settings['target']} native PGO build: {error}") from error
     environment["CARGO_ENCODED_RUSTFLAGS"] = FLAG_SEPARATOR.join(

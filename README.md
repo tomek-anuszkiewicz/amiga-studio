@@ -1,7 +1,7 @@
 # Amiga 500 Cycle-Exact Emulator in Rust
 
 A cycle-exact, high-performance emulator for the **Commodore Amiga 500** (OCS).
-The native app for Windows, Linux and macOS includes Game View and Developer
+Windows MSVC is the supported native build target for Game View and Developer
 Studio. The WebAssembly build runs **Amiga 500 Player** in the browser.
 
 The project focuses on playing games from floppy disk (`DF0:`, `.adf`). Hard

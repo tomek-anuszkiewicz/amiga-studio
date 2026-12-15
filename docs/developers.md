@@ -14,10 +14,10 @@ lists the minimum version and installation commands.
 
 ### Native application
 
-To build the Windows MSVC release, install Python 3.11 or later, the Visual
-Studio C++ Build Tools with a Windows SDK, and the Rust compiler listed for
-the application in the profile manifest. From the repository root, build and
-start the app.
+Windows MSVC is the supported native target. To build the release, install
+Python 3.11 or later, the Visual Studio C++ Build Tools with a Windows SDK, and
+the Rust compiler listed for the application in the profile manifest. From
+the repository root, build and start the app.
 [Qualified native builds](../tools/native_profiles/manifest.json)
 
 ```powershell

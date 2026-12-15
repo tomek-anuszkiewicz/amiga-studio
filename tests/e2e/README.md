@@ -1,8 +1,9 @@
 # End-to-end application cases
 
-Run these cases from the repository root. Native cases open the native app,
-and browser cases open Chromium. Verify runs the cases sequentially so each
-native window or browser can receive its own test input.
+Run these cases from the repository root. Native cases open the Windows MSVC
+release, and browser cases open Chromium. Verify runs the cases sequentially so
+each native window or browser can receive its own test input. On other hosts,
+Verify skips the native cases in a group run and rejects an exact native case.
 
 ```powershell
 python tools/verify/verify.py test e2e inventory
@@ -13,12 +14,12 @@ python tools/verify/verify.py test e2e run case EXT-06
 
 | ID | Host | Workflow |
 | --- | --- | --- |
-| `APP-01` | Windows | [Workbench](workbench/README.md) checks write protection, file copying and readback after restart. |
-| `APP-02` | Windows | [X-Copy](xcopy/README.md) runs DOSCOPY with Verify and compares both mounted ADFs. |
-| `EXT-06` | Windows | [Vigilante](vigilante/README.md) compares the title image and both complete RAM banks at one pause. |
-| `NATIVE-INPUT-01` | Windows | [Player Right Arrow](native_player_input/README.md) checks Disk Patrol movement from desktop input. |
-| `native-library-quicksave` | Windows, macOS, Linux | [Quick Save](native_quicksave/README.md) restores CPU and RAM after starting from the Library. |
-| `native-diagnostic-quicksave` | Windows, macOS, Linux | [Quick Save](native_quicksave/README.md) restores CPU and RAM in a diagnostic session. |
+| `APP-01` | Windows MSVC | [Workbench](workbench/README.md) checks write protection, file copying and readback after restart. |
+| `APP-02` | Windows MSVC | [X-Copy](xcopy/README.md) runs DOSCOPY with Verify and compares both mounted ADFs. |
+| `EXT-06` | Windows MSVC | [Vigilante](vigilante/README.md) compares the title image and both complete RAM banks at one pause. |
+| `NATIVE-INPUT-01` | Windows MSVC | [Player Right Arrow](native_player_input/README.md) checks Disk Patrol movement from desktop input. |
+| `native-library-quicksave` | Windows MSVC | [Quick Save](native_quicksave/README.md) restores CPU and RAM after starting from the Library. |
+| `native-diagnostic-quicksave` | Windows MSVC | [Quick Save](native_quicksave/README.md) restores CPU and RAM in a diagnostic session. |
 | `disk-write-back` | Browser | [Chromium disk and save workflows](browser_disk_write_back/README.md) check guest writes, reopened ADFs and local restore. |
 | `worker-runtime` | Browser | [Chromium machine worker](browser_worker_runtime/README.md) checks startup and scheduling. |
 

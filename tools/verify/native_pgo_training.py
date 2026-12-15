@@ -9,9 +9,10 @@ import tempfile
 
 sys.path[:0] = [str(Path(__file__).resolve().parents[2]), str(Path(__file__).resolve().parents[2] / "tests")]
 from commit_handoff import locator, read_document, reference, snapshot
+from performance_batch import staged_identity
 from performance_evidence import publish_report
 from tools.native_pgo import (
-    FLAG_SEPARATOR, PROFILE_STORE, cargo_artifact, cargo_training_settings, direct_pgo_environment,
+    FLAG_SEPARATOR, PROFILE_STORE, artifact_spec, cargo_artifact, cargo_training_settings, direct_pgo_environment,
     sha256, source_identity,
 )
 from tools.repository import REPO_ROOT
@@ -23,7 +24,13 @@ TRAINING_ROOT = Path(".agent/tmp/verification/native-pgo-training")
 BUILD_TIMEOUT = 1200
 
 
-def qualified_builds(root, group):
+def matching_build_settings(builds, settings):
+    return [build for build in builds if build == {**settings, "artifact": build["artifact"]}]
+
+
+def qualified_builds(root, group, settings):
+    if settings["target"] != group["target"] or settings["compiler"] != group["compiler"]:
+        raise ValueError("The effective target or compiler differs from the native slowdown group.")
     manifest, _ = read_document(root / PROFILE_STORE / "manifest.json")
     if manifest.get("schema") != 1:
         raise ValueError("The training candidate has no compatible native PGO manifest.")
@@ -31,24 +38,22 @@ def qualified_builds(root, group):
     matches = [entry for entry in manifest["profiles"] if entry["sha256"] == digest]
     if len(matches) != 1:
         raise ValueError(f"Native profile {digest} has no unique qualification group.")
-    qualified = matches[0]["qualified_builds"]
-    if not qualified or any(
-        item["target"] != group["target"] or item["compiler"] != group["compiler"] for item in qualified
-    ):
-        raise ValueError(f"Native profile {digest} spans different target or compiler settings.")
+    qualified = matching_build_settings(matches[0]["qualified_builds"], settings)
+    if not qualified:
+        raise ValueError(f"Native profile {digest} has no builds for the effective settings.")
     return qualified
 
 
 class Training:
     """Supply instrumented artifacts and write one private counter set per workload."""
 
-    def __init__(self, root, directory, qualification, target):
+    def __init__(self, root, directory, group, target):
         self.root = root
         self.directory = directory
-        self.qualification = qualification
         self.artifacts = []
         self.environment_base = direct_pgo_environment()
         self.settings, self.profdata = cargo_training_settings(root, target, self.environment_base)
+        self.qualification = qualified_builds(root, group, self.settings) if group is not None else None
         self.target = self.settings["target"]
         self.default_raw = directory / "default-raw"
         self.default_raw.mkdir()
@@ -62,10 +67,7 @@ class Training:
         }
 
     def build(self, package, kind, name, cargo_profile, features, command):
-        settings = {**self.settings, "artifact": {
-            "package": package, "kind": kind, "name": name, "cargo_profile": cargo_profile,
-            "features": sorted(features),
-        }}
+        settings = {**self.settings, "artifact": artifact_spec(package, kind, name, cargo_profile, features)}
         if self.qualification is not None and settings not in self.qualification:
             raise ValueError(f"{self.target} {package}/{name} is outside the profile's qualified settings.")
         print(f"[TRAIN BUILD] {package}/{name}", flush=True)
@@ -154,7 +156,7 @@ def collect_workload(training, report, runner, case, case_id, backend):
                             "inputs": inputs, "raw": training.collect(case_id, operation)})
 
 
-def train(root, directory, group, candidate, *, target=None):
+def train(root, directory, group, candidate, *, target=None, candidate_index=None):
     """Run the full recipe without changing the selected profile in the manifest."""
     from component_performance import CASES as COMPONENT_CASES
     from component_performance_peak import prepare as prepare_components
@@ -165,7 +167,6 @@ def train(root, directory, group, candidate, *, target=None):
     report_path = directory / "training.json"
     if report_path.exists():
         raise ValueError("Native PGO training requires a fresh run directory.")
-    qualification = qualified_builds(root, group) if group is not None else None
     fps_cases = tuple(case for case in FPS_CASES if case.platform == "native")
     counts = {"component": len(COMPONENT_CASES),
               **{name: sum(case.group == name for case in fps_cases) for name in ("engine", "game")}}
@@ -174,12 +175,13 @@ def train(root, directory, group, candidate, *, target=None):
     before = source_identity(root, os.environ)
     report = {"schema": 1, "status": "training", "recipe": RECIPE, "counts": counts, "candidate": candidate,
               "active_sha256": group["profile_sha256"] if group else None, "cases": []}
+    if candidate_index is not None:
+        report["candidate_index_sha256"] = candidate_index
     try:
         # Use the same implicit target resolution as the stored-profile builds during refresh.
-        training = Training(root, directory, qualification, target)
-        if group is not None and (training.target != group["target"]
-                                  or training.settings["compiler"] != group["compiler"]):
-            raise ValueError("The effective target or compiler differs from the native slowdown group.")
+        training = Training(root, directory, group, target)
+        if group is None and not training.target.endswith("-windows-msvc"):
+            raise ValueError("Native PGO profile maintenance requires a Windows MSVC target.")
         report.update(target=training.target, compiler=training.settings["compiler"],
                       llvm_profdata={"name": training.profdata.name, "sha256": sha256(training.profdata)},
                       artifacts=training.artifacts)
@@ -206,7 +208,7 @@ def train(root, directory, group, candidate, *, target=None):
         publish_report(report, report_path)
     return {
         "active_sha256": report["active_sha256"], "target": training.target, "candidate": candidate,
-        "qualified_builds": qualification,
+        "qualified_builds": training.qualification,
         "trained_builds": [artifact["pgo"]["settings"] for artifact in training.artifacts],
         "provisional": provisional,
         "training": {"recipe": RECIPE, "case_count": len(report["cases"]), "status": "passed",
@@ -225,10 +227,12 @@ def main():
     base.mkdir(parents=True, exist_ok=True)
     directory = Path(tempfile.mkdtemp(prefix="run-", dir=base))
     candidate = snapshot(root)
+    index = staged_identity(root)
     try:
-        result = train(root, directory, None, candidate, target=args.target)
-        if snapshot(root) != candidate:
-            raise ValueError("The source checkout changed during native PGO training.")
+        result = train(root, directory, None, candidate, target=args.target, candidate_index=index)
+        if snapshot(root) != candidate or staged_identity(root) != index:
+            raise ValueError("The working files or staged candidate changed during native PGO training.")
+        result["candidate_index_sha256"] = index
         publish_report(result, directory / "provisional.json")
     except KeyboardInterrupt:
         print("[INTERRUPTED] Native PGO training.", file=sys.stderr)

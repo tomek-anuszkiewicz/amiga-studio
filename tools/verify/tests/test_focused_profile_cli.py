@@ -90,37 +90,53 @@ class FocusedProfileTests(unittest.TestCase):
                     self.assertEqual(self.selected_commands(["test", "e2e", "run", "--group", "native",
                                                              *(("case", selector[0]) if selector else ())]), expected)
 
-    def test_bare_end_to_end_selection_includes_portable_quicksaves_and_browser_cases(self):
+    def test_bare_end_to_end_selection_includes_native_cases_only_on_windows(self):
+        windows_commands = [native_command(target, test) for _, target, test in NATIVE_CASES]
+        windows_commands.append(NATIVE_INPUT_COMMAND)
+        windows_commands.extend([sys.executable, "tests/e2e/native_quicksave/test_native_quicksave.py",
+                                 "--launch", launch] for launch in ("library", "diagnostic"))
         for host in ("win32", "linux", "darwin"):
             with self.subTest(host=host), patch.object(sys, "platform", host):
                 actual = self.selected_commands(["test", "e2e", "run"])
-            floppy = [native_command(target, test) for _, target, test in NATIVE_CASES] if host == "win32" else []
-            desktop_input = [NATIVE_INPUT_COMMAND] if host == "win32" else []
-            quicksaves = [[sys.executable, "tests/e2e/native_quicksave/test_native_quicksave.py",
-                           "--launch", launch] for launch in ("library", "diagnostic")]
-            self.assertEqual(actual, [*floppy, *desktop_input, *quicksaves, WEB_BUILD_COMMAND,
+            native = windows_commands if host == "win32" else []
+            self.assertEqual(actual, [*native, WEB_BUILD_COMMAND,
                                       BROWSER_OBSERVATION_COMMAND, *(command for _, command in BROWSER_COMMANDS)])
 
     def test_inventory_lists_exact_case_ids_by_group_without_dispatch(self):
-        for group, expected in (
-            ("native", ["APP-01", "APP-02", "EXT-06", "NATIVE-INPUT-01",
-                        "native-library-quicksave", "native-diagnostic-quicksave"]),
-            ("browser", ["disk-write-back", "worker-runtime"]),
+        for group, platform, expected in (
+            ("native", "Windows MSVC", ["APP-01", "APP-02", "EXT-06", "NATIVE-INPUT-01",
+                                        "native-library-quicksave", "native-diagnostic-quicksave"]),
+            ("browser", "Chromium", ["disk-write-back", "worker-runtime"]),
         ):
             with self.subTest(group=group), contextlib.redirect_stdout(io.StringIO()) as output, \
                  patch.object(verify, "execute_command") as launch:
                 self.assertEqual(verify.main(["test", "e2e", "inventory", "--group", group]), 0)
             launch.assert_not_called()
-            self.assertEqual([line.split()[0] for line in output.getvalue().splitlines()], expected)
+            self.assertEqual([line.partition(" - ")[0] for line in output.getvalue().splitlines()],
+                             [f"{case} ({group}, {platform})" for case in expected])
 
     def test_explicit_native_selection_rejects_an_unsupported_host(self):
-        for case in ("APP-01", "NATIVE-INPUT-01"):
-            with (self.subTest(case=case), patch.object(sys, "platform", "linux"),
-                  contextlib.redirect_stderr(io.StringIO()) as output,
-                  self.assertRaises(SystemExit) as error):
-                verify.main(["test", "e2e", "run", "case", case, "--plan"])
-            self.assertEqual(error.exception.code, 2)
-            self.assertIn("only on Windows", output.getvalue())
+        cases = ("APP-01", "NATIVE-INPUT-01", "native-library-quicksave", "native-diagnostic-quicksave")
+        for host in ("linux", "darwin"):
+            for case in cases:
+                with (self.subTest(host=host, case=case), patch.object(sys, "platform", host),
+                      contextlib.redirect_stderr(io.StringIO()) as output,
+                      patch.object(verify, "execute_command") as launch,
+                      self.assertRaises(SystemExit) as error):
+                    verify.main(["test", "e2e", "run", "case", case])
+                launch.assert_not_called()
+                self.assertEqual(error.exception.code, 2)
+                self.assertIn("only on Windows with the MSVC Rust target", output.getvalue())
+
+    def test_native_group_reports_the_unsupported_host_without_dispatch(self):
+        for host in ("linux", "darwin"):
+            with (self.subTest(host=host), patch.object(sys, "platform", host),
+                  contextlib.redirect_stdout(io.StringIO()) as output,
+                  patch.object(verify, "execute_command") as launch):
+                self.assertEqual(verify.main(["test", "e2e", "run", "--group", "native"]), 0)
+            launch.assert_not_called()
+            self.assertIn("[SKIP] Native end-to-end cases run only on Windows with the MSVC Rust target.",
+                          output.getvalue())
 
     def test_invalid_focused_selectors_fail_without_dispatch(self):
         forms = (

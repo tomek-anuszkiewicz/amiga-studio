@@ -148,6 +148,8 @@ def run_verification(parser, args, started, archive=None):
                            for name, command, overrides in commands])
                   for phase, commands in phases]
     native_skip = "The three native floppy cases run only on Windows."
+    if args.command == "test" and args.kind == "e2e":
+        native_skip = "Native end-to-end cases run only on Windows with the MSVC Rust target."
     if args.plan:
         print("[PLAN] Preview only; no checks or tests will run.")
         if results_dir is not None:

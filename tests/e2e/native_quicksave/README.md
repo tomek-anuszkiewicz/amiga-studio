@@ -11,6 +11,8 @@ D7. The diagnostic case starts a host session with the fixture ROM and checks
 register A6. Both cases prepare their own settings and media in the reported
 `.agent/tmp/e2e/` directory.
 
+Run either case from the repository root on Windows with the MSVC Rust target.
+
 ```powershell
 python tools/verify/verify.py test e2e run case native-library-quicksave
 python tools/verify/verify.py test e2e run case native-diagnostic-quicksave

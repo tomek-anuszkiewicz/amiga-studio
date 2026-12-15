@@ -95,7 +95,7 @@
     "tests/fps/contracts/test_native_reports.py": ["ffixture", "pythonhome"],
     "tests/fps/contracts/floppy_fps/native/test_engine.py": ["fprofile"],
     "tools/tests/test_app.py": ["flink", "fprofile"],
-    "tools/verify/native_pgo_promote.py": ["compresslevel"],
+    "tools/verify/native_pgo_promote.py": ["compresslevel", "eagain", "ewouldblock"],
     "tools/verify/performance_batch.py": ["mx"],
     "tools/verify/tests/test_component_performance.py": ["fprofile"],
     "tests/e2e/native_floppy.py": ["frombytes", "oy"],

@@ -51,7 +51,6 @@ BROWSER_E2E = {
                        ("--visible",), "Check machine-worker startup and scheduling"),
 }
 MILESTONE_NATIVE_IDS = ("APP-01", "APP-02", "EXT-06")
-WINDOWS_NATIVE_IDS = (*MILESTONE_NATIVE_IDS, "NATIVE-INPUT-01")
 
 
 def e2e_commands(cases, case_ids):
@@ -76,25 +75,20 @@ def e2e_phases(args):
     browser = tuple(case for case in BROWSER_E2E if args.group != "native" and case_id in (None, case))
     if not native and not browser:
         raise ValueError(f"No end-to-end case {case_id!r} in the selected group")
-    windows = tuple(case for case in native if case in WINDOWS_NATIVE_IDS)
-    quicksave = tuple(case for case in native if case not in WINDOWS_NATIVE_IDS)
     if args.action == "inventory":
         for cases, ids, group, platform in (
-            (NATIVE_E2E, windows, "native", "Windows"),
-            (NATIVE_E2E, quicksave, "native", "Windows, macOS, Linux"),
+            (NATIVE_E2E, native, "native", "Windows MSVC"),
             (BROWSER_E2E, browser, "browser", "Chromium"),
         ):
             for identifier in ids:
                 print(f"{identifier} ({group}, {platform}) - {cases[identifier][3]}")
         return []
-    if case_id in windows and sys.platform != "win32":
-        raise ValueError("The selected native case runs only on Windows")
+    if case_id in native and sys.platform != "win32":
+        raise ValueError("The selected native case runs only on Windows with the MSVC Rust target")
     phases = []
-    if windows:
-        runnable = e2e_commands(NATIVE_E2E, windows) if sys.platform == "win32" else []
+    if native:
+        runnable = e2e_commands(NATIVE_E2E, native) if sys.platform == "win32" else []
         phases.append((NATIVE_APPLICATIONS, runnable))
-    if quicksave:
-        phases.append(("Native quicksave", e2e_commands(NATIVE_E2E, quicksave)))
     if browser:
         phases.extend([*browser_build_phases(), ("Browser integration", e2e_commands(BROWSER_E2E, browser))])
     return phases

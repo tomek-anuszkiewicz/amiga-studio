@@ -648,15 +648,8 @@ fell on the slow side of an approved band in `native_slowdowns`. The verifier
 returns the actual result of that batch. The implementing agent reads the
 report and chooses whether to investigate the regression or request PGO recovery.
 
-To bootstrap or replace an incompatible profile, run
-`python tools/verify/native_pgo_training.py` from the checkout root. Use
-`--target TRIPLE` when the selected Cargo target differs from the default and
-the host can execute it. The selected Rust toolchain needs its matching LLVM
-tools. The same native workload prerequisites apply, including the interactive
-desktop for Game and its authorized Kickstart ROM. The command records the
-candidate, instrumented builds, validated workloads and provisional profile
-inside the verification results. Qualification and a separate delivery decision
-are needed before a release build can select the resulting profile.
+Use [standalone profile qualification](#qualify-and-activate-a-native-pgo-profile)
+when the selected Windows MSVC build settings have no compatible active profile.
 
 The ordinary workspace tests include a native GUI case that checks Kickstart
 recognition, the displayed labels and the bytes loaded at startup. Supply an
@@ -736,6 +729,44 @@ full performance report.
 ```powershell
 python tools/verify/native_pgo_promote.py PATH_TO_PERFORMANCE_REPORT
 ```
+
+### Qualify and activate a native PGO profile
+
+Use this route for the first profile or when any current Windows MSVC build in
+the native training recipe lacks a usable profile for its exact settings. Training
+requires the selected toolchain's matching LLVM tools, the authorized ROM and
+the other native workload prerequisites, including an interactive desktop for
+Game. Run from the checkout root. Add `--target TRIPLE` to training if Cargo
+would select a different target and the host can execute the requested target.
+
+```powershell
+python tools/verify/native_pgo_training.py
+python tools/verify/native_pgo_promote.py --qualify PATH_TO_PROVISIONAL_JSON
+python tools/verify/native_pgo_promote.py --activate PATH_TO_QUALIFICATION_JSON
+```
+
+Training records all 62 validated native workloads and prints the path to
+`provisional.json`. Qualification checks that receipt against the training
+record, the working tree and the Git index. It builds Native Engine, Game,
+the component targets and both application release configurations with the
+exact provisional profile. It writes `qualification.json` beside the receipt.
+Normal release builds still select the active manifest during those two steps.
+
+Run activation only after the engineer authorizes installation. It rechecks
+the qualification, candidate, active manifest and profile bytes before it
+switches the manifest. The new profile covers all verified builds in the current
+recipe so slowdown recovery can train them together. Other settings keep their
+profile selections. The command records the installation and leaves the profile
+changes unstaged. Only one installation can change the manifest at a time.
+If recording the installation or switching the manifest fails, the command
+rolls back the files it installed and you can retry activation.
+
+The qualification and installation reports leave full commit verification
+pending. Run the required checks and performance acceptance on the delivered
+candidate. References that require different compiler or build settings leave
+the affected cases unverified until compatible reference evidence is approved.
+The [slowdown recovery route](#diagnose-a-native-pgo-slowdown) still requires a
+failed performance report with a valid native slowdown.
 
 ### Reuse performance observations
 

@@ -87,6 +87,15 @@ Retain earlier evidence when its measured inputs still agree. Keep the
 provisional profile isolated until the selected delivery workflow confirms
 the required evidence.
 
+When Windows MSVC settings have no compatible active profile, standalone
+training produces a provisional profile from the full native workload recipe.
+Qualification builds every supported native artifact with that profile and
+records the source, compiler, artifact and profile identities. Explicit
+installation checks that the evidence and candidate still match before
+selecting the profile for normal release builds. Full commit verification
+remains pending until its required checks and reference comparisons pass.
+[Standalone profile qualification](../../../../tools/verify/README.md#qualify-and-activate-a-native-pgo-profile)
+
 A component case warms up for 250 ms and observes one continuous interval of
 2.5 seconds. For every verified batch boundary, use the first boundary at least
 250 ms later. Both endpoints must lie in the interval. The case reports the
