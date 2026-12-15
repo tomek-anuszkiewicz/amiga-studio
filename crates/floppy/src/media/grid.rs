@@ -1,12 +1,12 @@
 //! CCK crossings of packed sector and writer cells.
 
 use super::{next_bit, uniform_bits_at, uniform_boundary};
-use config::floppy_geometry::SevenCckGrid;
+use config::floppy_geometry::UniformTrackGrid;
 
 #[derive(Clone, Copy)]
 pub(super) enum Grid {
-    Sector(SevenCckGrid),
-    Writer(SevenCckGrid),
+    Sector(UniformTrackGrid),
+    Writer(UniformTrackGrid),
 }
 
 impl Grid {

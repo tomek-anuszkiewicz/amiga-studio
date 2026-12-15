@@ -38,7 +38,7 @@ pub fn completed_track(
     packed_bits: Vec<u8>,
     exceptional_positions: Vec<u32>,
 ) -> crate::commands::CompletedTrack {
-    let grid = config::floppy_geometry::SevenCckGrid::new(clock_hz);
+    let grid = config::floppy_geometry::UniformTrackGrid::new(clock_hz);
     crate::commands::CompletedTrack {
         mount_id: mount.mount_id,
         binding: Some(mount.binding),

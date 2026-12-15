@@ -3,7 +3,7 @@
 mod grid;
 
 use crate::FloppyDrive;
-use config::floppy_geometry::{nominal_turn_cck, SevenCckGrid};
+use config::floppy_geometry::{nominal_turn_cck, UniformTrackGrid};
 use config::VideoStandard;
 use grid::Grid;
 use serde::{Deserialize, Serialize};
@@ -89,11 +89,11 @@ impl GridTrack {
     }
 
     fn writer_grid(&self) -> Grid {
-        Grid::Writer(SevenCckGrid::new(self.clock_hz))
+        Grid::Writer(UniformTrackGrid::new(self.clock_hz))
     }
 
     fn sector_grid(&self) -> Grid {
-        Grid::Sector(SevenCckGrid::new(self.clock_hz))
+        Grid::Sector(UniformTrackGrid::new(self.clock_hz))
     }
 
     fn off_grid_pulses(&self, grid: Grid) -> impl Iterator<Item = u32> + '_ {
@@ -130,7 +130,7 @@ impl GridTrack {
     }
 
     fn on_writer_grid(&self, source: Grid, clock_hz: u32) -> Self {
-        let receiving = Grid::Writer(SevenCckGrid::new(clock_hz));
+        let receiving = Grid::Writer(UniformTrackGrid::new(clock_hz));
         let mut track = Self::new(clock_hz, empty_bits(receiving.count()));
         for tick in self.pulses(source).filter(|&tick| tick < receiving.turn()) {
             track.set_sample(receiving, tick, true, empty_bits);
@@ -185,7 +185,7 @@ impl Track {
     }
 
     fn checked_grid_track(clock_hz: u32, data: Vec<u8>) -> Result<GridTrack, String> {
-        let cells = SevenCckGrid::new(clock_hz).bit_count();
+        let cells = UniformTrackGrid::new(clock_hz).bit_count();
         if !supported_clock(clock_hz) || data.len() != packed_bytes(cells) {
             return Err("Packed track length does not match the video standard".into());
         }
@@ -339,7 +339,7 @@ impl Track {
         let normalized = matches!(self.0, TrackEncoding::Uniform { .. });
         let previous = core::mem::replace(&mut self.0, TrackEncoding::Silent);
         if let TrackEncoding::Uniform { bits, data } = previous {
-            let count = SevenCckGrid::new(clock_hz).bit_count();
+            let count = UniformTrackGrid::new(clock_hz).bit_count();
             let retained = count.min(bits);
             let bytes = packed_bytes(retained);
             cells[..bytes].copy_from_slice(&data[..bytes]);
@@ -436,7 +436,7 @@ impl TrackSpare {
         if self.retired.capacity() < surfaces {
             self.retired.reserve(surfaces);
         }
-        let grid = SevenCckGrid::new(clock_hz);
+        let grid = UniformTrackGrid::new(clock_hz);
         self.cells
             .resize_with(surfaces, || empty_bits(grid.bit_count()));
         self.exceptions

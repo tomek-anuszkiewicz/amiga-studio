@@ -8,7 +8,7 @@ pub mod mfm;
 mod track;
 
 use adf::complete_sectors;
-pub use config::floppy_geometry::SevenCckGrid;
+pub use config::floppy_geometry::UniformTrackGrid;
 pub use config::VideoStandard;
 use extended_adf::{project_raw_bits, raw_collision, write_raw_track, EntryKind};
 use image::{Format, Image};
@@ -45,7 +45,7 @@ impl DiskImageFormat {
         if surface >= TRACKS_PER_DISK {
             return Err("The recorded surface is outside the disk geometry".into());
         }
-        let grid = SevenCckGrid::new(recording.standard.color_clock_hz());
+        let grid = UniformTrackGrid::new(recording.standard.color_clock_hz());
         let bit_count = grid.bit_count();
         recording.validate(grid)?;
         match (&self.0, Image::parse(bytes)?) {
@@ -115,7 +115,7 @@ fn apply_sector_payloads(
 
 impl Image {
     fn prepare_tracks(&self, bytes: &[u8], standard: VideoStandard) -> Vec<PreparedTrack> {
-        let count = SevenCckGrid::new(standard.color_clock_hz()).bit_count();
+        let count = UniformTrackGrid::new(standard.color_clock_hz()).bit_count();
         (0..TRACKS_PER_DISK)
             .map(|surface| self.prepare_track(surface, bytes, count))
             .collect()

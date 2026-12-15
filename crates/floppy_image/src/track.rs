@@ -1,7 +1,7 @@
 //! Prepared track data and clock geometry for the image codec.
 
 use super::magnetic::raw_bit_location;
-use config::{floppy_geometry::SevenCckGrid, VideoStandard};
+use config::{floppy_geometry::UniformTrackGrid, VideoStandard};
 
 /// Packed transition bits, most significant bit first, prepared for insertion.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -29,7 +29,7 @@ pub struct RecordedTrack<'a> {
 }
 
 impl<'a> RecordedTrack<'a> {
-    pub(crate) fn validate(self, grid: SevenCckGrid) -> Result<(), String> {
+    pub(crate) fn validate(self, grid: UniformTrackGrid) -> Result<(), String> {
         if self.packed_bits.len() != grid.bit_count().div_ceil(u8::BITS) as usize {
             return Err(
                 "The packed magnetic track length does not match the video standard".into(),
@@ -46,7 +46,7 @@ impl<'a> RecordedTrack<'a> {
         Ok(())
     }
 
-    pub(crate) fn impulses(self, grid: SevenCckGrid) -> impl Iterator<Item = u32> + 'a {
+    pub(crate) fn impulses(self, grid: UniformTrackGrid) -> impl Iterator<Item = u32> + 'a {
         let mut packed = (0..grid.bit_count())
             .filter_map(move |bit| {
                 let (byte, flag) = raw_bit_location(bit);

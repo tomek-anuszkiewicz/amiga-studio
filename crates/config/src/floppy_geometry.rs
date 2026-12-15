@@ -10,13 +10,13 @@ pub const fn nominal_turn_cck(clock_hz: u32) -> u32 {
 
 /// Storage grid for recorded pulses, with angle zero at INDEX.
 #[derive(Clone, Copy, Debug)]
-pub struct SevenCckGrid {
+pub struct UniformTrackGrid {
     turn_cck: u32,
     bit_count: u32,
     phase: u32,
 }
 
-impl SevenCckGrid {
+impl UniformTrackGrid {
     #[inline]
     pub const fn new(clock_hz: u32) -> Self {
         let turn_cck = nominal_turn_cck(clock_hz);

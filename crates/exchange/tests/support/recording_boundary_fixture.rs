@@ -12,7 +12,7 @@ const TURN_CCK: u32 = nominal_turn_cck(CLOCK_HZ);
 
 impl MachineOwner {
     pub(crate) fn mount_ordered_recording_fixture(&mut self) {
-        let bits = config::floppy_geometry::SevenCckGrid::new(CLOCK_HZ).bit_count();
+        let bits = config::floppy_geometry::UniformTrackGrid::new(CLOCK_HZ).bit_count();
         let mut packed_bits = vec![0; bits.div_ceil(8) as usize];
         for bit in [0, bits - 8, bits - 1] {
             packed_bits[(bit / 8) as usize] |= 0x80 >> (bit % 8);

@@ -3,7 +3,7 @@ use common::{capture, disk_with_tracks, nominal_disk, pal_sector_disk, spin_to_i
 #[path = "support/magnetic_storage.rs"]
 mod magnetic_storage;
 
-use config::floppy_geometry::SevenCckGrid;
+use config::floppy_geometry::UniformTrackGrid;
 use config::VideoStandard;
 use drive::{ScheduledFloppy, Track, TrackTiming};
 use floppy as drive;
@@ -289,7 +289,7 @@ fn raw_read_uses_declared_boundaries_and_ignores_padding_on_both_clocks() {
     for standard in [VideoStandard::Pal, VideoStandard::Ntsc] {
         let hz = standard.color_clock_hz();
         let turn = hz / 5;
-        let local = SevenCckGrid::new(hz).bit_count();
+        let local = UniformTrackGrid::new(hz).bit_count();
         for count in [99_995, 100_807, 102_807, local] {
             let marks = [0, 3, 10, 89, count / 2, count - 2, count - 1];
             let mut packed = marked_data(count, &marks);
@@ -332,7 +332,7 @@ fn first_accepted_erase_trims_or_pads_raw_prefix_and_equal_write_uses_new_geomet
     for standard in [VideoStandard::Pal, VideoStandard::Ntsc] {
         let hz = standard.color_clock_hz();
         let turn = hz / 5;
-        let count = SevenCckGrid::new(hz).bit_count();
+        let count = UniformTrackGrid::new(hz).bit_count();
         let phase = (turn % 7) / 2;
         for (raw_count, last_bit) in [
             (99_995, true),
@@ -438,7 +438,7 @@ fn gate_leaves_both_colliding_pulses_on_the_mounted_track() {
     for standard in [VideoStandard::Pal, VideoStandard::Ntsc] {
         let hz = standard.color_clock_hz();
         let turn = hz / 5;
-        let cells = SevenCckGrid::new(hz).bit_count();
+        let cells = UniformTrackGrid::new(hz).bit_count();
         let on_grid = match standard {
             VideoStandard::Pal => 10,
             VideoStandard::Ntsc => 9,

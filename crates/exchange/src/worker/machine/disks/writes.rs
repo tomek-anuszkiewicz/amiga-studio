@@ -117,7 +117,7 @@ impl MachineOwner {
                 surface: snapshot.surface(),
                 clock_hz,
                 turn_cck: nominal_turn_cck(clock_hz),
-                bit_count: config::floppy_geometry::SevenCckGrid::new(clock_hz).bit_count(),
+                bit_count: config::floppy_geometry::UniformTrackGrid::new(clock_hz).bit_count(),
                 packed_bits,
                 exceptional_positions,
             };
