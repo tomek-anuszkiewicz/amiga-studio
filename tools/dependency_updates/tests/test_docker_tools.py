@@ -202,7 +202,7 @@ class DockerUpdateTests(UpdateFixture):
         capture_status = {
             "ready": True, "compose_project": "amiga", "project_id": "capture-owner",
             "config_id": installed_revision, "saved_config_id": installed_revision,
-            "published_config_id": published_revision, "services": {"receiver": "running"},
+            "published_config_id": published_revision,
         }
         commands[sys.executable, str(register_script), "status", "--project", str(self.root)] = capture_status
         book_base = ("docker", "image", "inspect", "--format", docker_tools.IMAGE_FORMAT,
@@ -376,7 +376,7 @@ class DockerUpdateTests(UpdateFixture):
         settings = {"compose_project": "amiga", "project_id": "capture-owner", "config_id": revision}
         report = {
             "ready": True, "compose_project": "amiga", "project_id": "capture-owner", "config_id": revision,
-            "saved_config_id": revision, "published_config_id": "b" * 64, "services": {"receiver": "running"},
+            "saved_config_id": revision, "published_config_id": "b" * 64,
         }
         for field, invalid in (("saved_config_id", True), ("published_config_id", "private-token"),
                                ("project_id", "another-project"), ("config_id", "c" * 64)):

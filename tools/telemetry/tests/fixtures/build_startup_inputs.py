@@ -132,15 +132,15 @@ CONTROL_ROLLOUTS = {
     "receiver_respects_a_saved": (),
     "receiver_restart_restores": (ROOT_THREAD, CONTINUATION),
     "start_rejects_receipts": (ROOT_THREAD,),
-    "start_restores_missing": (ROOT_THREAD, OTHER_THREAD),
+    "start_reports_unavailable": (ROOT_THREAD,),
     "startup_index_routes": (ROOT_THREAD,),
     "status_combines": (ROOT_THREAD,),
     "status_rejects_a_receiver": (),
-    "status_reports_stopped": (ROOT_THREAD,),
     "status_reports_unavailable": (),
+    "unavailable_receiver": (),
     "verify_checks_the_saved": (),
 }
-PUBLISHED_CASES = ("changed_source_closes", "direct_control_cannot", "start_restores_missing", "status_combines")
+PUBLISHED_CASES = ("changed_source_closes", "direct_control_cannot", "start_reports_unavailable", "status_combines")
 
 
 def service(case, tree, contents, frozen):
@@ -233,13 +233,13 @@ def control(case, tree, contents, frozen):
         range_registration(tree, "other", start="2026-11-17T10:00:00Z", end="2026-11-17T10:00:01Z")
     if case == "verify_checks_the_saved":
         range_registration(tree, "a", startup={"deadline_ns": AT + 20_000, "baseline": {"chunks": []}})
-    if case in ("status_combines", "status_reports_stopped"):
+    if case == "status_combines":
         for name in ("launcher.lock", "registry.lock"):
             tree.file(f"{SERVICE}/receiver/{name}", b"")
     if case == "status_combines":
         range_registration(tree, "closed", start="2026-11-18T10:00:00.000000Z", end=cutoff)
         range_registration(tree, "open", start="2026-11-18T10:00:00.000020Z")
-    if case == "status_reports_stopped":
+    if case == "unavailable_receiver":
         range_registration(tree, "a", start="2026-11-18T10:00:00.000000Z")
     if case == "receiver_rejects_retired":
         range_registration(tree, "a", pending_after_turn_id=setup)

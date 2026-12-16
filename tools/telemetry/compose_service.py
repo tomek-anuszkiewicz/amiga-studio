@@ -315,12 +315,15 @@ class ComposeService:
             return False
         except ValueError as error:
             raise CaptureError("Receiver identity: the loopback endpoint did not return receiver status.") from error
+        self.validate_status(report)
+        return {**report, "containers": {key: item["Id"] for key, item in containers.items()}}
+
+    def validate_status(self, report):
         if (not isinstance(report, dict) or report.get("project_id") != self.project.identity
                 or report.get("compose_project") != self.name or report.get("config_id") != self.config_id
                 or report.get("rollout_source") != path_identity(self.codex_home)
                 or report.get("upstream") != UPSTREAM or report.get("ready") is not True):
             raise CaptureError("Receiver identity: the loopback endpoint belongs to a different service.")
-        return {**report, "containers": {key: item["Id"] for key, item in containers.items()}}
 
     def ensure(self, cwd, status):
         self.wait_engine()

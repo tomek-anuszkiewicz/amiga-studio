@@ -6,6 +6,7 @@ from http.client import HTTPConnection
 import io
 import json
 import os
+import socket
 import subprocess
 import sys
 from threading import Thread
@@ -117,7 +118,40 @@ class LoopbackReceiver(Receiver):
 
 
 class RegistrationControlTests(RegistrationFixture, unittest.TestCase):
-    def receiver(self):
+    def test_unavailable_receiver_is_reported_without_calling_docker(self):
+        service = self.load_installation()
+        registration = self.registration()
+        original = registration.read_bytes()
+        with socket.socket() as endpoint:
+            endpoint.bind(("127.0.0.1", 0))
+            number = endpoint.getsockname()[1]
+
+            def unavailable_status(port, *, timeout):
+                self.assertEqual(port, service.port)
+                return status(number, timeout=timeout)
+
+            with (patch("register.status", side_effect=unavailable_status) as probe,
+                  patch("register.send_registration") as send,
+                  patch("compose_service.docker", side_effect=AssertionError("Registration called Docker")) as docker):
+                with self.assertRaisesRegex(CaptureError, "Receiver.*127\\.0\\.0\\.1"):
+                    self.cli("stop")
+                probe.assert_called_once()
+                probe.reset_mock()
+                with (patch("register.Path.cwd", return_value=self.primary),
+                      patch.object(sys, "argv", ["register.py", "status", "--project", str(self.primary)]),
+                      redirect_stdout(io.StringIO()) as output):
+                    self.assertEqual(main(), 1)
+                report = json.loads(output.getvalue())
+                self.assertFalse(report["ready"])
+                self.assertIn(f"127.0.0.1:{service.port}/status", report["error"])
+                self.assertEqual(report["saved_config_id"], service.config_id)
+                self.assertEqual(report["open_registrations"][0]["execution_id"], "a")
+                probe.assert_called_once()
+                send.assert_not_called()
+                docker.assert_not_called()
+        self.assertEqual(registration.read_bytes(), original)
+
+    def receiver(self, *, admin=False):
         self.service = self.load_installation()
         self.key = control_key(self.service.settings["token"], self.service.settings["client_token"])
         self.project.authority = lambda: read_json(self.service.authority / "compose-authority.json")
@@ -135,11 +169,13 @@ class RegistrationControlTests(RegistrationFixture, unittest.TestCase):
         self.addCleanup(receiver.shutdown)
         self.enterContext(patch("register.status", lambda _port, timeout: status(self.port, timeout=timeout)))
         self.enterContext(patch("register.send_registration", self.host_transport))
-        self.enterContext(patch.object(ComposeService, "wait_engine"))
-        self.enterContext(patch.object(ComposeService, "containers", return_value={
-            name: {"Id": name, "State": {"Running": True}} for name in ("receiver", "collector")
-        }))
-        self.enterContext(patch.object(ComposeService, "check_logs"))
+        self.enterContext(patch("compose_service.docker", side_effect=AssertionError("Registration called Docker")))
+        if admin:
+            self.enterContext(patch.object(ComposeService, "wait_engine"))
+            self.enterContext(patch.object(ComposeService, "containers", return_value={
+                name: {"Id": name, "State": {"Running": True}} for name in ("receiver", "collector")
+            }))
+            self.enterContext(patch.object(ComposeService, "check_logs"))
         self.exec = self.enterContext(patch.object(ComposeService, "legacy_stop"))
         self.receiver_status = receiver.status
         self.active_receiver = receiver
@@ -210,7 +246,7 @@ class RegistrationControlTests(RegistrationFixture, unittest.TestCase):
     def modified_source(self):
         return self.primary / "published"
 
-    def test_flat_control_uses_saved_receiver_for_status_registration_and_recovery(self):
+    def test_flat_control_uses_saved_receiver_for_status_and_registration(self):
         service = self.load_installation()
         _, frozen = frozen_snapshot(FLAT_SNAPSHOT, FLAT_FILES)
         self.assertEqual(tuple(service.contents), FLAT_FILES)
@@ -219,14 +255,10 @@ class RegistrationControlTests(RegistrationFixture, unittest.TestCase):
         self.assertEqual(service.config_id, revision_digest(service.settings, frozen))
         original_settings = (service.root / "compose-settings.json").read_bytes()
         self.port = self.saved_receiver(service, "receiver")
-        running = {name: {"Id": name, "State": {"Running": True}} for name in ("receiver", "collector")}
         with (patch("register.status", lambda _port, timeout: status(self.port, timeout=timeout)),
               patch("register.send_registration", self.host_transport),
-              patch.object(ComposeService, "wait_engine"),
-              patch.object(ComposeService, "containers", return_value=running) as containers,
-              patch.object(ComposeService, "check_logs"),
               patch.object(ComposeService, "legacy_stop") as legacy,
-              patch.object(ComposeService, "call") as docker):
+              patch("compose_service.docker", side_effect=AssertionError("Registration called Docker")) as docker):
             report = self.cli("status", thread=None)
             self.assertTrue(report["ready"])
             self.assertEqual(report["control"], "http")
@@ -237,16 +269,10 @@ class RegistrationControlTests(RegistrationFixture, unittest.TestCase):
                 self.cli("provision", thread=None)
             docker.assert_not_called()
 
-            containers.side_effect = [{"receiver": running["receiver"]}, running]
             started = self.cli("start", at=START)
-            docker.assert_called_once_with(
-                "Compose recovery", "compose", "--project-name", service.name, "--file",
-                str(service.code / "compose.yaml"), "up", "--detach", "--no-recreate", "receiver", "collector",
-            )
             self.assertEqual(started["status"], "registered")
             self.assertEqual(started["receiver"]["config_id"], service.config_id)
             self.assertEqual(started["registration_path"], str(self.registration()))
-            containers.side_effect = None
 
             self.cli("include", thread=CONTINUATION, at="2026-11-18T10:00:00.000005Z")
             before_stop = self.registration().read_bytes()
@@ -256,6 +282,7 @@ class RegistrationControlTests(RegistrationFixture, unittest.TestCase):
             end = "2026-11-18T10:00:00.000010Z"
             self.cli("stop", at=end)
             legacy.assert_not_called()
+            docker.assert_not_called()
         registration = read_json(self.registration())
         self.assertEqual(registration["end_utc"], end)
         self.assertEqual([entry["id"] for entry in registration["threads"]], [ROOT_THREAD, CONTINUATION])
@@ -297,10 +324,11 @@ class RegistrationControlTests(RegistrationFixture, unittest.TestCase):
             self.assertEqual(report["saved_config_id"], service.config_id)
             self.assertNotEqual(report["published_config_id"], service.config_id)
             self.assertEqual(report["control"], "legacy")
-            self.assertEqual(commands, ["info", "ps", "inspect"])
+            self.assertEqual(commands, [])
             with self.assertRaisesRegex(CaptureError, "predates REST control"):
                 self.cli("stop", at=at, turn_id=turn)
             self.assertEqual(invocations, [])
+            self.assertEqual(commands, [])
             foreign = True
             with self.assertRaisesRegex(CaptureError, "different capture ownership"):
                 self.cli("stop", at=at, turn_id=turn, legacy_installed=True)
@@ -433,8 +461,7 @@ class RegistrationControlTests(RegistrationFixture, unittest.TestCase):
         self.receiver()
         original = self.registration("open").read_bytes()
         settings = saved_settings(self.project)
-        with patch("compose_service.SOURCE", self.modified_source()), \
-                patch.object(ComposeService, "compose", side_effect=AssertionError("Status changes services")):
+        with patch("compose_service.SOURCE", self.modified_source()):
             report = self.cli("status", thread=None)
         self.assertTrue(report["ready"])
         self.assertEqual(report["config_id"], self.service.config_id)
@@ -442,70 +469,52 @@ class RegistrationControlTests(RegistrationFixture, unittest.TestCase):
         self.assertNotEqual(report["published_config_id"], report["saved_config_id"])
         self.assertEqual(report["port"], self.service.port)
         self.assertEqual(report["control"], "http")
-        self.assertEqual(report["services"], {"receiver": "running", "collector": "running"})
+        self.assertNotIn("services", report)
+        self.assertNotIn("containers", report)
         self.assertEqual(report["open_registrations"], [{
             "task_id": "fixture", "execution_id": "open", "root_thread_id": ROOT_THREAD,
         }])
         self.assertEqual(self.registration("open").read_bytes(), original)
         self.assertEqual(saved_settings(self.project), settings)
 
-    def test_status_reports_stopped_or_missing_services_without_starting_them(self):
-        self.receiver()
-        for containers, expected in (
-            ({"receiver": {"Id": "receiver", "State": {"Running": False}}},
-             {"receiver": "stopped", "collector": "missing"}),
-            ({}, {"receiver": "missing", "collector": "missing"}),
-        ):
-            with self.subTest(services=expected), \
-                    patch.object(ComposeService, "containers", return_value=containers), \
-                    patch.object(ComposeService, "compose", side_effect=AssertionError("Status starts services")), \
-                    patch("register.Path.cwd", return_value=self.primary), \
-                    patch.object(sys, "argv", ["register.py", "status", "--project", str(self.primary)]), \
-                    redirect_stdout(io.StringIO()) as output:
-                self.assertEqual(main(), 1)
-            report = json.loads(output.getvalue())
-            self.assertFalse(report["ready"])
-            self.assertEqual(report["services"], expected)
-            self.assertEqual(report["saved_config_id"], self.service.config_id)
-            self.assertEqual(report["open_registrations"][0]["execution_id"], "a")
-
     def test_status_rejects_a_receiver_from_another_installation(self):
         self.receiver()
-        with patch("register.status", return_value={"ready": True, "project_id": "foreign"}):
-            with self.assertRaisesRegex(CaptureError, "different service"):
-                self.cli("status", thread=None)
+        current = self.receiver_status()
+        authority = self.service.authority / "compose-authority.json"
+        original = authority.read_bytes()
+        for field in ("project_id", "compose_project", "config_id", "rollout_source", "upstream"):
+            with (self.subTest(field=field),
+                  patch.object(self.active_receiver, "status", return_value={**current, field: "foreign"}),
+                  patch("register.send_registration") as send):
+                with self.assertRaisesRegex(CaptureError, "different service"):
+                    self.cli("status", thread=None)
+                with self.assertRaisesRegex(CaptureError, "different service"):
+                    self.cli("start")
+                send.assert_not_called()
+        self.assertFalse(self.registration().exists())
+        self.assertEqual(authority.read_bytes(), original)
 
-    def test_status_reports_unavailable_collector_even_when_both_containers_run(self):
+    def test_status_reports_unavailable_collector_from_receiver_http(self):
         self.receiver()
         with patch("receiver.receiver.query", side_effect=OSError("Collector unavailable")):
             report = self.cli("status", thread=None)
         self.assertFalse(report["ready"])
-        self.assertEqual(report["services"], {"receiver": "running", "collector": "running"})
+        self.assertIn("HTTP 503", report["error"])
         self.assertEqual(report["saved_config_id"], self.service.config_id)
 
-    def test_start_restores_missing_or_stopped_collector_from_the_saved_installation(self):
+    def test_start_reports_unavailable_collector_without_recovery(self):
         self.receiver()
-        running = {name: {"Id": name, "State": {"Running": True}}
-                   for name in ("receiver", "collector")}
         with patch("compose_service.SOURCE", self.modified_source()):
-            for execution, thread, collector in (
-                ("missing", ROOT_THREAD, None),
-                ("stopped", OTHER_THREAD, {"Id": "collector", "State": {"Running": False}}),
-            ):
-                initial = {"receiver": running["receiver"]}
-                if collector is not None:
-                    initial["collector"] = collector
-                with self.subTest(collector=execution), \
-                        patch.object(ComposeService, "containers", side_effect=[initial, running]), \
-                        patch.object(ComposeService, "compose") as compose:
-                    receipt = self.cli("start", execution=execution, thread=thread, at=START)
-                compose.assert_called_once_with(
-                    "Compose recovery", "up", "--detach", "--no-recreate", "receiver", "collector",
-                )
-                self.assertTrue(receipt["receiver"]["ready"])
-                self.assertEqual(receipt["receiver"]["config_id"], self.service.config_id)
-                self.assertEqual(read_json(self.registration(execution))["root_thread_id"], thread)
-        self.check_readiness_reply_budget()
+            with (patch("receiver.receiver.query", side_effect=OSError("Collector unavailable")),
+                  patch("register.send_registration") as send):
+                with self.assertRaisesRegex(CaptureError, "Receiver.*HTTP 503"):
+                    self.cli("start", at=START)
+                send.assert_not_called()
+            self.assertFalse(self.registration().exists())
+            receipt = self.cli("start", at=START)
+            self.assertTrue(receipt["receiver"]["ready"])
+            self.assertEqual(receipt["receiver"]["config_id"], self.service.config_id)
+            self.assertEqual(read_json(self.registration())["root_thread_id"], ROOT_THREAD)
 
     def check_readiness_reply_budget(self):
         instant = 1_000_000_000
@@ -530,10 +539,11 @@ class RegistrationControlTests(RegistrationFixture, unittest.TestCase):
                 inspect.assert_not_called()
 
     def test_provision_reuses_installed_services_without_creating_registration(self):
-        self.receiver()
+        self.receiver(admin=True)
         settings = saved_settings(self.project)
         with patch.object(ComposeService, "compose", side_effect=AssertionError("Services already running")):
             report = self.cli("provision", thread=None)
+        self.check_readiness_reply_budget()
         self.assertTrue(report["ready"])
         self.assertEqual(saved_settings(self.project), settings)
         self.assertEqual(list(self.project.registrations()), [])
@@ -710,7 +720,7 @@ class RegistrationControlTests(RegistrationFixture, unittest.TestCase):
             read_header.assert_not_called()
 
     def test_direct_control_cannot_start_after_upgrade_closed_check(self):
-        self.receiver()
+        self.receiver(admin=True)
         self.cli("start", at=START)
         args = SimpleNamespace(project=self.primary, rollback=False)
         registration = self.registration()

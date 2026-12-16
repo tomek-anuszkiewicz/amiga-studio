@@ -2,15 +2,17 @@
 
 import argparse
 from datetime import UTC, datetime
+from http.client import HTTPException
 import json
 import os
 from pathlib import Path
 import sys
+from urllib.error import HTTPError
 
 from common.control import IDENTITY, control_key
 from common.deadline import Deadline
 from common.registration import CaptureError, read_json, register, thread_id, timestamp, utc
-from compose_service import CAPTURE_SERVICES, ComposeService, saved_settings, write_authority
+from compose_service import ComposeService, saved_settings, write_authority
 from confirmation import DEFAULT_WAIT_SECONDS, STARTUP_SECONDS, confirm
 from control import send_registration, status
 from registry import Project
@@ -84,7 +86,7 @@ def arguments():
             command.add_argument("--port", type=port, help="Receiver's host port. Defaults to 4318 at provision.")
         if action == "start":
             command.add_argument("--at", help="Historical boundary for a selected evidence archive.")
-            command.add_argument("--otel", action="store_true", help="Ensure Compose OTLP services and register.")
+            command.add_argument("--otel", action="store_true", help="Register with the installed Receiver over HTTP.")
         if action in ("provision", "start"):
             command.add_argument("--collector-image", help="Override the pinned Collector at initial provision.")
             command.add_argument("--codex-home", type=Path, help="Defaults to the service's saved Codex home if any.")
@@ -93,28 +95,31 @@ def arguments():
     return parser.parse_args()
 
 
-def ready(service):
-    service.wait_engine()
-    health = service.healthy(service.containers(), status)
-    if not health:
-        raise CaptureError("Receiver and Collector readiness: both installed services are required. "
-                           "Start the installed containers in Docker before retrying.")
+def receiver_status(service):
+    endpoint = f"http://127.0.0.1:{service.port}/status"
+    timeout = min(10, service.deadline.remaining("Receiver status"))
+    try:
+        health = status(service.port, timeout=timeout)
+    except HTTPError as error:
+        return {"ready": False, "error": f"Receiver status at {endpoint} returned HTTP {error.code}."}
+    except (OSError, HTTPException) as error:
+        return {"ready": False, "error": f"Receiver status at {endpoint} is unavailable. {error}"}
+    except ValueError as error:
+        raise CaptureError(f"Receiver identity: {endpoint} did not return Receiver status.") from error
+    service.validate_status(health)
+    instance = health.get("instance_id")
+    if service.has_control and (health.get("control_version") != 1 or not isinstance(instance, str) or not instance):
+        raise CaptureError("The verified installed Receiver did not advertise registration control.")
     return health
 
 
 def installation_status(service, args):
     published = ComposeService(service.project, args, service.deadline, revision="upgrade")
-    service.wait_engine()
-    containers = service.containers()
-    health = service.healthy(containers, status)
     return {
-        **(health or {"ready": False}),
+        **receiver_status(service),
         "project_id": service.project.identity, "compose_project": service.name, "port": service.port,
         "saved_config_id": service.config_id, "published_config_id": published.config_id,
         "control": "http" if service.has_control else "legacy",
-        "services": {name: ("missing" if name not in containers
-                            else "running" if containers[name]["State"]["Running"] else "stopped")
-                     for name in CAPTURE_SERVICES},
         "open_registrations": [
             {"task_id": record["task_id"], "execution_id": record["execution_id"],
              "root_thread_id": record["root_thread_id"]}
@@ -150,17 +155,21 @@ def host_request(args):
     at, turn = args.at, args.turn_id
     with project.launcher_lock(timeout=min(30, deadline.remaining("Execution registration"))):
         saved = saved_settings(project)
-        if not use_otel and saved is None:
+        if saved is None:
             if legacy:
                 raise CaptureError("There is no verified pre-REST installation to close.")
+            if use_otel:
+                raise CaptureError("Receiver installation: no service is provisioned for the primary checkout.")
             return register(project, args, thread, deadline=deadline)
-        if saved is None and args.codex_home is None:
-            args.codex_home = default_codex_home()
-        service = ComposeService(project, args, deadline, revision="saved" if saved else None)
+        service = ComposeService(project, args, deadline, revision="saved")
         if legacy:
             if service.has_control:
                 raise CaptureError("This installed revision supports HTTP control. Use stop without --legacy-installed.")
-            health = ready(service)
+            service.wait_engine()
+            health = service.healthy(service.containers(), status)
+            if not health:
+                raise CaptureError("Receiver and Collector readiness: both installed services are required. "
+                                   "Start the installed containers in Docker before retrying.")
             return service.legacy_stop(health["containers"]["receiver"], {
                 "arguments": {"task": args.task, "execution": args.execution, "action": action,
                               "at": at, "turn_id": turn},
@@ -169,14 +178,11 @@ def host_request(args):
             })
         if not service.has_control:
             raise CaptureError("The verified installed revision predates REST control. See the first-cutover procedure.")
-        if use_otel:
-            health = service.ensure(cwd, status)
-        else:
-            health = ready(service)
-            if action == "include":
-                write_authority(project, service.authority, service.codex_home, cwd)
-        if health.get("control_version") != 1 or not isinstance(health.get("instance_id"), str):
-            raise CaptureError("The verified installed receiver did not advertise registration control.")
+        health = receiver_status(service)
+        if not health["ready"]:
+            raise CaptureError(health["error"])
+        if use_otel or action == "include":
+            write_authority(project, service.authority, service.codex_home, cwd)
         key = control_key(service.settings["token"], service.settings["client_token"])
     # Keep the host launcher unlocked during HTTP. The installed receiver must
     # claim the shared mutation boundary itself, including for direct requests.

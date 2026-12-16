@@ -99,8 +99,9 @@ separately. For Git retention also record the original blob locators.
 ## Register an execution for implementation
 
 Use the primary checkout for storage even when invoking the procedure from a
-linked worktree. Run the commands under the host account that can access Docker,
-the selected Git checkout and the Codex sessions. The primary checkout must
+linked worktree. Run the commands under the host account that can access the
+selected Git checkout and the Codex sessions. Provisioning and service upgrades
+also require Docker access. The primary checkout must
 ignore the entire archive and contain no tracked files there. Use the plan's
 task ID and a unique execution ID for each recording attempt. Retain the IDs
 with the execution context for the plan.
@@ -172,11 +173,10 @@ Existing `logs.jsonl` and `traces.jsonl` files remain readable.
 Inspect the installation from the published primary checkout before choosing a
 maintenance window. The report identifies the installation and port, the saved
 and published revisions, and the open task and execution IDs with their root
-threads. It shows each capture container's state and whether the Receiver and
-Collector are ready. The status command reads the containers and registry without
-changing them. If either service is missing, stopped or unavailable, the report
-includes `ready: false` and the command exits with status 1. Publication alone
-triggers no service action.
+threads. It obtains readiness from the installed Receiver's `/status`
+endpoint, which checks access to the Collector and archive. If the endpoint
+cannot be reached or returns an HTTP error, the report includes `ready: false`
+and the command exits with status 1. Publication alone triggers no service action.
 
 ```powershell
 python tools/telemetry/register.py status --project .
@@ -184,10 +184,8 @@ python tools/telemetry/register.py status --project .
 
 Use the private host account that provisioned capture. In the agreed window,
 start any stopped installed Receiver or Collector container through Docker
-Desktop. Run status to confirm both services are ready. During normal task
-startup, `start --otel` restores missing or stopped services from the saved
-installation before registering the task. Maintenance requires both services
-to be ready before closing existing registrations or upgrading.
+Desktop. Run status to confirm both services are ready. Maintenance requires
+both services to be ready before closing existing registrations or upgrading.
 
 ```powershell
 python tools/telemetry/register.py status --project .
@@ -371,10 +369,11 @@ arguments and outputs even when prompt logging is disabled.
 
 Run the start command from the actual initiating thread. Establish its
 `CODEX_THREAD_ID` independently of the archive and provide the stable task and
-execution IDs. The command checks Docker, restores missing or stopped services
-from the installed revision, then checks both services and looks for new errors.
-The Receiver validates the actual thread's rollout before registering it over
-HTTP. Docker recovery, readiness and registration share a 180-second budget.
+execution IDs. The command reads the saved installation and asks its Receiver
+for status before sending an authenticated registration request. An unavailable
+Receiver or a failed readiness check stops the command. The Receiver validates
+the actual thread's rollout before registering it. Registration retains the
+180-second deadline used for confirming fresh telemetry.
 
 ```text
 python tools/telemetry/register.py start --otel --project <primary> --task <task> --execution <execution>

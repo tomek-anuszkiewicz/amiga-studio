@@ -255,7 +255,7 @@ def check_receiver_revision(area, probe, tracked, settings):
         published = report["published_config_id"]
         if not all(isinstance(value, str) and REVISION.fullmatch(value) for value in (saved, published)):
             raise ProbeError("the capture status did not return valid revisions")
-        if (report.get("ready") is not True or report["services"]["receiver"] != "running"
+        if (report.get("ready") is not True
                 or report["compose_project"] != settings["compose_project"]
                 or report["project_id"] != settings["project_id"]
                 or report["config_id"] != saved or saved != settings["config_id"]):
