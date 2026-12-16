@@ -10,47 +10,11 @@ pub const MASK_OCS_DMA_HIGH: u16 = (MASK_OCS_DMA_ADDRESS >> 16) as u16;
 /// Significant bits of an OCS DMA pointer's low register word.
 pub const MASK_OCS_DMA_LOW: u16 = MASK_OCS_DMA_ADDRESS as u16;
 
-/// Admission belongs to storage, so CPU and every DMA family share this state.
-#[derive(Debug, Default, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-pub struct ChipRamBudget {
-    cck: u64,
-    last_access_cck: Option<u64>,
-}
-
-impl ChipRamBudget {
-    /// Current cycle of this queryable, serializable admission state.
-    #[inline]
-    pub fn cck(&self) -> u64 {
-        self.cck
-    }
-
-    /// Reset the machine clock origin without granting a transfer at reset.
-    pub fn rebase_cck(&mut self, cck: u64) {
-        let shift = cck.wrapping_sub(self.cck);
-        self.last_access_cck = self.last_access_cck.map(|last| last.wrapping_add(shift));
-        self.cck = cck;
-    }
-
-    /// Observe the existing execution clock without clearing access history.
-    #[inline]
-    pub fn set_cck(&mut self, cck: u64) {
-        self.cck = cck;
-    }
-
-    #[inline]
-    pub fn admit(&mut self) {
-        if self.last_access_cck == Some(self.cck) {
-            crate::fatal_emulation_error(format_args!(
-                "Chip RAM access invariant: previous CCK={}, current CCK={}",
-                self.cck, self.cck
-            ));
-        }
-        self.last_access_cck = Some(self.cck);
-    }
-}
-
 /// DMA cannot inspect raw storage, use CPU decoding or reopen a memory cycle.
 pub trait ChipRamAccess {
+    /// Receives the current slot's DMA word grant in builds without the Final feature.
+    fn report_dma_grant(&mut self, _granted: bool) {}
+
     fn read_chip_word(&mut self, address: u32) -> u16;
     fn write_chip_word(&mut self, address: u32, value: u16);
 }

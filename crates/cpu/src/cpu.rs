@@ -3,7 +3,6 @@
 //! Provides cycle-exact micro-step state machine execution, effective address resolution,
 //! condition code evaluation, and a 65,536-entry compile-time static opcode descriptor table.
 
-mod bus_guard;
 pub(crate) mod instructions;
 pub mod micro {
     pub mod common;
@@ -73,7 +72,6 @@ impl Cpu {
     }
 
     fn reset_internal(&mut self, bus: &mut dyn AddressBus) {
-        self.state.set_bus_timing(bus_guard::BusTiming::default());
         self.state.set_sr(crate::state::SR_RESET_DEFAULT);
         self.state.set_stopped(false);
         self.state.set_halted(false);
@@ -159,38 +157,21 @@ impl Cpu {
     /// Performs instruction boundary validation and initiates the active instruction if uninitialized.
     #[inline]
     pub fn step_cck(&mut self, bus: &mut dyn AddressBus) -> bool {
+        self.prepare_execution() && self.execute_cck(bus)
+    }
+
+    fn prepare_execution(&mut self) -> bool {
         if self.state.is_halted() {
             return false;
         }
-
-        if self.state.is_stopped() {
-            if !self.check_and_trigger_interrupt() {
-                return false;
-            }
-        }
-
-        if !self.ensure_instruction_ready() {
+        if self.state.is_stopped() && !self.check_and_trigger_interrupt() {
             return false;
         }
-
-        self.step_cck_internal(bus)
-    }
-
-    /// Internal cycle-exact Color Clock stepping primitive (1 CCK = 2 CPU clocks).
-    /// Executes the active micro-step without repeating instruction-boundary setup.
-    #[inline(always)]
-    fn step_cck_internal(&mut self, bus: &mut dyn AddressBus) -> bool {
-        let pc = self.state.instruction_pc();
-        let mut timing = self.state.take_bus_timing();
-        let cck = bus.begin_cpu_cck(timing.next_cpu_cck());
-        let mut guarded = bus_guard::GuardedBus::new(bus, timing, cck, pc);
-        let completed = self.execute_cck(&mut guarded);
-        self.state.set_bus_timing(guarded.finish());
-        completed
+        self.ensure_instruction_ready()
     }
 
     #[inline(always)]
-    fn execute_cck(&mut self, bus: &mut bus_guard::GuardedBus<'_>) -> bool {
+    fn execute_cck(&mut self, bus: &mut dyn AddressBus) -> bool {
         // Every active CCK phase step advances global and instruction clocks by 2 CPU clocks (1 CCK)
         self.advance_clocks(MicroStep::CCK_CLOCKS as u32);
 
@@ -238,7 +219,6 @@ impl Cpu {
                 None => BusResult::Ready(()),
             };
             if self.state.micro().current_steps.is_empty() {
-                bus.require_instruction_completion();
                 if self.state.is_trace_pending() {
                     self.trigger_trace();
                 }
@@ -276,7 +256,6 @@ impl Cpu {
                         >= self.state.micro().current_steps.len();
 
                     if instruction_steps_completed {
-                        bus.require_instruction_completion();
                         self.retire_current_instruction();
                         return true;
                     }
@@ -286,7 +265,6 @@ impl Cpu {
             }
         }
 
-        bus.require_instruction_completion();
         self.retire_current_instruction();
         true
     }
@@ -402,23 +380,13 @@ impl Cpu {
 
     /// Executes exactly one full M68000 instruction via direct table dispatch
     pub fn step_instruction(&mut self, bus: &mut dyn AddressBus) -> u32 {
-        if self.state.is_halted() {
-            return 0;
-        }
-
-        if self.state.is_stopped() {
-            if !self.check_and_trigger_interrupt() {
-                return 0;
-            }
-        }
-
-        if !self.ensure_instruction_ready() {
+        if !self.prepare_execution() {
             return 0;
         }
 
         let start_cycles = self.state.cycle_counter();
         loop {
-            let completed = self.step_cck_internal(bus);
+            let completed = self.execute_cck(bus);
             let execution_finished = completed || self.state.is_halted() || self.state.is_stopped();
             if execution_finished {
                 return self.state.cycle_counter().wrapping_sub(start_cycles) as u32;
@@ -433,7 +401,6 @@ impl Cpu {
     /// execution in unit tests or synthetic debugger harnesses.
     #[inline]
     pub fn set_pc_and_prime_prefetch(&mut self, target_pc: u32, bus: &mut dyn AddressBus) {
-        self.state.set_bus_timing(bus_guard::BusTiming::default());
         self.state.set_instruction_pc(target_pc);
         self.state.set_pc(target_pc);
         self.state

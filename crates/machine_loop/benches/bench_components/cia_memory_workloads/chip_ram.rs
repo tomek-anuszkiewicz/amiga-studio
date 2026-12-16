@@ -17,10 +17,10 @@ struct Work {
 }
 
 impl Work {
-    fn observation(&self, ccks: u64) -> Value {
+    fn observation(&self) -> Value {
         json!({
             "units": self.reads + self.writes,
-            "ccks": ccks,
+            "ccks": self.reads + self.writes,
             "word_reads": self.reads,
             "word_writes": self.writes,
             "read_digest": self.read_digest,
@@ -38,7 +38,7 @@ fn prepare(image: &RamImage) -> Result<PhysicalMemory, String> {
 fn transfer(
     memory: &mut PhysicalMemory,
     words: &[(u32, u16)],
-    mut observe: impl FnMut(&PhysicalMemory, u32, u16) -> Result<(), String>,
+    mut observe: impl FnMut(&PhysicalMemory, u64, u32, u16) -> Result<(), String>,
 ) -> Result<Work, String> {
     let mut work = Work {
         reads: 0,
@@ -46,17 +46,15 @@ fn transfer(
         read_digest: DIGEST_START,
     };
     for &(address, value) in words {
-        memory.set_cck(work.writes + 1);
         memory.write_chip_word(address, value);
         work.writes += 1;
-        observe(memory, address, value)?;
+        observe(memory, work.reads + work.writes, address, value)?;
     }
     for &(address, _) in words {
-        memory.set_cck(work.writes + work.reads + 1);
         let value = memory.read_chip_word(address);
         work.reads += 1;
         work.read_digest = extend_digest(work.read_digest, value);
-        observe(memory, address, value)?;
+        observe(memory, work.reads + work.writes, address, value)?;
     }
     Ok(work)
 }
@@ -73,8 +71,7 @@ pub(super) fn run(options: &Options, strided: bool) -> Result<Report, String> {
         })
         .collect();
     let mut replay = prepare(&image)?;
-    let replay_end = transfer(&mut replay, &words, |memory, address, value| {
-        let cck = memory.memory_cck();
+    let replay_end = transfer(&mut replay, &words, |memory, cck, address, value| {
         let index = (cck as usize - 1) % WORDS;
         let expected_address = START + index * stride;
         let expected_value = u16::from_be_bytes([
@@ -103,8 +100,8 @@ pub(super) fn run(options: &Options, strided: bool) -> Result<Report, String> {
         writes: WORDS as u64,
         read_digest,
     }
-    .observation(2 * WORDS as u64);
-    if replay_end.observation(replay.memory_cck()) != expected {
+    .observation();
+    if replay_end.observation() != expected {
         return Err("Chip RAM replay did not complete the prescribed transfers".to_owned());
     }
     measure(
@@ -120,10 +117,10 @@ pub(super) fn run(options: &Options, strided: bool) -> Result<Report, String> {
             expected: expected.clone(),
         },
         || prepare(&image),
-        |memory| transfer(memory, &words, |_, _, _| Ok(())),
+        |memory| transfer(memory, &words, |_, _, _, _| Ok(())),
         |memory, work| {
             image.verify(memory)?;
-            let actual = work.observation(memory.memory_cck());
+            let actual = work.observation();
             if actual != expected {
                 return Err(format!(
                     "Chip RAM transfer work was {actual}, expected {expected}"

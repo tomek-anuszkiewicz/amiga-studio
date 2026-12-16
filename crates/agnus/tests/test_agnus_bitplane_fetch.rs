@@ -31,7 +31,6 @@ fn assert_display_rows(control: u16, start: u16, words: usize, final_slots: [u16
         let mut counts = [[0usize; 2]; 2];
         let mut last_slots = [[0u16; 2]; 2];
         for _ in 0..227 * 3 {
-            chip.next_cck();
             a.step_cck(&mut chip);
             if let Some((plane, value)) = a.poll_bpl_dma() {
                 assert!((100..102).contains(&a.vpos));

@@ -6,7 +6,7 @@ category: "Design"
 subsystem: "physical_memory"
 status: "active"
 created: 2026-10-12
-updated: 2026-12-04
+updated: 2026-12-16
 related: ["[General Architecture.md](General%20Architecture.md)", "[MemoryBus.md](MemoryBus.md)", "[Configuration.md](Configuration.md)", "[Machine Loop.md](Machine%20Loop.md)", "[DMA.md](DMA.md)", "[RTC.md](RTC.md)", "[Platform Quirks and Invariants Catalog.md](Platform%20Quirks%20and%20Invariants%20Catalog.md)"]
 tracked_paths:
   - "crates/physical_memory"
@@ -89,33 +89,25 @@ so the emulator can start headless.
 
 ## Runtime access admission
 
-Physical memory keeps Chip RAM bytes and the access budget private. Agnus
-and its Copper, Blitter, bitplane, sprite, audio, and disk engines use the
-foundational `ChipRamAccess` word interface, which exposes word operations
-without access to raw storage or a way to reset the budget. CPU Chip RAM
-handlers use the same budget once the contention flag permits access.
-The budget allows one completed byte or word transfer in a machine CCK,
-regardless of direction or producer. A second transfer in that CCK causes a
-fatal emulation error before storage is read or changed. Register delivery and
-refresh perform no RAM data transfer. CPU Slow RAM handlers check the same
-contention flag. Their storage transfers are outside the Chip RAM budget, as
-are Fast RAM, ROM, and device accesses.
+Agnus and its Copper, Blitter, bitplane, sprite, audio and disk engines use
+`ChipRamAccess` to transfer words without access to the underlying bytes.
+CPU Chip RAM handlers access the same storage once the contention flag
+permits access. CPU Slow RAM handlers check the same flag, but use separate
+storage.
 
-The machine supplies its current CCK before subsystem and CPU work.
-Physical memory compares that value with the CCK of the last actual access
-and requires at least one CCK between transfers. The check stores only the
-last access time. It needs no per-cycle clearing or history of producers
-or addresses. If it rejects a transfer, the diagnostic reports the previous
-and current CCKs. The CPU also [checks its bus-cycle spacing](CPU%20Micro-Step%20State%20Machine.md#bus-admission-guard)
-independently.
+In an ordinary build, the board starts each CCK's DMA work with no grant
+and zero admitted transfers. Agnus reports the selected slot after
+arbitration. Disk, audio, bitplane, sprite, Copper and Blitter slots grant
+one word transfer. A CPU, idle or refresh slot does not grant a DMA word.
+A read or write without a grant or after another DMA word in the same CCK
+raises a fatal emulation error before touching storage. An admitted word
+uses the ordinary DMA access with its address mask. The same check covers
+a disk word supplied by Paula after Agnus steps.
+[Arbitration](DMA.md#arbitration-and-complete-exchange-requirements)
 
-A subsystem-only step also advances the master CCK. Cloning and serialization
-preserve the access timestamp, so restoration still enforces the budget for
-the saved CCK. Reset adjusts the timestamp with the clock origin, preserving
-its wrapping distance from the current CCK and carrying the budget across
-the reset. Standalone CPU and storage execution advances its CCK through
-`AddressBus`. The production router uses the current machine CCK. Debug
-access, injection, and reset or prefetch setup consume no runtime budget.
+The grant and transfer count live only in the temporary DMA borrow. The CPU
+uses its ordinary contention handlers. A Final build gives the DMA step
+direct access to the same storage and omits the grant handoff and count.
 
 ## Access semantics
 

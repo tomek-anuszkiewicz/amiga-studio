@@ -11,7 +11,6 @@ fn queued_audio_locations_discard_unused_address_bits() {
         assert!(agnus.set_audlcl(channel, 0x2345));
         assert_eq!(agnus.audlc[channel], 0);
     }
-    step_ram_agnus.next_cck();
     agnus.step_cck(&mut step_ram_agnus);
     assert_eq!(agnus.audlc, [0x0005_2344; 4]);
     assert_eq!(agnus.audpt, [0x0005_2344; 4]);

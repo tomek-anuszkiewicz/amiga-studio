@@ -1,6 +1,5 @@
 //! Shared runner for M68000 CPU performance tests.
 
-mod platform_bus;
 mod rle_roundtrip;
 mod workload_source;
 
@@ -890,8 +889,7 @@ fn execute_program(
     peripherals: &mut Option<Peripherals>,
 ) -> Result<ExecutionCounts, String> {
     if let Some(peripherals) = peripherals {
-        let mut platform_bus = platform_bus::BenchmarkPlatformBus(MemoryBus {
-            cck: bus.memory_cck(),
+        let mut platform_bus = MemoryBus {
             mem: bus,
             agnus: &mut peripherals.agnus,
             denise: &mut peripherals.denise,
@@ -899,7 +897,7 @@ fn execute_program(
             cia_a: &mut peripherals.cia_a,
             cia_b: &mut peripherals.cia_b,
             rtc: &mut peripherals.rtc,
-        });
+        };
         execute_on_bus(fixture, cpu, &mut platform_bus, |_, _, _| {})
     } else {
         execute_on_bus(fixture, cpu, bus, |_, _, _| {})

@@ -5,9 +5,6 @@
 //! Validates live composite read path (DSKBYTR, CLXDAT), open-bus $FFFF enforcement
 //! on write-only registers, and proper routing of DSKPT and AUDxLC.
 
-mod common;
-use common::BusCycle;
-
 use agnus::Agnus;
 use cia::Cia;
 use config::custom_reg;
@@ -93,9 +90,9 @@ fn every_ocs_write_reaches_only_its_owners_and_is_delivered_once_when_due() {
                 mb.agnus = Agnus::new(A500Config::bare_512k(video).agnus_model());
                 let address = 0xdff000 + u32::from(offset);
                 let result = match lane {
-                    0 => mb.router().next_cck().write_word(address, 0xa55a),
-                    1 => mb.router().next_cck().write_byte(address, 0x5a),
-                    _ => mb.router().next_cck().write_byte(address + 1, 0x5a),
+                    0 => mb.router().write_word(address, 0xa55a),
+                    1 => mb.router().write_byte(address, 0x5a),
+                    _ => mb.router().write_byte(address + 1, 0x5a),
                 };
                 assert_eq!(result, BusResult::Ready(()), "{video:?} {offset:03x}");
                 let value = match offset {
@@ -156,7 +153,6 @@ fn every_ocs_write_reaches_only_its_owners_and_is_delivered_once_when_due() {
 
 impl TestMotherboard {
     fn step_agnus(&mut self) -> &[(u16, u16)] {
-        self.mem.set_cck(self.mem.memory_cck().wrapping_add(1));
         self.agnus.step_cck(&mut self.mem)
     }
 
@@ -176,7 +172,6 @@ impl TestMotherboard {
 
     fn router(&mut self) -> MemoryBus<'_> {
         MemoryBus {
-            cck: 0,
             mem: &mut self.mem,
             agnus: &mut self.agnus,
             denise: &mut self.denise,
@@ -201,7 +196,7 @@ fn test_dskbytr_composite_assembly_and_clear_on_read() {
 
     // 2. Enable Disk DMA in Agnus DMACON: SET (bit 15) | DMAEN (bit 9) | DSKEN (bit 4) = 0x8210
     assert_eq!(
-        mb.router().next_cck().write_word(
+        mb.router().write_word(
             0xDFF000 + u32::from(custom_reg::agnus::REGISTER_DMACON),
             0x8210
         ),
@@ -316,9 +311,7 @@ fn custom_live_and_debug_reads_select_the_owner_or_explicit_fallback() {
             .find(|&&(reg, _)| reg == offset)
             .map_or(0xffff, |&(_, value)| value);
         assert_eq!(
-            mb.router()
-                .next_cck()
-                .read_word(0xdff000 + u32::from(offset)),
+            mb.router().read_word(0xdff000 + u32::from(offset)),
             BusResult::Ready(expected),
             "live {offset:03x}"
         );
@@ -424,14 +417,14 @@ fn test_dskpt_routed_to_agnus() {
 
     // Write DSKPTH ($DFF020) = 0x0004 and DSKPTL ($DFF022) = 0x2000
     assert_eq!(
-        mb.router().next_cck().write_word(
+        mb.router().write_word(
             0xDFF000 + u32::from(custom_reg::agnus::REGISTER_DSKPTH),
             0x0004
         ),
         BusResult::Ready(())
     );
     assert_eq!(
-        mb.router().next_cck().write_word(
+        mb.router().write_word(
             0xDFF000 + u32::from(custom_reg::agnus::REGISTER_DSKPTL),
             0x2000
         ),
@@ -452,14 +445,14 @@ fn test_aud0lch_aud0lcl_routed_to_agnus() {
 
     // Write AUD0LCH ($DFF0A0) = 0x0002 and AUD0LCL ($DFF0A2) = 0x8000
     assert_eq!(
-        mb.router().next_cck().write_word(
+        mb.router().write_word(
             0xDFF000 + u32::from(custom_reg::agnus::REGISTER_AUD0LCH),
             0x0002
         ),
         BusResult::Ready(())
     );
     assert_eq!(
-        mb.router().next_cck().write_word(
+        mb.router().write_word(
             0xDFF000 + u32::from(custom_reg::agnus::REGISTER_AUD0LCL),
             0x8000
         ),
@@ -506,15 +499,11 @@ fn test_ocs_agnus_pointer_writes_ignore_bits_above_512k_chip_ram() {
         ),
     ] {
         assert_eq!(
-            mb.router()
-                .next_cck()
-                .write_word(0xDFF000 + u32::from(high), 0x001D),
+            mb.router().write_word(0xDFF000 + u32::from(high), 0x001D),
             BusResult::Ready(())
         );
         assert_eq!(
-            mb.router()
-                .next_cck()
-                .write_word(0xDFF000 + u32::from(low), 0x2345),
+            mb.router().write_word(0xDFF000 + u32::from(low), 0x2345),
             BusResult::Ready(())
         );
     }
@@ -538,7 +527,7 @@ fn test_dmacon_routing_to_agnus_and_paula() {
 
     // Write DMACON ($DFF096): SET (bit 15) | Master Enable (bit 9) | DSKEN (bit 4) | AUD0EN (bit 0) -> $8211
     assert_eq!(
-        mb.router().next_cck().write_word(
+        mb.router().write_word(
             0xDFF000 + u32::from(custom_reg::agnus::REGISTER_DMACON),
             0x8211
         ),
@@ -585,7 +574,6 @@ fn test_copjmp1_and_copjmp2_strobe_on_read() {
     // Reading COPJMP1 ($DFF088) must strobe jump1 and return open-bus 0xFFFF
     let res1 = mb
         .router()
-        .next_cck()
         .read_word(0xDFF000 + u32::from(custom_reg::agnus::REGISTER_COPJMP1));
     assert_eq!(res1, BusResult::Ready(0xFFFF));
     assert_eq!(mb.agnus.copper.cop_pc, 0x0001_0000);
@@ -593,7 +581,6 @@ fn test_copjmp1_and_copjmp2_strobe_on_read() {
     // Reading COPJMP2 ($DFF08A) must strobe jump2 and return open-bus 0xFFFF
     let res2 = mb
         .router()
-        .next_cck()
         .read_word(0xDFF000 + u32::from(custom_reg::agnus::REGISTER_COPJMP2));
     assert_eq!(res2, BusResult::Ready(0xFFFF));
     assert_eq!(mb.agnus.copper.cop_pc, 0x0002_0000);
@@ -605,7 +592,7 @@ fn test_custom_byte_write_duplicates_byte_lanes() {
 
     // Writing a byte 0x42 to even address $DFF180 (COLOR00) must duplicate to 0x4242
     assert_eq!(
-        mb.router().next_cck().write_byte(
+        mb.router().write_byte(
             0xDFF000 + u32::from(custom_reg::denise::REGISTER_COLOR00),
             0x42
         ),
@@ -618,7 +605,7 @@ fn test_custom_byte_write_duplicates_byte_lanes() {
 
     // Writing a byte 0x55 to odd address $DFF181 (COLOR00) must also duplicate to 0x5555
     assert_eq!(
-        mb.router().next_cck().write_byte(
+        mb.router().write_byte(
             0xDFF000 + u32::from(custom_reg::denise::REGISTER_COLOR00) + 1,
             0x55
         ),
@@ -659,7 +646,6 @@ fn test_debug_read_and_register_method_conventions() {
     // Live read clears it
     assert_eq!(
         mb.router()
-            .next_cck()
             .read_word(0xDFF000 + u32::from(custom_reg::denise::REGISTER_CLXDAT)),
         BusResult::Ready(0x00A5)
     );

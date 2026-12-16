@@ -1493,30 +1493,11 @@ fn only_full_memory_restores_a_guest_pulse_in_the_track_gap() {
 }
 
 #[test]
-fn malformed_admission_state_is_a_load_error_without_defaulting_or_runtime_overflow() {
+fn malformed_mutation_queue_is_a_load_error_without_defaulting_or_runtime_overflow() {
     let mut machine = A500Machine::new(A500Config::default());
     assert!(machine.paula.set_audper(0, 0x1234));
     let before = machine.save_state();
     let original = serde_json::to_value(capture_synthetic(&machine)).unwrap();
-    for missing_cpu_timing in [false, true] {
-        let mut malformed = original.clone();
-        if missing_cpu_timing {
-            malformed["state"]["cpu"]
-                .as_object_mut()
-                .unwrap()
-                .remove("bus_timing");
-        } else {
-            malformed["state"]["physical_memory"]
-                .as_object_mut()
-                .unwrap()
-                .remove("chip_budget");
-        }
-        let json = serde_json::to_string(&malformed).unwrap();
-        assert!(matches!(
-            SaveState::from_json(&json),
-            Err(SaveStateError::DeserializationFailed(_))
-        ));
-    }
     let mut wrong_type = original.clone();
     wrong_type["state"]["paula"]["mutations"] = serde_json::json!("not a mutation sequence");
     assert!(matches!(

@@ -313,10 +313,9 @@ fn fatal_owner_failure_wakes_gui_rejects_commands_and_requires_no_shutdown_reply
                 let _ = request_wake.try_send(());
             }
         });
-        // The next instruction read performs two accesses in one memory-bus operation.
         let fixture = NativeFixture::default()
             .program(0x1000, &[0x4e, 0x71, 0x60, 0xfc])
-            .duplicate_chip_read();
+            .fail_instruction_read();
         let mut app = common::app_with_fixture(fixture);
         // Start the worker before the first layout can schedule its own repaint.
         for _ in 0..2 {
@@ -340,48 +339,53 @@ fn fatal_owner_failure_wakes_gui_rejects_commands_and_requires_no_shutdown_reply
         }
         assert!(!context.has_requested_repaint());
 
-        let single_cck = matches!(command, HostCommand::Studio(StudioCommand::StepCck));
         let before = app.host.status;
         let deadline = Instant::now() + Duration::from_secs(10);
+        let step_cck = matches!(command, HostCommand::Studio(StudioCommand::StepCck));
         let mut pending = command;
-        let frontend = app.host.frontend.as_mut().unwrap();
-        while let Err(busy) = frontend
-            .commands
-            .try_send(before.request(u64::MAX - 16, pending))
-        {
-            pending = busy.0;
-            assert!(
-                Instant::now() < deadline,
-                "Fatal trigger could not be submitted"
-            );
-            std::thread::yield_now();
-        }
-        if single_cck {
-            // The initially prefetched words can be used before the failing bus read.
-            for id in u64::MAX - 15..=u64::MAX {
-                let mut pending = HostCommand::Studio(StudioCommand::StepCck);
-                while let Err(busy) = frontend.commands.try_send(before.request(id, pending)) {
-                    if app.host.runtime.as_ref().unwrap().error().is_some() {
-                        break;
-                    }
-                    pending = busy.0;
-                    assert!(Instant::now() < deadline, "CCK step could not be submitted");
-                    std::thread::yield_now();
-                }
-            }
-        }
-        loop {
-            if immediate_worker_wake.try_recv().is_ok() {
-                let _ = context.run_test_ui(RawInput::default(), |ui| app.update_ui(ui));
-                if app.file_error.is_some() {
-                    break;
-                }
-            }
+        let mut request_id = u64::MAX - 16;
+        'trigger: loop {
             assert!(
                 Instant::now() < deadline,
                 "Fatal failure did not wake the GUI"
             );
-            std::thread::sleep(Duration::from_millis(1));
+            let at_step = app.host.status;
+            let frontend = app.host.frontend.as_mut().unwrap();
+            while let Err(busy) = frontend
+                .commands
+                .try_send(at_step.request(request_id, pending))
+            {
+                pending = busy.0;
+                assert!(
+                    Instant::now() < deadline,
+                    "Fatal trigger could not be submitted"
+                );
+                std::thread::yield_now();
+            }
+            loop {
+                if immediate_worker_wake.try_recv().is_ok() {
+                    let _ = context.run_test_ui(RawInput::default(), |ui| app.update_ui(ui));
+                    if app.file_error.is_some() {
+                        break 'trigger;
+                    }
+                    // A CCK can finish before the CPU reaches the injected read.
+                    if step_cck && app.host.status.cck > at_step.cck {
+                        assert_eq!(app.host.status.cck, at_step.cck + 1);
+                        pending = HostCommand::Studio(StudioCommand::StepCck);
+                        request_id -= 1;
+                        // Give the next worker wake a fresh repaint request.
+                        for _ in 0..2 {
+                            let _ = context.run_logic(&RawInput::default(), |_| {});
+                        }
+                        continue 'trigger;
+                    }
+                }
+                assert!(
+                    Instant::now() < deadline,
+                    "Fatal failure did not wake the GUI"
+                );
+                std::thread::sleep(Duration::from_millis(1));
+            }
         }
         let failure = app.host.runtime.as_ref().unwrap().error().unwrap();
         let failed_cck = app.host.status.cck;
@@ -389,10 +393,7 @@ fn fatal_owner_failure_wakes_gui_rejects_commands_and_requires_no_shutdown_reply
         let HostRuntimeError::Fatal(message) = &failure else {
             panic!("Lost fatal diagnostic: {failure:?}");
         };
-        assert!(
-            message.starts_with("Chip RAM access invariant:"),
-            "{message}"
-        );
+        assert_eq!(message, "Injected internal invariant for GUI shutdown");
         for command in [HostCommand::Run, HostCommand::Reset, HostCommand::Shutdown] {
             assert!(frontend
                 .commands

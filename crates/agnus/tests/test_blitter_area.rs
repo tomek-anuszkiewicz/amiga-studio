@@ -21,7 +21,6 @@ fn configured(control: u16) -> Blitter {
 
 fn finish(b: &mut Blitter, ram: &mut TestChipRam) {
     for _ in 0..256 {
-        ram.next_cck();
         b.step_cck(ram, true);
         if !b.is_busy {
             return;
@@ -232,18 +231,15 @@ fn denied_grants_and_dma_disable_preserve_the_pending_operation() {
     let mut ram = TestChipRam::from(vec![0; 16]);
     put(&mut ram, 0, 0x1234);
     b.trigger_blit(0x0041);
-    ram.next_cck();
     b.step_cck(&mut ram, false); // Internal startup.
     assert!(b.wants_bus());
     let waiting = b.clone();
-    ram.next_cck();
     b.step_cck(&mut ram, false);
     assert_eq!(b, waiting);
     for _ in 0..8 {
         if b.current_phase() == BlitterPhase::WriteD {
             break;
         }
-        ram.next_cck();
         b.step_cck(&mut ram, true);
     }
     assert_eq!(b.current_phase(), BlitterPhase::WriteD);
@@ -252,19 +248,15 @@ fn denied_grants_and_dma_disable_preserve_the_pending_operation() {
     assert!(!b.poll_blit_irq());
     b.set_dma_enabled(false);
     let paused = b.clone();
-    ram.next_cck();
     b.step_cck(&mut ram, true);
     assert_eq!(b, paused);
     b.set_dma_enabled(true);
-    ram.next_cck();
     b.step_cck(&mut ram, false);
     assert_eq!(get(&ram, 8), 0);
-    ram.next_cck();
     b.step_cck(&mut ram, true);
     assert_eq!(get(&ram, 8), 0x1234);
     assert!(!b.is_busy);
     assert!(b.poll_blit_irq());
-    ram.next_cck();
     b.step_cck(&mut ram, true);
     assert!(!b.poll_blit_irq());
     b.trigger_blit(0);
@@ -284,7 +276,6 @@ fn zero_encoded_area_size_completes_all_65536_destination_words() {
     let mut transfers = 0;
     for _ in 0..300_000 {
         let writes = blitter.current_phase() == BlitterPhase::WriteD;
-        ram.next_cck();
         blitter.step_cck(&mut ram, true);
         transfers += usize::from(writes);
         if !blitter.is_busy {
@@ -311,7 +302,6 @@ fn area_source_pointer_wraps_within_512k_chip_ram() {
     blitter.set_dma_enabled(true);
     blitter.trigger_blit((1 << 6) | 2);
     for _ in 0..16 {
-        chip_ram.next_cck();
         blitter.step_cck(&mut chip_ram, true);
     }
 

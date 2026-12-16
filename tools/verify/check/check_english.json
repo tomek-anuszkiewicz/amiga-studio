@@ -241,7 +241,7 @@
     "tools/telemetry/tests/fixtures/run_saved_receiver.py": ["runpy"],
     "tools/telemetry/tests/capture_fixtures.py": ["getgid", "getuid", "linesep", "namelist", "pythonnousersite"],
     "tools/telemetry/tests/fixtures/build_record_inputs.py": ["nunparsed", "xfe", "xff"],
-    "tools/telemetry/tests/test_capture_registration_and_startup.py": ["cls", "getresponse"],
+    "tools/telemetry/tests/test_capture_registration_and_startup.py": ["cls", "getresponse", "getsockname"],
     "tools/telemetry/tests/test_preservation.py": ["xff"],
     "tools/telemetry/receiver/receiver.py": ["fstat", "nofollow", "nonblock", "nonregular", "xb"],
     "tools/telemetry/control.py": ["getresponse"],

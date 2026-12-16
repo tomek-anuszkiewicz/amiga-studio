@@ -123,52 +123,11 @@ impl<'de> Deserialize<'de> for BankHandler {
 }
 
 #[inline]
-fn read_chip_ram_internal(bus: &PhysicalMemory, addr: u32) -> u8 {
-    bus.chip_ram[addr as usize]
-}
-
-#[inline]
-fn read_chip_ram_debug(bus: &PhysicalMemory, addr: u32) -> u8 {
-    bus.read_chip_byte_debug(addr)
-}
-
-#[inline]
-fn read_chip_ram_word_internal(bus: &PhysicalMemory, addr: u32) -> u16 {
-    bus.read_chip_word_debug(addr)
-}
-
-#[inline]
-fn read_chip_ram_word_debug(bus: &PhysicalMemory, addr: u32) -> u16 {
-    read_chip_ram_word_internal(bus, addr)
-}
-
-#[inline]
-fn write_chip_ram_internal(bus: &mut PhysicalMemory, addr: u32, val: u8) {
-    bus.chip_ram[addr as usize] = val;
-}
-
-#[inline]
-fn write_chip_ram_debug(bus: &mut PhysicalMemory, addr: u32, val: u8) {
-    bus.write_chip_byte_debug(addr, val);
-}
-
-#[inline]
-fn write_chip_ram_word_internal(bus: &mut PhysicalMemory, addr: u32, val: u16) {
-    bus.write_chip_word_debug(addr, val);
-}
-
-#[inline]
-fn write_chip_ram_word_debug(bus: &mut PhysicalMemory, addr: u32, val: u16) {
-    write_chip_ram_word_internal(bus, addr, val);
-}
-
-#[inline]
 fn read_chip_ram(bus: &mut PhysicalMemory, addr: u32) -> BusResult<u8> {
     if bus.chip_ram_blocked {
         BusResult::WaitState
     } else {
-        bus.admit_cpu_chip_transfer();
-        BusResult::Ready(read_chip_ram_internal(bus, addr))
+        BusResult::Ready(bus.chip_ram[addr as usize])
     }
 }
 
@@ -177,8 +136,7 @@ fn read_chip_ram_word(bus: &mut PhysicalMemory, addr: u32) -> BusResult<u16> {
     if bus.chip_ram_blocked {
         BusResult::WaitState
     } else {
-        bus.admit_cpu_chip_transfer();
-        BusResult::Ready(read_chip_ram_word_internal(bus, addr))
+        BusResult::Ready(bus.read_chip_word_debug(addr))
     }
 }
 
@@ -187,8 +145,7 @@ fn write_chip_ram(bus: &mut PhysicalMemory, addr: u32, val: u8) -> BusResult<()>
     if bus.chip_ram_blocked {
         BusResult::WaitState
     } else {
-        bus.admit_cpu_chip_transfer();
-        write_chip_ram_internal(bus, addr, val);
+        bus.chip_ram[addr as usize] = val;
         BusResult::Ready(())
     }
 }
@@ -198,8 +155,7 @@ fn write_chip_ram_word(bus: &mut PhysicalMemory, addr: u32, val: u16) -> BusResu
     if bus.chip_ram_blocked {
         BusResult::WaitState
     } else {
-        bus.admit_cpu_chip_transfer();
-        write_chip_ram_word_internal(bus, addr, val);
+        bus.write_chip_word_debug(addr, val);
         BusResult::Ready(())
     }
 }
@@ -522,10 +478,10 @@ pub(crate) const CHIP_RAM_HANDLER: BankHandler = BankHandler {
     write_byte: write_chip_ram,
     read_word: read_chip_ram_word,
     write_word: write_chip_ram_word,
-    read_byte_debug: read_chip_ram_debug,
-    write_byte_debug: write_chip_ram_debug,
-    read_word_debug: read_chip_ram_word_debug,
-    write_word_debug: write_chip_ram_word_debug,
+    read_byte_debug: PhysicalMemory::read_chip_byte_debug,
+    write_byte_debug: PhysicalMemory::write_chip_byte_debug,
+    read_word_debug: PhysicalMemory::read_chip_word_debug,
+    write_word_debug: PhysicalMemory::write_chip_word_debug,
 };
 
 pub(crate) const FAST_RAM_HANDLER: BankHandler = BankHandler {

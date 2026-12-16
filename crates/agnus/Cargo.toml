@@ -7,6 +7,9 @@ license.workspace = true
 [lib]
 path = "src/agnus.rs"
 
+[features]
+final = []
+
 [dependencies]
 config = { workspace = true }
 serde = { workspace = true, features = ["derive"] }

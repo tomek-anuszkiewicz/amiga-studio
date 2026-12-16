@@ -51,22 +51,18 @@ fn channel_sequences_preserve_idle_cycles_waits_and_destination_drain() {
                 assert_eq!(blitter.wants_bus(), transfer);
                 blitter.set_dma_enabled(false);
                 let paused = blitter.clone();
-                ram.next_cck();
                 blitter.step_cck(&mut ram, true);
                 assert_eq!(blitter, paused);
                 blitter.set_dma_enabled(true);
                 if transfer {
                     let waiting = blitter.clone();
                     let memory = ram.clone();
-                    ram.next_cck();
                     blitter.step_cck(&mut ram, false);
                     assert_eq!(blitter, waiting);
                     assert_eq!(ram, memory);
-                    ram.next_cck();
                     blitter.step_cck(&mut ram, false);
                     assert_eq!(blitter, waiting);
                 }
-                ram.next_cck();
                 blitter.step_cck(&mut ram, transfer);
             }
             assert!(!blitter.is_busy);
@@ -85,33 +81,25 @@ fn phase_selection_observes_current_controls_during_an_active_word() {
     blitter.set_dma_enabled(true);
     blitter.trigger_blit(0x0042);
     let mut ram = TestChipRam::from(vec![0; 64]);
-    ram.next_cck();
     blitter.step_cck(&mut ram, false);
-    ram.next_cck();
     blitter.step_cck(&mut ram, true); // A consumed; next phase is B.
     assert_eq!(blitter.current_phase(), BlitterPhase::FetchB);
 
     blitter.bltcon0 = 0x0b96; // A/C/D: current index now selects C.
     assert_eq!(blitter.current_phase(), BlitterPhase::FetchC);
-    ram.next_cck();
     blitter.step_cck(&mut ram, true);
     blitter.bltcon0 = 0x0996; // A/D: clamp index 2 to the final phase.
     assert_eq!(blitter.current_phase(), BlitterPhase::BusIdle);
     blitter.bltcon1 = 0x08; // Fill extends this word with an internal phase.
-    ram.next_cck();
     blitter.step_cck(&mut ram, false);
     assert_eq!((blitter.phase_index, blitter.cur_col), (0, 1));
     assert_eq!(blitter.current_phase(), BlitterPhase::FetchA);
-    ram.next_cck();
     blitter.step_cck(&mut ram, true);
     assert_eq!(blitter.current_phase(), BlitterPhase::WriteD);
-    ram.next_cck();
     blitter.step_cck(&mut ram, true);
     assert_eq!(blitter.current_phase(), BlitterPhase::BusIdle);
-    ram.next_cck();
     blitter.step_cck(&mut ram, false);
     assert_eq!(blitter.current_phase(), BlitterPhase::WriteD);
-    ram.next_cck();
     blitter.step_cck(&mut ram, true);
     assert!(!blitter.is_busy);
     assert!(blitter.poll_blit_irq());

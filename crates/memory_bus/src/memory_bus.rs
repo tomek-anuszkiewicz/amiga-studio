@@ -21,7 +21,6 @@ mod custom_registers;
 /// Zero-cost stack-allocated router implementing `AddressBus` across all subsystems
 #[derive(Debug)]
 pub struct MemoryBus<'a> {
-    pub cck: u64,
     pub mem: &'a mut PhysicalMemory,
     pub agnus: &'a mut Agnus,
     pub denise: &'a mut Denise,
@@ -42,11 +41,6 @@ impl<'a> MemoryBus<'a> {
 }
 
 impl<'a> AddressBus for MemoryBus<'a> {
-    #[inline]
-    fn begin_cpu_cck(&mut self, _cck: u64) -> u64 {
-        self.cck
-    }
-
     #[inline(always)]
     fn read_byte(&mut self, addr: u32) -> BusResult<u8> {
         let addr = addr & physical_memory::MASK_PHYSICAL_ADDRESS;

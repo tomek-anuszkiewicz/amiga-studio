@@ -91,8 +91,8 @@ fn branches_exceptions_early_prefetch_and_partial_transfers_continue_exactly() {
             restored_bus.trace.clear();
             for offset in 0..28 {
                 assert_eq!(
-                    reference.step_cck(&mut reference_bus),
-                    restored.step_cck(&mut restored_bus),
+                    reference_bus.step_cpu(&mut reference),
+                    restored_bus.step_cpu(&mut restored),
                     "program {program:x?}, boundary {boundary}, offset {offset}"
                 );
                 assert_eq!(
@@ -105,7 +105,7 @@ fn branches_exceptions_early_prefetch_and_partial_transfers_continue_exactly() {
                 );
             }
             assert_eq!(reference_bus.memory, restored_bus.memory);
-            cpu.step_cck(&mut bus);
+            bus.step_cpu(&mut cpu);
         }
     }
 }
@@ -147,8 +147,8 @@ fn accepted_interrupt_entry_restores_with_waits_and_exact_future_transfers() {
         restored_bus.trace.clear();
         for offset in 0..28 {
             assert_eq!(
-                reference.step_cck(&mut reference_bus),
-                restored.step_cck(&mut restored_bus)
+                reference_bus.step_cpu(&mut reference),
+                restored_bus.step_cpu(&mut restored)
             );
             assert_eq!(
                 reference.state, restored.state,
@@ -157,7 +157,7 @@ fn accepted_interrupt_entry_restores_with_waits_and_exact_future_transfers() {
             assert_eq!(reference_bus.trace, restored_bus.trace);
         }
         assert_eq!(reference_bus.memory, restored_bus.memory);
-        cpu.step_cck(&mut bus);
+        bus.step_cpu(&mut cpu);
     }
 }
 impl TracedBus {
@@ -170,15 +170,16 @@ impl TracedBus {
             trace: Vec::new(),
         }
     }
+    fn step_cpu(&mut self, cpu: &mut Cpu) -> bool {
+        self.cck = self.cck.wrapping_add(1);
+        cpu.step_cck(self)
+    }
+
     fn wait(&self) -> bool {
         self.cck % 7 == 0 || self.cck % 7 == 1
     }
 }
 impl physical_memory::AddressBus for TracedBus {
-    fn begin_cpu_cck(&mut self, cck: u64) -> u64 {
-        self.cck = cck;
-        cck
-    }
     fn read_byte(&mut self, addr: u32) -> physical_memory::BusResult<u8> {
         let value = self.memory.read_byte_debug(addr);
         let wait = self.wait();

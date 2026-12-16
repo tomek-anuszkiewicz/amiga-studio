@@ -6,7 +6,7 @@ category: "Design"
 subsystem: "machine_loop"
 status: "active"
 created: 2026-08-31
-updated: 2026-12-04
+updated: 2026-12-16
 related: ["[General Architecture.md](General%20Architecture.md)", "[MemoryBus.md](MemoryBus.md)", "[DMA.md](DMA.md)", "[Cross-Chip Signals and Action Dispatch Catalog.md](Cross-Chip%20Signals%20and%20Action%20Dispatch%20Catalog.md)", "[RTC.md](RTC.md)", "[Debugger.md](Application/Debugger.md)"]
 tracked_paths:
   - "crates/machine_loop"
@@ -34,14 +34,23 @@ is [`MemoryBus`](MemoryBus.md).
 `A500Machine::step_cck()` runs the following operations in order.
 
 1. Keep the previously captured `keyboard_reset_asserted` value locally.
-   Increment the wrapping master `cck` counter and pass the new timestamp
-   to shared memory. Then advance the non-CPU subsystems.
+   Increment the wrapping master `cck` counter, then advance the non-CPU
+   subsystems.
 2. If the delivered motherboard keyboard reset input is asserted, perform a
    warm reset and return `false` without stepping the CPU in that call.
 3. Otherwise, record the CPU's current `RESET` output, create a `MemoryBus`
    over the machine components, and advance the CPU by one CCK phase.
 4. If the CPU newly asserted `RESET` during that phase, reset the external devices
    while preserving the CPU's registers and program counter.
+
+In ordinary builds, the board borrows Chip RAM through a check for the
+duration of the Agnus step and the subsequent Paula disk-to-RAM store.
+Agnus selects the current slot before issuing a transfer and tells the check
+whether the slot grants a DMA word. The store uses the same check, then
+the board releases the borrow and publishes contention before stepping the
+CPU. An explicit Final build uses direct DMA word access at the same point
+in the board step.
+[DMA access admission](Physical%20Memory.md#runtime-access-admission)
 
 The return value says whether the CPU completed an instruction during the
 step. The non-CPU components continue to advance while the CPU is waiting

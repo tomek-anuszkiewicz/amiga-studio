@@ -212,7 +212,7 @@ class ApplicationCommands(unittest.TestCase):
     def build_records(self):
         return [json.loads(line) for line in self.build_record.read_text(encoding="utf-8").splitlines()]
 
-    def assert_native_build(self, profile):
+    def assert_native_build(self, profile, features=()):
         options = ["-p", "gui", "--bin", "amiga-studio", "--profile", profile]
         flags = None
         if profile == "release":
@@ -220,6 +220,8 @@ class ApplicationCommands(unittest.TestCase):
             flags = "\x1f".join(("-C", "link-arg=/STACK:8388608", "-C", f"profile-use={self.cached_profile}"))
         else:
             options.append("--message-format=json-render-diagnostics")
+        if features:
+            options.extend(("--features", ",".join(features)))
         self.assertEqual(self.build_records(), [{
             "action": "build", "options": options, "directory": str(self.repo),
             "target_dir": str(self.target_dir), "environment": "caller value", "rustflags": flags,
@@ -266,6 +268,29 @@ class ApplicationCommands(unittest.TestCase):
         launched = json.loads(self.launch_record.read_text(encoding="utf-8"))
         self.assertEqual(Path(launched["executable"]).resolve(), self.executable)
         self.assertIsNone(launched["build_rustflags"])
+
+    def test_native_final_build_requires_exact_release_profile_qualification(self):
+        result = self.invoke("native", "build", "--final")
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertIn("one qualified native PGO profile", result.stderr)
+        self.assertFalse(self.build_record.exists())
+        self.assertFalse(self.launch_record.exists())
+
+        final_settings = BUILD_SETTINGS | {"artifact": BUILD_SETTINGS["artifact"] | {
+            "features": ["final"],
+        }}
+        self.qualify(BUILD_SETTINGS, final_settings)
+        result = self.invoke("native", "build", "--final")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout.strip(), str(self.executable))
+        self.assert_native_build("release", features=("final",))
+        self.assertFalse(self.launch_record.exists())
+        marker = "Native PGO build record: "
+        self.assertIn(marker, result.stderr)
+        receipt_path = self.repo / result.stderr.split(marker)[1].strip()
+        receipt = json.loads(receipt_path.read_text(encoding="utf-8"))
+        self.assertEqual(receipt["settings"], final_settings)
+        self.assertEqual(receipt["profile_sha256"], PROFILE_DIGEST)
 
     def test_release_stops_before_cargo_build_when_the_qualified_payload_is_invalid(self):
         result = self.invoke("native", "build")

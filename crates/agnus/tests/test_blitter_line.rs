@@ -24,7 +24,6 @@ fn line(octant: u16, single: bool, texture: u16) -> Blitter {
 
 fn finish(b: &mut Blitter, ram: &mut TestChipRam) {
     for _ in 0..64 {
-        ram.next_cck();
         b.step_cck(ram, true);
         if !b.is_busy {
             return;
@@ -91,24 +90,18 @@ fn single_dot_and_rotating_texture_select_pixels_without_stopping_coordinates() 
 fn line_read_and_write_use_separate_grants() {
     let mut b = line(4, false, 0xffff);
     let mut ram = TestChipRam::from(vec![0; 1024]);
-    ram.next_cck();
     b.step_cck(&mut ram, false);
     assert_eq!(b.current_phase(), BlitterPhase::FetchC);
     let before = b.clone();
-    ram.next_cck();
     b.step_cck(&mut ram, false);
     assert_eq!(b, before);
-    ram.next_cck();
     b.step_cck(&mut ram, true);
     assert_eq!(&*ram, &[0; 1024]);
     assert!(!b.wants_bus());
-    ram.next_cck();
     b.step_cck(&mut ram, false);
     assert_eq!(b.current_phase(), BlitterPhase::WriteD);
-    ram.next_cck();
     b.step_cck(&mut ram, false);
     assert_eq!(&*ram, &[0; 1024]);
-    ram.next_cck();
     b.step_cck(&mut ram, true);
     assert_eq!(&*ram, &image(&[(32, 32)]));
 }

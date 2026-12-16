@@ -17,9 +17,10 @@ def exit_status(returncode):
     return returncode if returncode >= 0 else 128 - returncode
 
 
-def native(action, profile, launch_arguments):
-    executable = build_native(REPO_ROOT, profile=profile)
-    if action == "build":
+def native(options, launch_arguments):
+    features = ("final",) if options.action == "build" and options.final else ()
+    executable = build_native(REPO_ROOT, profile=options.profile, features=features)
+    if options.action == "build":
         print(executable)
         return 0
     return exit_status(subprocess.run([str(executable), *launch_arguments], cwd=REPO_ROOT).returncode)
@@ -59,6 +60,8 @@ def main(arguments):
             command = commands.add_parser(action)
             if platform == "native":
                 command.add_argument("--profile", default="release", help="Cargo profile (default: release)")
+                if action == "build":
+                    command.add_argument("--final", action="store_true", help="omit the Chip RAM DMA transfer check")
             else:
                 add_package_arguments(command)
                 if action == "run":
@@ -77,7 +80,7 @@ def main(arguments):
 
     try:
         if options.platform == "native":
-            return native(options.action, options.profile, launch_arguments)
+            return native(options, launch_arguments)
         return browser(options)
     except KeyboardInterrupt:
         return 130

@@ -143,3 +143,98 @@ fn stale_disk_grant_without_data_does_not_transfer_or_advance_counts() {
     // No storage access was admitted by the stale grant in this same CCK.
     assert_eq!(machine.physical_memory.read_chip_word(0x100), 0xabcd);
 }
+
+#[cfg(not(feature = "final"))]
+mod dma_admission {
+    use super::*;
+    use agnus::dma::DmaChannel;
+    use std::panic::{catch_unwind, AssertUnwindSafe};
+
+    const DISK_ADDRESS: u32 = 0x2000;
+    const DISK_WORD: u16 = 0x5a42;
+    const RAM_SENTINEL: u16 = 0xabcd;
+
+    fn pending_disk_store() -> A500Machine {
+        let mut machine = active(VideoStandard::Pal, 150, 0x8002, 0x0500);
+        // Keep Paula receiving words while Agnus cannot grant a disk transfer.
+        machine.agnus.dma.write_dmacon(0x0010);
+        bits(&mut machine, 0x4489, 16);
+        bits(&mut machine, DISK_WORD, 16);
+        assert_eq!(machine.paula.disk_dma_word(), Some(DISK_WORD));
+        assert_eq!(machine.paula.disk.buffered_words(), 1);
+        assert_eq!(machine.agnus.dskpt, DISK_ADDRESS);
+        machine.agnus.pending_dsk_dma_slot = Some(DISK_ADDRESS);
+        machine
+            .physical_memory
+            .write_chip_word_debug(DISK_ADDRESS, RAM_SENTINEL);
+        machine
+    }
+
+    fn assert_disk_store_rejected(
+        machine: &A500Machine,
+        failure: std::thread::Result<bool>,
+        expected_owner: DmaChannel,
+        reason: &str,
+    ) {
+        assert_eq!(machine.agnus.dma.current_owner, expected_owner);
+        assert_eq!(
+            machine.physical_memory.read_chip_word_debug(DISK_ADDRESS),
+            RAM_SENTINEL,
+            "disk store reached RAM in a {expected_owner:?} slot"
+        );
+        assert_eq!(machine.paula.disk_dma_word(), Some(DISK_WORD));
+        assert_eq!(machine.paula.disk.buffered_words(), 1);
+        assert_eq!(machine.paula.dsklen & 0x3fff, 2);
+        assert_eq!(machine.agnus.dskpt, DISK_ADDRESS);
+        let message = failure
+            .err()
+            .and_then(|error| error.downcast::<String>().ok());
+        assert!(
+            message.as_ref().is_some_and(|message| {
+                message.contains("Chip RAM DMA word write") && message.contains(reason)
+            }),
+            "expected a rejected DMA write in a {expected_owner:?} slot, got {message:?}"
+        );
+    }
+
+    #[test]
+    fn disk_store_requires_a_dma_word_grant() {
+        for (next_hpos, cpu_request, owner) in [
+            (50, true, DmaChannel::Cpu),
+            (50, false, DmaChannel::None),
+            (1, false, DmaChannel::Refresh),
+        ] {
+            let mut machine = pending_disk_store();
+            machine.agnus.hpos = next_hpos - 1;
+            machine.agnus.dma.cpu_request_pending = cpu_request;
+            let failure = catch_unwind(AssertUnwindSafe(|| machine.step_cck()));
+            assert_disk_store_rejected(&machine, failure, owner, "without a DMA grant");
+        }
+    }
+
+    #[test]
+    fn copper_fetch_and_disk_store_share_one_dma_transfer() {
+        let mut machine = pending_disk_store();
+        let copper_address = 0x1000;
+        let copper_word = 0x0180;
+        machine.agnus.hpos = 49;
+        machine.agnus.dma.write_dmacon(0x8280);
+        machine.agnus.copper.set_dma_enabled(true);
+        machine.agnus.copper.cop1lc = copper_address;
+        machine.agnus.copper.restart_list1();
+        machine
+            .physical_memory
+            .write_chip_word_debug(copper_address, copper_word);
+
+        let failure = catch_unwind(AssertUnwindSafe(|| machine.step_cck()));
+
+        assert_eq!(machine.agnus.copper.ir1, copper_word);
+        assert_eq!(machine.agnus.copper.cop_pc, copper_address + 2);
+        assert_disk_store_rejected(
+            &machine,
+            failure,
+            DmaChannel::Copper,
+            "second DMA transfer in the same CCK",
+        );
+    }
+}

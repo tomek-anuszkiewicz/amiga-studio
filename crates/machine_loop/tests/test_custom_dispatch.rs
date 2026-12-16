@@ -185,7 +185,7 @@ fn shared_queue_overflow_is_fatal_before_either_recipient_changes() {
                 .unwrap_err();
                 let message = error.downcast_ref::<String>().unwrap();
                 assert!(message.contains("Mutation queue overflow"), "{message}");
-                assert!(message.contains("CCK=Some(0), producer=CPU"), "{message}");
+                assert!(message.contains("producer=CPU"), "{message}");
                 assert_eq!(machine.agnus.mutations.pending(), agnus);
                 assert_eq!(machine.denise.mutations.pending(), denise);
                 assert_eq!(machine.paula.mutations.pending(), paula);
@@ -203,7 +203,6 @@ fn full_capacity_register_replay_does_not_block_interrupt_pins() {
         assert!(machine.denise.set_bpldat(0, value));
     }
     machine.cck = machine.cck.wrapping_add(1);
-    machine.physical_memory.set_cck(machine.cck);
     let agnus_due = machine.agnus.step_cck(&mut machine.physical_memory);
     let denise_due = machine.denise.step_cck();
     assert_eq!(agnus_due.len(), agnus::Agnus::MUTATION_CAPACITY);

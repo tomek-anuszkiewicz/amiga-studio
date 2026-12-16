@@ -220,6 +220,20 @@ impl Agnus {
         );
         self.chip_ram_blocked = self.dma.chip_ram_blocked;
 
+        #[cfg(not(feature = "final"))]
+        {
+            use dma::DmaChannel;
+            chip_ram.report_dma_grant(match owner {
+                DmaChannel::Disk
+                | DmaChannel::Audio(_)
+                | DmaChannel::Bitplane(_)
+                | DmaChannel::Sprite(_)
+                | DmaChannel::Copper
+                | DmaChannel::Blitter => true,
+                DmaChannel::Cpu | DmaChannel::None | DmaChannel::Refresh => false,
+            });
+        }
+
         match owner {
             dma::DmaChannel::Copper => {
                 let word = chip_ram.read_chip_word(self.copper.cop_pc);

@@ -409,10 +409,8 @@ fn dma_overflow_stops_before_later_cck_work_and_retains_the_rejected_output() {
     }))
     .unwrap_err();
     let message = error.downcast_ref::<String>().unwrap();
-    assert!(
-        message.contains("queue=Paula, CCK=Some(1), producer=DMA"),
-        "{message}"
-    );
+    assert!(message.contains("queue=Paula, producer=DMA"), "{message}");
+    assert!(message.contains("register=$00BA, value=$4567"), "{message}");
     assert_eq!(machine.agnus.pending_dma_write, output);
     assert_eq!(machine.paula.audio.channels[1].dat, 0);
     assert_eq!(machine.cia_a.eclock_phase, cia_phase);

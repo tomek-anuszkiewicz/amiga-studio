@@ -20,7 +20,6 @@ fn copper_fetch_waits_while_four_hires_planes_own_the_bus() {
         agnus.vpos = 100;
 
         for _ in 0..8 {
-            ram.next_cck();
             agnus.step_cck(&mut ram);
             assert_eq!(agnus.copper.cop_pc, 0, "denied fetch advanced the PC");
             assert_eq!(agnus.pending_copper_write, None);

@@ -1,30 +1,9 @@
-//! Counted runtime transfers and explicit side-effect-free physical inspection.
+//! Runtime transfers and explicit side-effect-free physical inspection.
 
 use crate::PhysicalMemory;
 use config::chip_ram::{ChipRamAccess, MASK_OCS_DMA_ADDRESS};
 
 impl PhysicalMemory {
-    /// The coordinator resets its clock origin; admission stays occupied until
-    /// the first genuinely new CCK, even when the old origin happened to be one.
-    pub fn rebase_cck(&mut self, cck: u64) {
-        self.chip_budget.rebase_cck(cck);
-    }
-
-    #[inline]
-    pub fn memory_cck(&self) -> u64 {
-        self.chip_budget.cck()
-    }
-
-    #[inline]
-    pub fn set_cck(&mut self, cck: u64) {
-        self.chip_budget.set_cck(cck);
-    }
-
-    #[inline]
-    pub(crate) fn admit_cpu_chip_transfer(&mut self) {
-        self.chip_budget.admit();
-    }
-
     pub fn chip_ram_len(&self) -> usize {
         self.chip_ram.len()
     }
@@ -56,13 +35,11 @@ impl PhysicalMemory {
 impl ChipRamAccess for PhysicalMemory {
     #[inline]
     fn read_chip_word(&mut self, address: u32) -> u16 {
-        self.chip_budget.admit();
         self.read_chip_word_debug(address)
     }
 
     #[inline]
     fn write_chip_word(&mut self, address: u32, value: u16) {
-        self.chip_budget.admit();
         self.write_chip_word_debug(address, value);
     }
 }

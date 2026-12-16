@@ -14,6 +14,7 @@ crate-type = ["cdylib", "rlib"]
 browser-test-observation = ["exchange/browser-test-observation"]
 native-app-tests = ["exchange/native-app-tests", "exchange/native-test-observation"]
 fps-benchmark = ["exchange/fps-benchmark"]
+final = ["exchange/final"]
 
 [[bin]]
 name = "amiga-studio"

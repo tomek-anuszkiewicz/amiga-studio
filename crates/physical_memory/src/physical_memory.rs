@@ -116,8 +116,6 @@ pub struct PhysicalMemory<
     /// Physical Chip RAM buffer (512 KB)
     chip_ram: Chip,
 
-    chip_budget: config::chip_ram::ChipRamBudget,
-
     /// Slow / Pseudo-fast RAM at $C00000 (512 KB, trapdoor expansion)
     pub slow_ram: Slow,
 
@@ -147,7 +145,6 @@ impl<Chip, Slow, Fast, Rom> PhysicalMemory<Chip, Slow, Fast, Rom> {
             config: self.config,
             bank_map: self.bank_map,
             chip_ram: chip(self.chip_ram),
-            chip_budget: self.chip_budget,
             slow_ram: slow(self.slow_ram),
             fast_ram: fast(self.fast_ram),
             kickstart_rom: rom(self.kickstart_rom),
@@ -197,7 +194,6 @@ impl PhysicalMemory {
             config,
             bank_map,
             chip_ram: vec![0x00; chip_ram_size],
-            chip_budget: config::chip_ram::ChipRamBudget::default(),
             slow_ram,
             fast_ram,
             kickstart_rom: KickstartBytes::synthetic(),
@@ -329,13 +325,6 @@ impl PhysicalMemory {
 }
 
 impl AddressBus for PhysicalMemory {
-    #[inline]
-    fn begin_cpu_cck(&mut self, _cck: u64) -> u64 {
-        let cck = self.memory_cck().wrapping_add(1);
-        self.set_cck(cck);
-        cck
-    }
-
     #[inline(always)]
     fn read_byte(&mut self, addr: u32) -> BusResult<u8> {
         PhysicalMemory::read_byte(self, addr)

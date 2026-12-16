@@ -495,12 +495,10 @@ fn busy_or_stopped_owner_cannot_publish_configuration_draft() {
 
 #[test]
 fn owner_failure_during_save_retains_draft_and_committed_controls() {
-    // Reuse the runtime failure fixture's bank dispatch injection. No guest
-    // execution occurs until the explicit command below; the failed owner
-    // is never resumed or queried for a partially advanced machine.
+    // The injected instruction read fails when the explicit Run command advances the machine.
     let fixture = NativeFixture::default()
         .program(0x1000, &[0x4e, 0x71, 0x60, 0xfc])
-        .duplicate_chip_read();
+        .fail_instruction_read();
     let mut h = editor_with_fixture(fixture);
     let committed = h.state().player.catalog.clone();
     let controls = h.state().player.active_configuration.clone();
@@ -526,7 +524,7 @@ fn owner_failure_during_save_retains_draft_and_committed_controls() {
     loop {
         match h.state().host.runtime.as_ref().unwrap().error() {
             Some(HostRuntimeError::Fatal(message)) => {
-                assert!(message.starts_with("Chip RAM access invariant:"));
+                assert_eq!(message, "Injected internal invariant for GUI shutdown");
                 break;
             }
             Some(error) => panic!("Unexpected owner failure: {error:?}"),

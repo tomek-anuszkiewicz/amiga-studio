@@ -213,10 +213,8 @@ fn actual_queue_overflow_reaches_the_owner_boundary_for_run_and_manual_steps() {
             assert!(Instant::now() < deadline);
             std::thread::yield_now();
         };
-        assert!(
-            failure.contains("queue=Paula, CCK=Some(1), producer=DMA"),
-            "{failure}"
-        );
+        assert!(failure.contains("queue=Paula, producer=DMA"), "{failure}");
+        assert!(failure.contains("register=$00BA, value=$4567"), "{failure}");
         assert_eq!(host.status().field_number, 0);
         assert!(host.submit(HostCommand::Run).is_err());
         assert!(matches!(

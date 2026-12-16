@@ -36,6 +36,9 @@ name = "bench_components"
 path = "benches/bench_components/cli.rs"
 harness = false
 
+[features]
+final = ["agnus/final"]
+
 [dependencies]
 agnus = { workspace = true }
 cia = { workspace = true }

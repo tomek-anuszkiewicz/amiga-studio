@@ -16,16 +16,13 @@ fn refresh_slots_drive_address_strobes_instead_of_stored_register_values() {
         ] {
             agnus.vpos = line;
             agnus.hpos = 0;
-            step_ram_agnus.next_cck();
             agnus.step_cck(&mut step_ram_agnus);
             assert_eq!(agnus.pins.rga_strobe, Some(address));
-            step_ram_agnus.next_cck();
             agnus.step_cck(&mut step_ram_agnus);
             assert_eq!(agnus.pins.rga_strobe, None, "the address is a timed event");
         }
         agnus.hpos = 2;
         agnus.lol = true;
-        step_ram_agnus.next_cck();
         agnus.step_cck(&mut step_ram_agnus);
         assert_eq!(
             agnus.pins.rga_strobe,
@@ -35,7 +32,6 @@ fn refresh_slots_drive_address_strobes_instead_of_stored_register_values() {
                 None
             }
         );
-        step_ram_agnus.next_cck();
         agnus.step_cck(&mut step_ram_agnus);
         assert_eq!(agnus.pins.rga_strobe, None);
         agnus.reset();

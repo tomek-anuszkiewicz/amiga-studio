@@ -84,7 +84,6 @@ pub struct NativeFixture {
     retired_instructions: Option<u64>,
     ports: Option<[DeviceKind; 2]>,
     fatal_instruction_read: bool,
-    duplicate_chip_read: bool,
     picture_color: Option<u32>,
     picture_pixels: Option<([usize; 2], Vec<u32>)>,
     monitor_pattern: Option<bool>,
@@ -130,12 +129,6 @@ impl NativeFixture {
     /// Makes the next chip-memory instruction fetch report a fatal invariant.
     pub fn fail_instruction_read(mut self) -> Self {
         self.fatal_instruction_read = true;
-        self
-    }
-
-    /// Performs two chip accesses in the same bus operation to trigger the timing invariant.
-    pub fn duplicate_chip_read(mut self) -> Self {
-        self.duplicate_chip_read = true;
         self
     }
 
@@ -215,9 +208,6 @@ impl NativeFixture {
         }
         if self.fatal_instruction_read {
             session.machine.physical_memory.bank_map[0].read_word = fail_read;
-        }
-        if self.duplicate_chip_read {
-            session.machine.physical_memory.bank_map[0].read_word = read_chip_twice;
         }
         if let Some(color) = self.picture_color {
             session
@@ -305,16 +295,6 @@ fn prepare_monitor_pattern(
 #[cfg(feature = "native-test-observation")]
 fn fail_read(_: &mut physical_memory::PhysicalMemory, _: u32) -> physical_memory::BusResult<u16> {
     config::fatal_emulation_error(format_args!("Injected internal invariant for GUI shutdown"));
-}
-
-#[cfg(feature = "native-test-observation")]
-fn read_chip_twice(
-    memory: &mut physical_memory::PhysicalMemory,
-    address: u32,
-) -> physical_memory::BusResult<u16> {
-    use config::chip_ram::ChipRamAccess;
-    memory.read_chip_word(address);
-    physical_memory::BusResult::Ready(memory.read_chip_word(address))
 }
 
 /// A detached state for comparing exact results in native integration tests.

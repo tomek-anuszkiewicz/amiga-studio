@@ -22,7 +22,7 @@ pub mod state;
 pub use state::{A500State, MachineProgress};
 mod signals;
 
-use config::A500Config;
+use config::{chip_ram::ChipRamAccess, A500Config};
 use cpu::Cpu;
 
 /// Top-level Amiga 500 machine struct orchestrating all subsystems
@@ -80,7 +80,6 @@ impl A500Machine {
         (
             &mut self.cpu,
             MemoryBus {
-                cck: self.cck,
                 mem: &mut self.physical_memory,
                 agnus: &mut self.agnus,
                 denise: &mut self.denise,
@@ -144,7 +143,6 @@ impl A500Machine {
         self.disk_activity_generation = self.disk_activity_generation.wrapping_add(1);
         self.physical_memory.reset();
         self.cck = 0;
-        self.physical_memory.rebase_cck(self.cck);
         self.agnus.reset();
         self.denise.reset();
         self.paula.reset();
@@ -164,7 +162,6 @@ impl A500Machine {
         self.disk_activity_generation = self.disk_activity_generation.wrapping_add(1);
         self.physical_memory.reset_warm();
         self.cck = 0;
-        self.physical_memory.rebase_cck(self.cck);
         self.agnus.reset();
         self.denise.reset();
         self.paula.reset();
@@ -199,28 +196,21 @@ impl A500Machine {
     /// Advances all peer custom chips, coprocessors, and peripheral subsystems by exactly 1 Color Clock (~280 ns),
     /// dispatching matured actions and arbitrating interrupts.
     pub fn step_subsystems_cck(&mut self) {
-        self.advance_subsystems_cck();
-    }
-
-    fn advance_subsystems_cck(&mut self) {
         self.cck = self.cck.wrapping_add(1);
-        self.physical_memory.set_cck(self.cck);
         // Start of subsystem CCK: sample inputs before receiver work, even while waiting.
         self.sample_signal_pins_start_cck();
-        // 1. Advance Agnus (steps copper, blitter, dma, raster beam counters, and mutation pipeline)
-        self.agnus.step_cck(&mut self.physical_memory);
-        if let Some(address) = self.agnus.pending_dsk_dma_slot {
-            if let Some(word) = self.paula.disk_dma_word() {
-                config::chip_ram::ChipRamAccess::write_chip_word(
-                    &mut self.physical_memory,
-                    address,
-                    word,
-                );
-                self.paula.take_disk_dma_word();
-                self.agnus.complete_disk_read();
-            }
-            self.agnus.pending_dsk_dma_slot = None;
-        }
+        // 1. Advance Agnus and deliver a granted Paula disk word to Chip RAM.
+        #[cfg(not(feature = "final"))]
+        let mut checked_memory = CheckedDmaChipRam {
+            memory: &mut self.physical_memory,
+            granted: false,
+            transferred: false,
+        };
+        #[cfg(not(feature = "final"))]
+        let memory = &mut checked_memory;
+        #[cfg(feature = "final")]
+        let memory = &mut self.physical_memory;
+        step_agnus_and_disk(&mut self.agnus, &mut self.paula, memory);
         self.physical_memory.chip_ram_blocked = self.agnus.chip_ram_blocked;
 
         // 2. Step Denise using its delivered RGA input and local receiver state.
@@ -237,7 +227,7 @@ impl A500Machine {
         if let Some((plane, word)) = self.agnus.pending_bpl_dma {
             self.denise
                 .mutations
-                .set_issue_context(self.cck, "Denise", "bitplane DMA");
+                .set_issue_context("Denise", "bitplane DMA");
             if self.denise.set_bpldat(plane as usize, word) {
                 self.agnus.poll_bpl_dma();
             }
@@ -267,7 +257,7 @@ impl A500Machine {
         // Retain the previous capture before subsystem routing samples the source again.
         let keyboard_reset_asserted = self.keyboard_reset_asserted;
         // Advance the board before either CPU reset delivery or a CPU bus phase.
-        self.advance_subsystems_cck();
+        self.step_subsystems_cck();
 
         // Hardware keyboard reset line (Ctrl-Amiga-Amiga).
         if keyboard_reset_asserted {
@@ -328,5 +318,67 @@ impl A500Machine {
     pub fn set_pc_and_prime_prefetch(&mut self, target_pc: u32) {
         let (cpu, mut bus) = self.cpu_and_bus();
         cpu.set_pc_and_prime_prefetch(target_pc, &mut bus);
+    }
+}
+
+#[inline]
+fn step_agnus_and_disk(
+    agnus: &mut agnus::Agnus,
+    paula: &mut paula::Paula,
+    memory: &mut impl ChipRamAccess,
+) {
+    agnus.step_cck(memory);
+    if let Some(address) = agnus.pending_dsk_dma_slot {
+        if let Some(word) = paula.disk_dma_word() {
+            memory.write_chip_word(address, word);
+            paula.take_disk_dma_word();
+            agnus.complete_disk_read();
+        }
+        agnus.pending_dsk_dma_slot = None;
+    }
+}
+
+#[cfg(not(feature = "final"))]
+struct CheckedDmaChipRam<'a> {
+    memory: &'a mut PhysicalMemory,
+    granted: bool,
+    transferred: bool,
+}
+
+#[cfg(not(feature = "final"))]
+impl CheckedDmaChipRam<'_> {
+    #[inline]
+    fn admit_word(&mut self, operation: &str, address: u32) {
+        if !self.granted {
+            config::fatal_emulation_error(format_args!(
+                "Chip RAM DMA word {operation} at {address:#x} without a DMA grant"
+            ));
+        }
+        if self.transferred {
+            config::fatal_emulation_error(format_args!(
+                "Chip RAM DMA word {operation} at {address:#x}: second DMA transfer in the same CCK"
+            ));
+        }
+        self.transferred = true;
+    }
+}
+
+#[cfg(not(feature = "final"))]
+impl ChipRamAccess for CheckedDmaChipRam<'_> {
+    #[inline]
+    fn report_dma_grant(&mut self, granted: bool) {
+        self.granted = granted;
+    }
+
+    #[inline]
+    fn read_chip_word(&mut self, address: u32) -> u16 {
+        self.admit_word("read", address);
+        self.memory.read_chip_word(address)
+    }
+
+    #[inline]
+    fn write_chip_word(&mut self, address: u32, value: u16) {
+        self.admit_word("write", address);
+        self.memory.write_chip_word(address, value);
     }
 }

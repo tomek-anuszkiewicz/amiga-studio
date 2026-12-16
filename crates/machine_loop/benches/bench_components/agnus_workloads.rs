@@ -50,7 +50,6 @@ fn make_ram() -> PhysicalMemory {
 }
 
 fn step(agnus: &mut Agnus, ram: &mut PhysicalMemory) {
-    ram.set_cck(ram.memory_cck().wrapping_add(1));
     agnus.step_cck(ram);
 }
 

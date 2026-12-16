@@ -6,13 +6,12 @@ category: "Design"
 subsystem: "m68000"
 status: "active"
 created: 2026-09-08
-updated: 2026-12-04
+updated: 2026-12-16
 related: ["[CPU Motorola M68000.md](CPU%20Motorola%20M68000.md)", "[CPU SingleStepTests.md](Verification/CPU%20SingleStepTests.md)", "[MemoryBus.md](MemoryBus.md)", "[Machine Loop.md](Machine%20Loop.md)"]
 tracked_paths:
   - "crates/cpu/src/micro"
   - "crates/cpu/src/instructions"
   - "crates/cpu/src/cpu.rs"
-  - "crates/cpu/src/bus_guard.rs"
 ---
 # Architecture Specification: M68000 Cycle-Exact Micro-Step State Machine
 
@@ -81,32 +80,6 @@ callback again. For a data-dependent internal interval, the engine runs the
 countdown without a memory callback. A dynamic handler such as `MOVEM` can
 stay on the same step while advancing its own transfer cursor.
 
-## Bus admission guard
-
-CCK stepping and instruction stepping use the same execution primitive.
-It wraps the address bus with one admission record per CCK and counts each
-normal byte or word attempt before dispatch, including waits and suppressed
-TAS stores. Debug prefetch and setup reads are outside this budget. A second
-attempt in the same CCK fails before dispatch, even if the bus refused the
-first.
-
-The CPU retains the start time of an accepted bus cycle across CCKs and
-snapshots. A read callback marks the start directly. For a write callback, the
-CPU subtracts one CCK using wrapping arithmetic. Under this model timestamp
-convention, accepted starts must be at least two CCKs apart. The timestamp
-expresses callback placement and provides no silicon strobe measurement.
-
-A completed read reserves the following CCK for completion. A new write also
-needs its own setup CCK. A read can follow a completed write in the next CCK,
-while successive reads or successive writes need two CCKs. On a wait, the CPU
-retains the attempted address, width, direction and write value until the bus
-accepts the transfer. Replacing a pending transaction or shortening its cycle
-is a fatal internal invariant failure. Before advancing the instruction
-boundary, retirement checks that the final read consumed its completion CCK
-and that the bus accepted every pending transfer. These checks preserve the
-callback placement below. Ordinary arbitration waits still apply. Checking
-silicon strobe timing requires measuring when the physical CPU strobes change.
-
 ## Bus transfer and contention
 
 An ordinary byte or word bus cycle occupies **four CPU clocks: two CCKs**.
@@ -128,7 +101,8 @@ This two-phase arrangement leaves one CCK per ordinary transfer without a CPU
 memory callback. Agnus schedules DMA and reports Chip RAM contention in CCK
 units. The [machine loop](Machine%20Loop.md#one-color-clock) advances other
 chips, passes contention through
-[MemoryBus](MemoryBus.md#a-cpu-access-through-the-router), and steps the CPU.
+the physical memory handlers, and steps the CPU through
+[MemoryBus](MemoryBus.md#a-cpu-access-through-the-router).
 When access is blocked, only the CPU transfer waits. The other chips continue.
 That allows alternating CPU and specialized-chip activity in the machine
 model. The two CPU clocks assigned to the callback phase describe its place
@@ -157,7 +131,7 @@ The snapshot records the active static slice by its execution identity. The
 identity selects a descriptor-table sequence or a named sequence used after
 a branch or exception redirects execution. Restoration uses that identity
 directly without decoding the current `ir` again. The restored execution
-keeps the sequence, step index, staged operands and bus admission state.
+keeps the sequence, step index and staged operands.
 This matters after early prefetch retirement as well as during exceptions.
 The saved encoding contains no function address.
 The [continuation tests](../../../crates/cpu/tests/test_cpu_snapshot_continuation.rs)

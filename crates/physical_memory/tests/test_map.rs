@@ -1,8 +1,5 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
-mod common;
-use common::MemoryCycle;
-
 use physical_memory::{BusResult, MemoryBank, PhysicalMemory};
 
 #[test]
@@ -48,7 +45,7 @@ fn test_boot_overlay_mechanics() {
     assert!(!bus.is_low_memory_overlay_active());
 
     // Address $000000 now accesses physical Chip RAM
-    let _ = bus.next_cck().write_word(0x000000, 0x9988);
+    let _ = bus.write_word(0x000000, 0x9988);
     assert_eq!(bus.read_word_debug(0x000000), 0x9988);
 
     // Re-engage overlay
@@ -63,14 +60,11 @@ fn test_chip_ram_bounds_and_open_bus() {
     bus.map_chip_ram_to_low_memory();
 
     // Write at physical Chip RAM offset $1000
-    assert_eq!(
-        bus.next_cck().write_word(0x001000, 0x55AA),
-        BusResult::Ready(())
-    );
-    assert_eq!(bus.next_cck().read_word(0x001000), BusResult::Ready(0x55AA));
+    assert_eq!(bus.write_word(0x001000, 0x55AA), BusResult::Ready(()));
+    assert_eq!(bus.read_word(0x001000), BusResult::Ready(0x55AA));
 
     // Beyond 512KB ($080000..$1FFFFF, bank 0x08+), standard unexpanded machine has open bus
-    assert_eq!(bus.next_cck().read_word(0x081000), BusResult::Ready(0xFFFF));
+    assert_eq!(bus.read_word(0x081000), BusResult::Ready(0xFFFF));
 }
 
 #[test]
@@ -92,7 +86,6 @@ fn test_bank_handler_direct_method_pointer_dispatch() {
         (chip_handler.write_byte)(&mut bus, 0x000100, 0x42),
         physical_memory::BusResult::Ready(())
     );
-    bus.set_cck(1);
     let val = (chip_handler.read_byte)(&mut bus, 0x000100);
     assert_eq!(val, physical_memory::BusResult::Ready(0x42));
 
@@ -106,34 +99,25 @@ fn test_chip_ram_contention_and_fast_ram_immunity() {
     bus.map_chip_ram_to_low_memory();
 
     // Initial unlocked state: Chip RAM accesses return Ready
-    assert_eq!(
-        bus.next_cck().write_word(0x001000, 0xCAFE),
-        BusResult::Ready(())
-    );
-    assert_eq!(bus.next_cck().read_word(0x001000), BusResult::Ready(0xCAFE));
+    assert_eq!(bus.write_word(0x001000, 0xCAFE), BusResult::Ready(()));
+    assert_eq!(bus.read_word(0x001000), BusResult::Ready(0xCAFE));
 
     // Lock Chip RAM (simulating Agnus/Blitter DMA channel activity)
     bus.chip_ram_blocked = true;
     assert!(bus.chip_ram_blocked);
 
     // Chip RAM and Slow RAM accesses stall with WaitState
-    assert_eq!(bus.next_cck().read_word(0x001000), BusResult::WaitState);
-    assert_eq!(
-        bus.next_cck().write_word(0x001000, 0x1234),
-        BusResult::WaitState
-    );
-    assert_eq!(bus.next_cck().read_byte(0x001000), BusResult::WaitState);
-    assert_eq!(
-        bus.next_cck().write_byte(0x001000, 0x12),
-        BusResult::WaitState
-    );
-    assert_eq!(bus.next_cck().read_word(0xC00000), BusResult::WaitState);
+    assert_eq!(bus.read_word(0x001000), BusResult::WaitState);
+    assert_eq!(bus.write_word(0x001000, 0x1234), BusResult::WaitState);
+    assert_eq!(bus.read_byte(0x001000), BusResult::WaitState);
+    assert_eq!(bus.write_byte(0x001000, 0x12), BusResult::WaitState);
+    assert_eq!(bus.read_word(0xC00000), BusResult::WaitState);
 
     // Fast RAM is completely immune to Chip RAM contention
-    assert_eq!(bus.next_cck().read_word(0x200000), BusResult::Ready(0xFFFF));
+    assert_eq!(bus.read_word(0x200000), BusResult::Ready(0xFFFF));
 
     // Unlock Chip RAM -> transfers resume
     bus.chip_ram_blocked = false;
     assert!(!bus.chip_ram_blocked);
-    assert_eq!(bus.next_cck().read_word(0x001000), BusResult::Ready(0xCAFE));
+    assert_eq!(bus.read_word(0x001000), BusResult::Ready(0xCAFE));
 }

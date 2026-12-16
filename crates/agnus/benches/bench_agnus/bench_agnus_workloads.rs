@@ -288,7 +288,6 @@ struct Memory<O> {
 
 impl<O> Memory<O> {
     fn next_cck(&mut self) {
-        self.ram.next_cck();
         self.cck += 1;
     }
 }

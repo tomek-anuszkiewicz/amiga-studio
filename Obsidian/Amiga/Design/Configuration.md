@@ -167,7 +167,9 @@ only a pending write with the same destination and mode. The queue puts the
 replacement after the retained writes. It refuses zero-delay writes. If an
 insertion would overflow, the owner stops before changing writes still in the
 queue or selected for this tick. The new write stays unapplied. An entry can
-be replaced even at full capacity.
+be replaced even at full capacity. Overflow reports identify the queue,
+write source, register, value, requested delay and mode, and report capacity
+and occupancy.
 CIA captures writes at its own falling-E boundary. Custom-register delays and
 routing belong to [MemoryBus](MemoryBus.md#custom-registers-and-specialized-chips).
 

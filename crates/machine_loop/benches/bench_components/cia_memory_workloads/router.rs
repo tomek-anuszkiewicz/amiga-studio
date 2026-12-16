@@ -53,7 +53,6 @@ impl Motherboard {
 
     fn router(&mut self) -> MemoryBus<'_> {
         MemoryBus {
-            cck: 0,
             mem: &mut self.memory,
             agnus: &mut self.agnus,
             denise: &mut self.denise,
@@ -180,10 +179,14 @@ struct Work {
 }
 
 impl Work {
-    fn observation(&self, ccks: u64) -> Value {
+    fn attempts(&self) -> usize {
+        self.reads + self.writes + self.waits
+    }
+
+    fn observation(&self) -> Value {
         json!({
             "units": self.reads + self.writes,
-            "ccks": ccks,
+            "ccks": self.attempts(),
             "reads": self.reads,
             "writes": self.writes,
             "waits": self.waits,
@@ -198,6 +201,7 @@ fn transfer(
     contention: bool,
     mut observe: impl FnMut(
         &mut MemoryBus<'_>,
+        usize,
         &Transaction,
         BusResult<Option<u16>>,
     ) -> Result<(), String>,
@@ -213,8 +217,6 @@ fn transfer(
         let denials = transaction.denials * usize::from(contention);
         for attempt in 0..=denials {
             let blocked = attempt < denials;
-            bus.cck += 1;
-            bus.mem.set_cck(bus.cck);
             bus.mem.chip_ram_blocked = blocked;
             let result = transaction.access.attempt(&mut bus);
             match (blocked, result) {
@@ -227,11 +229,11 @@ fn transfer(
                 _ => {
                     return Err(format!(
                         "CPU bus returned {result:?} at CCK {} with contention {blocked}",
-                        bus.cck
+                        work.attempts() + 1
                     ));
                 }
             }
-            observe(&mut bus, transaction, result)?;
+            observe(&mut bus, work.attempts(), transaction, result)?;
         }
     }
     Ok(work)
@@ -239,6 +241,7 @@ fn transfer(
 
 fn verify_attempt(
     bus: &mut MemoryBus<'_>,
+    cck: usize,
     transaction: &Transaction,
     result: BusResult<Option<u16>>,
 ) -> Result<(), String> {
@@ -253,17 +256,17 @@ fn verify_attempt(
         || bus.agnus.dma.cpu_request_pending != waiting
         || bus.agnus.dma.cpu_starvation_counter != expected_request
     {
-        return Err(format!("CPU bus side effect mismatch at CCK {}", bus.cck));
+        return Err(format!("CPU bus side effect mismatch at CCK {cck}"));
     }
     match result {
         BusResult::Ready(value) if value != transaction.read_value => {
-            return Err(format!("CPU bus read value mismatch at CCK {}", bus.cck));
+            return Err(format!("CPU bus read value mismatch at CCK {cck}"));
         }
         BusResult::WaitState => {
             // A denied CPU operation leaves the physical slot available to DMA.
             let guard_address = (START - GUARD_BYTES) as u32;
             if bus.mem.read_chip_word(guard_address) != INITIAL_WORD {
-                return Err(format!("DMA read of the guard failed at CCK {}", bus.cck));
+                return Err(format!("DMA read of the guard failed at CCK {cck}"));
             }
         }
         BusResult::Ready(_) => {}
@@ -291,8 +294,8 @@ pub(super) fn run(options: &Options, contention: bool) -> Result<Report, String>
         waits,
         read_digest,
     }
-    .observation((units + waits) as u64);
-    if replay_end.observation(replay.memory.memory_cck()) != expected {
+    .observation();
+    if replay_end.observation() != expected {
         return Err("CPU bus replay did not complete the prescribed transfers".to_owned());
     }
     measure(
@@ -308,10 +311,10 @@ pub(super) fn run(options: &Options, contention: bool) -> Result<Report, String>
             expected: expected.clone(),
         },
         || Motherboard::prepare(&image),
-        |board| transfer(board, &transactions, contention, |_, _, _| Ok(())),
+        |board| transfer(board, &transactions, contention, |_, _, _, _| Ok(())),
         |board, work| {
             image.verify(&board.memory)?;
-            let actual = work.observation(board.memory.memory_cck());
+            let actual = work.observation();
             if actual != expected || board.agnus.dma.cpu_request_pending {
                 return Err(format!("CPU bus work was {actual}, expected {expected}"));
             }

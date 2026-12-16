@@ -80,7 +80,7 @@ If you only need the executable, use this command to build it and print its
 path.
 
 ```text
-python tools/app.py native build
+python tools/app.py native build --final
 ```
 
 1. Open **Configurations**, choose a Library directory and add your Kickstart.

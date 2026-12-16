@@ -15,9 +15,7 @@ fn refresh_test_address_and_dummy_copper_fetch_do_not_inject_engine_work() {
         assert!(agnus.set_refptr(0xffff));
         assert!(agnus.set_copins(0x0180));
         for _ in 0..8 {
-            step_ram_agnus.next_cck();
             agnus.step_cck(&mut step_ram_agnus);
-            control_ram.next_cck();
             control.step_cck(&mut control_ram);
         }
         // HRM Appendix A: REFPTR is a DRAM refresh test address; COPINS names

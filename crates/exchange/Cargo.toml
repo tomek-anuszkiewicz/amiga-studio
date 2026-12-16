@@ -13,6 +13,7 @@ browser-test-observation = []
 native-test-observation = ["dep:tempfile"]
 native-app-tests = []
 fps-benchmark = []
+final = ["machine_loop/final"]
 
 [dependencies]
 async-channel = "2.5"

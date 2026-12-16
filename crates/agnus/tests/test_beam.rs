@@ -23,11 +23,9 @@ fn field_lengths_and_line_alternation_follow_standard_and_lace() {
                             0
                         };
                     for h in 1..expected_ccks {
-                        step_ram_a.next_cck();
                         a.step_cck(&mut step_ram_a);
                         assert_eq!((a.hpos, a.vpos), (h, line));
                     }
-                    step_ram_a.next_cck();
                     a.step_cck(&mut step_ram_a);
                     elapsed_lines += 1;
                     assert_eq!(a.hpos, 0);
@@ -54,17 +52,14 @@ fn beam_writes_commit_fields_without_destroying_the_other_vertical_half() {
     a.hpos = 0x40;
     assert!(a.set_vposw(0xffff));
     assert_eq!(a.vpos, 0x34);
-    step_ram_a.next_cck();
     a.step_cck(&mut step_ram_a);
     assert_eq!(a.vpos, 0x134);
     assert!(a.lof);
     assert!(a.set_vhposw(0x1234));
-    step_ram_a.next_cck();
     a.step_cck(&mut step_ram_a);
     assert_eq!((a.hpos, a.vpos), (0x34, 0x112));
     assert!(a.lof);
     assert!(a.set_vposw(0));
-    step_ram_a.next_cck();
     a.step_cck(&mut step_ram_a);
     assert_eq!(a.vpos, 0x12);
     assert!(!a.lof);
@@ -78,13 +73,10 @@ fn noninterlaced_long_field_selection_and_pipelined_readout_use_313_lines() {
     a.vpos = 311;
     a.hpos = 225;
     assert_eq!(a.vhposr(), 0x3803); // Lead crosses into line 312, not line zero.
-    step_ram_a.next_cck();
     a.step_cck(&mut step_ram_a);
-    step_ram_a.next_cck();
     a.step_cck(&mut step_ram_a);
     assert_eq!((a.hpos, a.vpos), (0, 312));
     for _ in 0..227 {
-        step_ram_a.next_cck();
         a.step_cck(&mut step_ram_a);
     }
     assert_eq!((a.hpos, a.vpos), (0, 0));
