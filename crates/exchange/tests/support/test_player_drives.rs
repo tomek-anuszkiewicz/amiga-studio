@@ -130,7 +130,7 @@ fn session_with_latched_motors(connections: [bool; 4]) -> Box<DebuggerSession> {
     session
         .sources
         .name_images(Some("pal.rom".into()), Default::default());
-    session.machine.physical_memory.map_chip_ram_to_low_memory();
+    session.machine.set_boot_overlay(false);
 
     session.machine.floppy.set_connections(connections).unwrap();
     let selected = connections

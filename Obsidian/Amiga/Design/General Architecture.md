@@ -145,8 +145,9 @@ independently persisted battery offset stay outside the snapshot. [Save format a
 
 The machine loop owns the CPU, physical memory, the custom chips, both CIAs
 and the peripherals. It steps those components, maintains the master CCK
-counter and coordinates resets. For CPU accesses and Copper writes it
-creates a temporary `MemoryBus` over the components. Each recipient handles
+counter and coordinates resets. The machine owns the live CPU bank table with its
+physical memory. For CPU accesses and Copper writes it creates a temporary
+`MemoryBus` over the components. Each recipient handles
 the effects of the signals and register accesses it receives. For example,
 Paula selects the highest pending and enabled interrupt priority (levels
 1–6), and the machine loop delivers it before the CPU step for that CCK.

@@ -15,7 +15,7 @@ use std::time::Instant;
 
 use cpu::Cpu;
 use cpu::CpuBus;
-use memory_bus::MemoryBus;
+use memory_bus::{build_cpu_bank_map, CpuBankMap, MemoryBus};
 use physical_memory::{A500Config, A500Preset, PhysicalMemory, VideoStandard, MAX_FAST_RAM_SIZE};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -239,6 +239,7 @@ impl ProgramMeasurement {
 
 #[derive(Clone)]
 struct Peripherals {
+    banks: CpuBankMap,
     agnus: agnus::Agnus,
     denise: denise::Denise,
     paula: paula::Paula,
@@ -248,8 +249,9 @@ struct Peripherals {
 }
 
 impl Peripherals {
-    fn new(config: &A500Config) -> Self {
+    fn new(config: &A500Config, memory: &PhysicalMemory) -> Self {
         Self {
+            banks: build_cpu_bank_map(memory),
             agnus: agnus::Agnus::new(config.agnus_model()),
             denise: denise::Denise::new(config.denise_model()),
             paula: paula::Paula::default(),
@@ -866,10 +868,13 @@ fn prepare(
     let mut cpu = initial_cpu(case)?;
     cpu.set_pc_and_prime_prefetch(entry, &mut bus);
 
+    let initial_peripherals = case
+        .platform_bus
+        .then(|| Peripherals::new(&machine_config, &bus));
     let fixture = Fixture {
         initial_cpu: cpu,
         initial_bus: bus,
-        initial_peripherals: case.platform_bus.then(|| Peripherals::new(&machine_config)),
+        initial_peripherals,
         image,
         origin: case.origin,
         program_end,
@@ -890,6 +895,7 @@ fn execute_program(
     if let Some(peripherals) = peripherals {
         let mut platform_bus = MemoryBus {
             mem: bus,
+            banks: &mut peripherals.banks,
             agnus: &mut peripherals.agnus,
             denise: &mut peripherals.denise,
             paula: &mut peripherals.paula,

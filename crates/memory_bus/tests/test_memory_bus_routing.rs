@@ -11,7 +11,7 @@ use config::cpu_bus::{BusResult, CpuBus};
 use config::{cia_reg, custom_reg};
 use config::{A500Config, A500Preset, RtcModel, VideoStandard};
 use denise::{Denise, DeniseModel};
-use memory_bus::MemoryBus;
+use memory_bus::{build_cpu_bank_map, CpuBankMap, MemoryBus};
 use paula::Paula;
 use physical_memory::{MemoryBank, PhysicalMemory};
 use rtc::RtcMsm6242b;
@@ -21,7 +21,7 @@ fn clock_cias(bus: &mut MemoryBus<'_>) {
     bus.cia_a.step_cck();
     bus.cia_b.step_cck();
     if bus.cia_a.poll_pra_output().is_some() {
-        MemoryBus::update_ciaa_overlay(bus.mem, bus.cia_a);
+        bus.update_ciaa_overlay();
     }
 }
 
@@ -73,6 +73,7 @@ fn sync_write_word(bus: &mut MemoryBus<'_>, addr: u32, value: u16) -> BusResult<
 
 struct TestMotherboard {
     mem: PhysicalMemory,
+    banks: CpuBankMap,
     agnus: Agnus,
     denise: Denise,
     paula: Paula,
@@ -151,7 +152,7 @@ fn kickstart_overlay_uses_rom_access_rules_while_chip_bus_is_blocked() {
     assert_eq!(mb.router().read_word(0), BusResult::WaitState);
     assert!(mb.agnus.dma.cpu_request_pending);
 
-    mb.mem.map_kickstart_to_low_memory();
+    mb.router().set_boot_overlay(true);
     for addr in [0, 0xf80000] {
         assert_eq!(mb.router().read_byte(addr), BusResult::Ready(0xab));
         assert!(!mb.agnus.dma.cpu_request_pending);
@@ -162,7 +163,7 @@ fn kickstart_overlay_uses_rom_access_rules_while_chip_bus_is_blocked() {
         assert_eq!(mb.router().write_tas_byte(addr, 0xff), BusResult::Ready(()));
         assert_eq!(mb.router().read_word(addr), BusResult::Ready(0xabcd));
     }
-    mb.mem.map_chip_ram_to_low_memory();
+    mb.router().set_boot_overlay(false);
     assert_eq!(mb.router().read_word(0), BusResult::WaitState);
     assert!(mb.agnus.dma.cpu_request_pending);
 }
@@ -258,6 +259,7 @@ impl TestMotherboard {
         let mut mem = PhysicalMemory::from_config(config.clone());
         mem.map_chip_ram_to_low_memory();
         Self {
+            banks: build_cpu_bank_map(&mem),
             mem,
             agnus: Agnus::new(config.agnus_model()),
             denise: Denise::new(DeniseModel::Ocs8362),
@@ -271,6 +273,7 @@ impl TestMotherboard {
     fn router(&mut self) -> MemoryBus<'_> {
         MemoryBus {
             mem: &mut self.mem,
+            banks: &mut self.banks,
             agnus: &mut self.agnus,
             denise: &mut self.denise,
             paula: &mut self.paula,
@@ -657,7 +660,7 @@ fn test_ciaa_port_a_overlay_toggle() {
     let mut mb = TestMotherboard::new();
     mb.mem.write_word_debug(0xF80000, 0x1122);
     mb.mem.write_word_debug(0xF80002, 0x3344);
-    mb.mem.map_kickstart_to_low_memory();
+    mb.router().set_boot_overlay(true);
 
     let mut bus = mb.router();
     // With overlay active, $000000 reads from ROM
@@ -700,7 +703,7 @@ fn test_ciaa_port_a_overlay_toggle() {
 #[test]
 fn test_ciaa_overlay_word_mirrors_and_ciab_isolation() {
     let mut mb = TestMotherboard::new();
-    mb.mem.map_kickstart_to_low_memory();
+    mb.router().set_boot_overlay(true);
 
     // A mirrored CIA-A word write uses its odd lane to drive PA0 low.
     assert_eq!(
@@ -801,10 +804,7 @@ fn test_open_bus_across_unmapped_banks_and_device_lanes() {
         0x080000, 0x100000, 0x180000, 0x200000, 0x600000, 0xC80000, 0xDD0000, 0xE00000,
     ];
     for addr in unmapped {
-        assert_eq!(
-            mb.mem.bank_map[(addr >> 16) as usize].bank,
-            MemoryBank::OpenBus
-        );
+        assert_eq!(mb.banks[(addr >> 16) as usize].kind, MemoryBank::OpenBus);
     }
 
     let mut bus = mb.router();

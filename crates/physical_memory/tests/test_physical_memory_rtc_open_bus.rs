@@ -59,7 +59,10 @@ fn test_memory_bus_with_standard_1mb_has_rtc_bank() {
 
     assert!(bus.slow_ram.is_some());
     assert!(bus.fast_ram.is_none());
-    assert_eq!(bus.bank_map[0xDC].bank, physical_memory::MemoryBank::Rtc);
+    assert_eq!(
+        bus.bank_handler(0xDC).bank,
+        physical_memory::MemoryBank::Rtc
+    );
 
     // In PhysicalMemory, RTC addresses return floating open bus $FF
     assert_eq!(bus.read_byte_debug(0xDC0000), 0xFF);

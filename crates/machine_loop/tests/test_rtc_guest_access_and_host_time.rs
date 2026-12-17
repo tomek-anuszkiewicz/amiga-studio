@@ -84,7 +84,7 @@ fn rtc_uses_host_time_and_reads_do_not_change_state() {
 #[test]
 fn guest_cpu_rtc_read_uses_latest_host_sample() {
     let mut machine = running_clock();
-    machine.physical_memory.map_chip_ram_to_low_memory();
+    machine.set_boot_overlay(false);
     // MOVE.B $DC0001,D0; STOP #$2700.
     for (offset, byte) in [0x10, 0x39, 0x00, 0xDC, 0x00, 0x01, 0x4E, 0x72, 0x27, 0x00]
         .iter()

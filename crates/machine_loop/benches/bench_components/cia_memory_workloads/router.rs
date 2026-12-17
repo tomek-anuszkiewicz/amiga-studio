@@ -5,7 +5,7 @@ use cia::Cia;
 use config::chip_ram::ChipRamAccess;
 use config::cpu_bus::{BusResult, CpuBus};
 use denise::{Denise, DeniseModel};
-use memory_bus::MemoryBus;
+use memory_bus::{build_cpu_bank_map, CpuBankMap, MemoryBus};
 use paula::Paula;
 use physical_memory::{A500Config, MemoryBank, PhysicalMemory, VideoStandard};
 use rtc::RtcMsm6242b;
@@ -22,6 +22,7 @@ const INITIAL_WORD: u16 = u16::from_be_bytes([GUARD, GUARD]);
 
 struct Motherboard {
     memory: PhysicalMemory,
+    banks: CpuBankMap,
     agnus: Agnus,
     denise: Denise,
     paula: Paula,
@@ -36,11 +37,13 @@ impl Motherboard {
         let mut memory = PhysicalMemory::from_config(config.clone());
         memory.map_chip_ram_to_low_memory();
         image.initialize(&mut memory)?;
-        if memory.bank_map[START >> 16].bank != MemoryBank::ChipRam {
+        let banks = build_cpu_bank_map(&memory);
+        if banks[START >> 16].kind != MemoryBank::ChipRam {
             return Err("the CPU router workload requires Chip RAM in bank $01".to_owned());
         }
         Ok(Self {
             memory,
+            banks,
             agnus: Agnus::new(config.agnus_model()),
             denise: Denise::new(DeniseModel::Ocs8362),
             paula: Paula::new(VideoStandard::Pal),
@@ -53,6 +56,7 @@ impl Motherboard {
     fn router(&mut self) -> MemoryBus<'_> {
         MemoryBus {
             mem: &mut self.memory,
+            banks: &mut self.banks,
             agnus: &mut self.agnus,
             denise: &mut self.denise,
             paula: &mut self.paula,

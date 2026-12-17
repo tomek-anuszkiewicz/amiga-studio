@@ -14,8 +14,8 @@ tracked_paths:
 # Physical Memory
 
 The [physical-memory component, `PhysicalMemory`](../../../crates/physical_memory/src/physical_memory.rs),
-owns the Amiga 500's RAM and Kickstart ROM buffers, the 24-bit bank table, the low-memory boot overlay, and the current
-CPU memory-contention flag. It provides byte and big-endian word storage
+owns the Amiga 500's RAM and Kickstart ROM buffers, the saved boot overlay
+level and the current CPU memory-contention flag. It provides byte and big-endian word storage
 operations.
 
 The [machine loop](Machine%20Loop.md) owns the storage component and coordinates
@@ -25,17 +25,13 @@ device references.
 
 ## Installed storage and address decoding
 
-For each [configuration preset](Configuration.md), the [memory preset code in `presets.rs`](../../../crates/physical_memory/src/presets.rs)
-defines a 256-entry table of 64 KB banks covering the 16 MB CPU address space.
-Each [`BankHandler`](../../../crates/physical_memory/src/map.rs) supplies byte
-and word reads and writes, with separate operations for the debugger.
-
-Bank selection uses `(addr >> 16) & $FF`. For a CPU access, `MemoryBus`
-first masks the address to 24 bits and routes device banks. For storage and
-open bus, `PhysicalMemory` selects the bank handler. When a caller reaches
-a CIA, RTC, or custom-chip bank directly through `PhysicalMemory`, the
-handler uses the corresponding placeholder behavior and leaves the live
-device untouched.
+The [preset definitions](../../../crates/physical_memory/src/presets.rs)
+assign the 256 banks of 64 KiB for each [configuration](Configuration.md).
+The [live board map](MemoryBus.md#a-cpu-access-through-the-router) uses
+these assignments to bind each CPU transfer to a device or storage
+operation. Direct physical access uses the same preset assignments and
+the saved overlay level. It uses placeholder responses for device banks
+and leaves the live devices untouched.
 
 | Address | Installed behavior in the current presets |
 | --- | --- |
@@ -77,8 +73,7 @@ when it is an input. A high OVL level selects Kickstart ROM, and a low level
 selects Chip RAM.
 
 Switching handlers leaves the contents of Chip RAM intact. Agnus bypasses
-the CPU overlay for direct DMA reads and writes by using the counted
-`ChipRamAccess` word methods.
+the CPU overlay for direct DMA reads and writes through the `ChipRamAccess` word methods.
 
 `reset()` clears installed Chip, Slow, and Fast RAM to zero, clears
 `chip_ram_blocked`, and restores the overlay. `reset_warm()` preserves RAM,

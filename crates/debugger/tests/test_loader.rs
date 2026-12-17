@@ -14,7 +14,7 @@ fn rejected_rom_load_preserves_cpu_memory_and_overlay() {
     let mut session = debugger::DebuggerSession::new();
     for overlay in [true, false] {
         if !overlay {
-            session.machine.physical_memory.map_chip_ram_to_low_memory();
+            session.machine.set_boot_overlay(false);
         }
         let before = session.save_state();
         let error = session

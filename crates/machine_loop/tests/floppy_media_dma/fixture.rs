@@ -8,7 +8,7 @@ pub fn mounted(standard: VideoStandard, side: u8, disk: FloppyDisk) -> A500Machi
     let mut harness = MachineHarness::new_with_preset(A500Preset::Standard1Mb);
     if standard == VideoStandard::Ntsc {
         harness.machine = A500Machine::new(config::A500Config::standard_1mb(standard));
-        harness.machine.physical_memory.map_chip_ram_to_low_memory();
+        harness.machine.set_boot_overlay(false);
     }
     // CPU contends for Chip RAM while incrementing D0.
     harness.load_cpu_code(0x10000, &[0x7000, 0x5280, 0x60fc]);

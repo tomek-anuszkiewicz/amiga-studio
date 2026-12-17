@@ -13,7 +13,7 @@ fn setup_test_machine() -> A500Machine {
     let config = A500Config::default();
     let mut machine = A500Machine::new(config);
     // Engage Chip RAM in low memory ($000000) for vector table setup
-    machine.physical_memory.map_chip_ram_to_low_memory();
+    machine.set_boot_overlay(false);
 
     // Setup supervisor stack pointer at top of 512KB Chip RAM
     machine.cpu.state.set_sr(0x2000); // Supervisor mode, Interrupt Mask = 0

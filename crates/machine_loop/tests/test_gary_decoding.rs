@@ -16,7 +16,7 @@ fn guest_dual_cia_word_transfer_keeps_one_pending_event_per_receiver() {
             A500Preset::ExpandedPowerUser,
         ] {
             let mut machine = A500Machine::new(A500Config::from_preset(preset, standard));
-            machine.physical_memory.map_chip_ram_to_low_memory();
+            machine.set_boot_overlay(false);
             // MOVE.W #$8765,$A04CFE; MOVE.W $BFCC00,D0; STOP #$2700.
             // Both accesses select SDR on both CIAs, through different mirrors.
             let code = [

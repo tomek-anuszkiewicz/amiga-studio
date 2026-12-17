@@ -46,7 +46,7 @@ fn test_keyboard_ctrl_amiga_amiga_warm_reset_in_machine_loop() {
 
     // Disengage overlay (PRA bit 0 = 1)
     machine.cia_a.set_pra(0x01);
-    machine.physical_memory.map_chip_ram_to_low_memory();
+    machine.set_boot_overlay(false);
     assert!(!machine.physical_memory.is_low_memory_overlay_active());
 
     // Trigger Ctrl-Amiga-Amiga

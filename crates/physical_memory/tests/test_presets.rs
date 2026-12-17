@@ -127,42 +127,48 @@ fn test_256_entry_bank_map() {
     let mut bus = PhysicalMemory::new();
     // At startup, low-memory overlay is active: banks 0..=7 point to Kickstart ROM
     for b in 0..=7 {
-        assert_eq!(bus.bank_map[b], MemoryBank::KickstartRom);
+        assert_eq!(bus.bank_handler(b), MemoryBank::KickstartRom);
     }
     // Disengage overlay to restore physical Chip RAM map
     bus.map_chip_ram_to_low_memory();
     for b in 0..=7 {
-        assert_eq!(bus.bank_map[b], MemoryBank::ChipRam);
+        assert_eq!(bus.bank_handler(b), MemoryBank::ChipRam);
     }
     // Extended Chip: 8..=15 are OpenBus on 512k baseline
     for b in 8..=15 {
-        assert_eq!(bus.bank_map[b], MemoryBank::OpenBus);
+        assert_eq!(bus.bank_handler(b), MemoryBank::OpenBus);
     }
     // CIA bank: 0xBF
-    assert_eq!(bus.bank_map[0xBF], MemoryBank::Cia);
+    assert_eq!(bus.bank_handler(0xBF), MemoryBank::Cia);
     // Slow RAM: 0xC0..=0xC7
     for b in 0xC0..=0xC7 {
-        assert_eq!(bus.bank_map[b], MemoryBank::SlowRam);
+        assert_eq!(bus.bank_handler(b), MemoryBank::SlowRam);
     }
     // RTC bank: 0xDC
-    assert_eq!(bus.bank_map[0xDC], MemoryBank::Rtc);
+    assert_eq!(bus.bank_handler(0xDC), MemoryBank::Rtc);
     // Custom chips: 0xDF
-    assert_eq!(bus.bank_map[0xDF], MemoryBank::CustomChips);
+    assert_eq!(bus.bank_handler(0xDF), MemoryBank::CustomChips);
     // Kickstart ROM: 0xF8..=0xFF
     for b in 0xF8..=0xFF {
-        assert_eq!(bus.bank_map[b], MemoryBank::KickstartRom);
+        assert_eq!(bus.bank_handler(b), MemoryBank::KickstartRom);
     }
 
-    assert_eq!(bus.bank_map, physical_memory::BANK_MAP_STANDARD);
+    assert_eq!(
+        std::array::from_fn::<_, 256, _>(|bank| bus.bank_handler(bank)),
+        physical_memory::BANK_MAP_STANDARD
+    );
 
     // 2. Bare 512k config: SlowRam and RTC become OpenBus
     let mut bare_bus = PhysicalMemory::from_config(A500Config::bare_512k(VideoStandard::Pal));
     bare_bus.map_chip_ram_to_low_memory();
     for b in 0xC0..=0xC7 {
-        assert_eq!(bare_bus.bank_map[b], MemoryBank::OpenBus);
+        assert_eq!(bare_bus.bank_handler(b), MemoryBank::OpenBus);
     }
-    assert_eq!(bare_bus.bank_map[0xDC], MemoryBank::OpenBus);
-    assert_eq!(bare_bus.bank_map, physical_memory::BANK_MAP_BARE);
+    assert_eq!(bare_bus.bank_handler(0xDC), MemoryBank::OpenBus);
+    assert_eq!(
+        std::array::from_fn::<_, 256, _>(|bank| bare_bus.bank_handler(bank)),
+        physical_memory::BANK_MAP_BARE
+    );
 
     // 3. Expanded config: Fast RAM occupies 0x20..=0x5F
     let mut exp_bus =
@@ -174,7 +180,10 @@ fn test_256_entry_bank_map() {
         physical_memory::MAX_FAST_RAM_SIZE
     );
     for b in 0x20..=0x5F {
-        assert_eq!(exp_bus.bank_map[b], MemoryBank::FastRam);
+        assert_eq!(exp_bus.bank_handler(b), MemoryBank::FastRam);
     }
-    assert_eq!(exp_bus.bank_map, physical_memory::BANK_MAP_EXPANDED);
+    assert_eq!(
+        std::array::from_fn::<_, 256, _>(|bank| exp_bus.bank_handler(bank)),
+        physical_memory::BANK_MAP_EXPANDED
+    );
 }

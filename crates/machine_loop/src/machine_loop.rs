@@ -25,6 +25,7 @@ mod signals;
 
 use config::{chip_ram::ChipRamAccess, A500Config};
 use cpu::Cpu;
+use memory_bus::{build_cpu_bank_map, CpuBankMap};
 
 /// Top-level Amiga 500 machine struct orchestrating all subsystems
 #[derive(Debug, Clone)]
@@ -40,6 +41,7 @@ pub struct A500Machine {
     pub config: A500Config,
     pub cpu: Cpu,
     pub physical_memory: PhysicalMemory,
+    cpu_banks: CpuBankMap,
     /// Monotonic master 64-bit Color Clock counter (CCK)
     pub cck: u64,
     /// Real-Time Clock (OKI MSM6242B) at $DC0000..$DC003F
@@ -80,6 +82,7 @@ impl A500Machine {
             &mut self.cpu,
             MemoryBus {
                 mem: &mut self.physical_memory,
+                banks: &mut self.cpu_banks,
                 agnus: &mut self.agnus,
                 denise: &mut self.denise,
                 paula: &mut self.paula,
@@ -93,9 +96,9 @@ impl A500Machine {
     /// Creates and initializes a complete Amiga 500 machine, constructing all
     /// chips, coprocessors, and peripheral devices in a flat structure.
     pub fn new(config: A500Config) -> Self {
-        let mut cpu = Cpu::new();
-        let mut physical_memory = PhysicalMemory::from_config(config.clone());
-        cpu.reset(&mut physical_memory);
+        let cpu = Cpu::new();
+        let physical_memory = PhysicalMemory::from_config(config.clone());
+        let cpu_banks = build_cpu_bank_map(&physical_memory);
         let agnus = agnus::Agnus::new(config.agnus_model());
         let mut denise = denise::Denise::new(config.denise_model());
         denise
@@ -120,6 +123,7 @@ impl A500Machine {
             config,
             cpu,
             physical_memory,
+            cpu_banks,
             cck: 0,
             rtc,
             agnus,
@@ -131,9 +135,16 @@ impl A500Machine {
             keyboard,
             game_ports,
         };
+        let (cpu, mut bus) = machine.cpu_and_bus();
+        cpu.reset(&mut bus);
         machine.route_signal_pins_end_cck();
         machine.deliver_cpu_interrupt_pins();
         machine
+    }
+
+    /// Applies the motherboard overlay to CPU routing and physical inspection.
+    pub fn set_boot_overlay(&mut self, enabled: bool) {
+        self.memory_bus().set_boot_overlay(enabled);
     }
 
     /// Performs cold reset: zeroes RAM, resets all chips and devices to power-on defaults
@@ -141,6 +152,7 @@ impl A500Machine {
         self.keyboard_reset_asserted = false;
         self.disk_activity_generation = self.disk_activity_generation.wrapping_add(1);
         self.physical_memory.reset();
+        self.set_boot_overlay(true);
         self.cck = 0;
         self.agnus.reset();
         self.denise.reset();
@@ -150,7 +162,8 @@ impl A500Machine {
         self.floppy.reset();
         self.keyboard.reset();
         self.game_ports.reset();
-        self.cpu.reset(&mut self.physical_memory);
+        let (cpu, mut bus) = self.cpu_and_bus();
+        cpu.reset(&mut bus);
         self.route_signal_pins_end_cck();
         self.deliver_cpu_interrupt_pins();
     }
@@ -160,6 +173,7 @@ impl A500Machine {
         self.keyboard_reset_asserted = false;
         self.disk_activity_generation = self.disk_activity_generation.wrapping_add(1);
         self.physical_memory.reset_warm();
+        self.set_boot_overlay(true);
         self.cck = 0;
         self.agnus.reset();
         self.denise.reset();
@@ -169,7 +183,8 @@ impl A500Machine {
         self.floppy.reset();
         self.keyboard.reset();
         self.game_ports.reset();
-        self.cpu.reset_warm(&mut self.physical_memory);
+        let (cpu, mut bus) = self.cpu_and_bus();
+        cpu.reset_warm(&mut bus);
         self.route_signal_pins_end_cck();
         self.deliver_cpu_interrupt_pins();
     }
@@ -179,7 +194,7 @@ impl A500Machine {
     fn reset_external_devices(&mut self) {
         self.keyboard_reset_asserted = false;
         self.disk_activity_generation = self.disk_activity_generation.wrapping_add(1);
-        self.physical_memory.map_kickstart_to_low_memory();
+        self.set_boot_overlay(true);
         self.agnus.reset();
         self.denise.reset();
         self.paula.reset();

@@ -110,6 +110,7 @@ impl A500Machine {
     pub fn load_owned_state(&mut self, state: A500State) {
         self.config = state.config;
         self.physical_memory = state.physical_memory;
+        self.cpu_banks = memory_bus::build_cpu_bank_map(&self.physical_memory);
         self.cck = state.cck;
         self.cpu.restore_state(state.cpu);
         // Battery time and register latches remain independent of snapshots.

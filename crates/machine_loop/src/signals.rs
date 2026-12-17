@@ -1,6 +1,6 @@
 //! Motherboard wiring and phases; receivers retain their own incoming inputs.
 
-use crate::{A500Machine, MemoryBus};
+use crate::A500Machine;
 use config::mask::game_port::{BIT_POT_OUTPUT_ENABLE_SHIFT, MASK_POT_DATA};
 
 const MASK_CIAA_PA_BOARD_CONTROL: u8 = 0x03;
@@ -13,7 +13,7 @@ impl A500Machine {
     pub(super) fn route_signal_pins_end_cck(&mut self) {
         // Committed PA0 reaches OVL in this CCK, before CPU bus access.
         if self.cia_a.poll_pra_output().is_some() {
-            MemoryBus::update_ciaa_overlay(&mut self.physical_memory, &self.cia_a);
+            self.memory_bus().update_ciaa_overlay();
         }
 
         let host_drives = self.cia_a.is_sdr_output();

@@ -58,7 +58,7 @@ fn test_machine_cold_and_warm_reset() {
     let mut machine = A500Machine::new(config);
 
     // 1. Simulate running machine: disengage boot overlay, alter RAM, advance clocks, alter chip registers
-    machine.physical_memory.map_chip_ram_to_low_memory();
+    machine.set_boot_overlay(false);
     machine.step_cycles(500);
     assert_eq!(machine.cck, 500);
     machine.agnus.dma.write_dmacon(0x8200); // Enable DMA
@@ -74,7 +74,7 @@ fn test_machine_cold_and_warm_reset() {
     assert_eq!(machine.paula.interrupts.intena, 0x0000);
     assert!(machine.physical_memory.is_low_memory_overlay_active());
     // Disengage overlay to inspect physical Chip RAM
-    machine.physical_memory.map_chip_ram_to_low_memory();
+    machine.set_boot_overlay(false);
     assert_eq!(machine.physical_memory.read_byte_debug(0x001000), 0x42); // Preserved!
 
     // 3. Perform cold reset: zeroes RAM, re-engages boot overlay, resets CCK to 0, resets chips
@@ -83,7 +83,7 @@ fn test_machine_cold_and_warm_reset() {
     assert_eq!(machine.agnus.dma.dmacon, 0x0000);
     assert_eq!(machine.paula.interrupts.intena, 0x0000);
     assert!(machine.physical_memory.is_low_memory_overlay_active());
-    machine.physical_memory.map_chip_ram_to_low_memory();
+    machine.set_boot_overlay(false);
     assert_eq!(machine.physical_memory.read_byte_debug(0x001000), 0x00); // Zeroed!
 }
 

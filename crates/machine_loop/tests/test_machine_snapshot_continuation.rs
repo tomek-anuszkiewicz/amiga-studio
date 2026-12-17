@@ -255,7 +255,7 @@ fn test_save_state_deterministic_stepping_roundtrip() {
     ));
 
     let code = [0x4E, 0x71, 0x60, 0xFE]; // NOP; BRA *-0
-    machine.physical_memory.map_chip_ram_to_low_memory();
+    machine.set_boot_overlay(false);
     machine
         .physical_memory
         .write_bytes_debug(0x001000, &code)

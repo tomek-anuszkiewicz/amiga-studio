@@ -28,7 +28,6 @@ audxvol
 aul
 autovector
 autovectors
-backplane
 backplanes
 bbusy
 bcc

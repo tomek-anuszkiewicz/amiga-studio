@@ -31,6 +31,7 @@ impl LoadBinaryFixture for DebuggerSession {
             data,
             auto_prime,
         )?;
+        self.machine.set_boot_overlay(false);
         if auto_prime {
             self.control().invalidate_instruction_tracking();
         }

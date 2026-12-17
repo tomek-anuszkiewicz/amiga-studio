@@ -8,12 +8,12 @@ fn test_bank_map_classification() {
     let bus = PhysicalMemory::new();
 
     // Verify bank classifications across 24-bit physical address space
-    assert_eq!(bus.bank_map[0x00].bank, MemoryBank::KickstartRom); // Default overlay
-    assert_eq!(bus.bank_map[0x20].bank, MemoryBank::OpenBus);
-    assert_eq!(bus.bank_map[0xC0].bank, MemoryBank::SlowRam);
-    assert_eq!(bus.bank_map[0xDF].bank, MemoryBank::CustomChips);
-    assert_eq!(bus.bank_map[0xBF].bank, MemoryBank::Cia);
-    assert_eq!(bus.bank_map[0xFC].bank, MemoryBank::KickstartRom);
+    assert_eq!(bus.bank_handler(0x00).bank, MemoryBank::KickstartRom); // Default overlay
+    assert_eq!(bus.bank_handler(0x20).bank, MemoryBank::OpenBus);
+    assert_eq!(bus.bank_handler(0xC0).bank, MemoryBank::SlowRam);
+    assert_eq!(bus.bank_handler(0xDF).bank, MemoryBank::CustomChips);
+    assert_eq!(bus.bank_handler(0xBF).bank, MemoryBank::Cia);
+    assert_eq!(bus.bank_handler(0xFC).bank, MemoryBank::KickstartRom);
 }
 
 #[test]
@@ -71,9 +71,9 @@ fn test_chip_ram_bounds_and_open_bus() {
 #[test]
 fn test_bank_handler_mapping_cleanliness() {
     let bus = PhysicalMemory::new();
-    assert_eq!(bus.bank_map[0x00].bank, MemoryBank::KickstartRom);
-    assert_eq!(bus.bank_map[0xDF].bank, MemoryBank::CustomChips);
-    assert_eq!(bus.bank_map[0xBF].bank, MemoryBank::Cia);
+    assert_eq!(bus.bank_handler(0x00).bank, MemoryBank::KickstartRom);
+    assert_eq!(bus.bank_handler(0xDF).bank, MemoryBank::CustomChips);
+    assert_eq!(bus.bank_handler(0xBF).bank, MemoryBank::Cia);
 }
 
 #[test]
@@ -81,8 +81,8 @@ fn test_bank_handler_direct_method_pointer_dispatch() {
     let mut bus = PhysicalMemory::new();
     bus.map_chip_ram_to_low_memory();
 
-    // Directly invoke write and read handler pointers from bank_map
-    let chip_handler = bus.bank_map[0x00];
+    // Directly invoke write and read handler pointers from the selected physical bank
+    let chip_handler = bus.bank_handler(0x00);
     assert_eq!(
         (chip_handler.write_byte)(&mut bus, 0x000100, 0x42),
         config::cpu_bus::BusResult::Ready(())

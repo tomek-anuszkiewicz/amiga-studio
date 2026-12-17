@@ -11,13 +11,14 @@ use config::cpu_bus::{BusResult, CpuBus};
 use config::custom_reg;
 use config::{A500Config, DelayedMutation, MutationMode, RtcModel, VideoStandard};
 use denise::{Denise, DeniseModel};
-use memory_bus::MemoryBus;
+use memory_bus::{build_cpu_bank_map, CpuBankMap, MemoryBus};
 use paula::Paula;
 use physical_memory::PhysicalMemory;
 use rtc::RtcMsm6242b;
 
 struct TestMotherboard {
     mem: PhysicalMemory,
+    banks: CpuBankMap,
     agnus: Agnus,
     denise: Denise,
     paula: Paula,
@@ -161,6 +162,7 @@ impl TestMotherboard {
         let mut mem = PhysicalMemory::new();
         mem.map_chip_ram_to_low_memory();
         Self {
+            banks: build_cpu_bank_map(&mem),
             mem,
             agnus: Agnus::new(A500Config::standard_1mb(VideoStandard::Pal).agnus_model()),
             denise: Denise::new(DeniseModel::Ocs8362),
@@ -174,6 +176,7 @@ impl TestMotherboard {
     fn router(&mut self) -> MemoryBus<'_> {
         MemoryBus {
             mem: &mut self.mem,
+            banks: &mut self.banks,
             agnus: &mut self.agnus,
             denise: &mut self.denise,
             paula: &mut self.paula,

@@ -5,13 +5,12 @@
 
 use super::{PhysicalMemory, OPEN_BUS_BYTE, OPEN_BUS_WORD};
 use config::cpu_bus::BusResult;
-use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 const FAST_RAM_BASE: u32 = 0x200000;
 const SLOW_RAM_BASE: u32 = 0xC00000;
 
 /// Classification of a 64 KB physical memory bank
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MemoryBank {
     /// Chip RAM ($000000-$07FFFF)
     ChipRam,
@@ -98,25 +97,6 @@ impl PartialEq<MemoryBank> for BankHandler {
 impl PartialEq<BankHandler> for MemoryBank {
     fn eq(&self, other: &BankHandler) -> bool {
         *self == other.bank
-    }
-}
-
-impl Serialize for BankHandler {
-    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
-    where
-        S: Serializer,
-    {
-        self.bank.serialize(serializer)
-    }
-}
-
-impl<'de> Deserialize<'de> for BankHandler {
-    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
-    where
-        D: Deserializer<'de>,
-    {
-        let bank = MemoryBank::deserialize(deserializer)?;
-        Ok(handler_for_bank(bank))
     }
 }
 
@@ -418,7 +398,7 @@ fn write_open_bus_word(bus: &mut PhysicalMemory, addr: u32, val: u16) -> BusResu
     BusResult::Ready(())
 }
 
-pub(crate) const CHIP_RAM_HANDLER: BankHandler = BankHandler {
+pub const CHIP_RAM_HANDLER: BankHandler = BankHandler {
     bank: MemoryBank::ChipRam,
     read_byte: read_chip_ram,
     write_byte: write_chip_ram,
@@ -430,7 +410,7 @@ pub(crate) const CHIP_RAM_HANDLER: BankHandler = BankHandler {
     write_word_debug: PhysicalMemory::write_chip_word_debug,
 };
 
-pub(crate) const FAST_RAM_HANDLER: BankHandler = BankHandler {
+pub const FAST_RAM_HANDLER: BankHandler = BankHandler {
     bank: MemoryBank::FastRam,
     read_byte: read_fast_ram,
     write_byte: write_fast_ram,
@@ -454,7 +434,7 @@ pub(crate) const CIA_HANDLER: BankHandler = BankHandler {
     write_word_debug: write_open_bus_word_debug,
 };
 
-pub(crate) const SLOW_RAM_HANDLER: BankHandler = BankHandler {
+pub const SLOW_RAM_HANDLER: BankHandler = BankHandler {
     bank: MemoryBank::SlowRam,
     read_byte: read_slow_ram,
     write_byte: write_slow_ram,
@@ -490,7 +470,7 @@ pub(crate) const CUSTOM_CHIPS_HANDLER: BankHandler = BankHandler {
     write_word_debug: write_open_bus_word_debug,
 };
 
-pub(crate) const KICKSTART_ROM_HANDLER: BankHandler = BankHandler {
+pub const KICKSTART_ROM_HANDLER: BankHandler = BankHandler {
     bank: MemoryBank::KickstartRom,
     read_byte: read_kickstart_rom,
     write_byte: write_kickstart_rom,
@@ -513,17 +493,3 @@ pub(crate) const OPEN_BUS_HANDLER: BankHandler = BankHandler {
     read_word_debug: read_open_bus_word_debug,
     write_word_debug: write_open_bus_word_debug,
 };
-
-/// Maps a `MemoryBank` classification to its direct method handler
-const fn handler_for_bank(bank: MemoryBank) -> BankHandler {
-    match bank {
-        MemoryBank::ChipRam => CHIP_RAM_HANDLER,
-        MemoryBank::FastRam => FAST_RAM_HANDLER,
-        MemoryBank::Cia => CIA_HANDLER,
-        MemoryBank::SlowRam => SLOW_RAM_HANDLER,
-        MemoryBank::Rtc => RTC_HANDLER,
-        MemoryBank::CustomChips => CUSTOM_CHIPS_HANDLER,
-        MemoryBank::KickstartRom => KICKSTART_ROM_HANDLER,
-        MemoryBank::OpenBus => OPEN_BUS_HANDLER,
-    }
-}

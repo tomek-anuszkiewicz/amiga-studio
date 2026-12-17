@@ -193,7 +193,7 @@ fn pending_port_write_and_tod_read_resume_at_the_original_edge() {
 fn guest_cpu_cia_write_retries_and_serializes_before_acceptance_and_commitment() {
     for standard in [VideoStandard::Pal, VideoStandard::Ntsc] {
         let mut machine = A500Machine::new(A500Config::bare_512k(standard));
-        machine.physical_memory.map_chip_ram_to_low_memory();
+        machine.set_boot_overlay(false);
         // MOVE.B #$5A,$BFEC01; STOP #$2700. No firmware or OS service runs.
         let code = [0x13fc_u16, 0x005a, 0x00bf, 0xec01, 0x4e72, 0x2700];
         for (index, word) in code.into_iter().enumerate() {

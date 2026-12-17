@@ -110,10 +110,6 @@ pub struct PhysicalMemory<
     /// Active hardware configuration
     pub config: A500Config,
 
-    /// 256-entry direct bank dispatch table (function pointers to read/write handlers)
-    #[serde(with = "config::big_array")]
-    pub bank_map: [BankHandler; config::address_map::MEMORY_BANK_COUNT],
-
     /// Physical Chip RAM buffer (512 KB)
     chip_ram: Chip,
 
@@ -144,7 +140,6 @@ impl<Chip, Slow, Fast, Rom> PhysicalMemory<Chip, Slow, Fast, Rom> {
     ) -> PhysicalMemory<C, S, F, R> {
         PhysicalMemory {
             config: self.config,
-            bank_map: self.bank_map,
             chip_ram: chip(self.chip_ram),
             slow_ram: slow(self.slow_ram),
             fast_ram: fast(self.fast_ram),
@@ -189,36 +184,26 @@ impl PhysicalMemory {
             FastRamSize::None => None,
             FastRamSize::Mb4 => Some(vec![0x00; MAX_FAST_RAM_SIZE]),
         };
-        let bank_map = presets::build_bank_map(&config);
 
-        let mut bus = Self {
+        Self {
             config,
-            bank_map,
             chip_ram: vec![0x00; chip_ram_size],
             slow_ram,
             fast_ram,
             kickstart_rom: KickstartBytes::synthetic(),
             chip_ram_blocked: false,
             low_memory_overlay: true,
-        };
-        bus.map_kickstart_to_low_memory();
-        bus
+        }
     }
 
     /// Engages low-memory boot overlay (_OVL), routing $000000-$07FFFF accesses to Kickstart ROM
     pub fn map_kickstart_to_low_memory(&mut self) {
         self.low_memory_overlay = true;
-        for b in config::address_map::CHIP_BANK_FIRST..=config::address_map::CHIP_BANK_LAST {
-            self.bank_map[b as usize] = map::KICKSTART_ROM_HANDLER;
-        }
     }
 
     /// Disengages low-memory boot overlay (_OVL), restoring physical Chip RAM at $000000-$07FFFF
     pub fn map_chip_ram_to_low_memory(&mut self) {
         self.low_memory_overlay = false;
-        for b in config::address_map::CHIP_BANK_FIRST..=config::address_map::CHIP_BANK_LAST {
-            self.bank_map[b as usize] = map::CHIP_RAM_HANDLER;
-        }
     }
 
     /// Queries whether the low-memory overlay is currently engaged
@@ -226,25 +211,34 @@ impl PhysicalMemory {
         self.low_memory_overlay
     }
 
+    /// Selects the physical handler, including device placeholders, for one bank.
+    pub fn bank_handler(&self, bank: usize) -> BankHandler {
+        if self.low_memory_overlay && bank <= config::address_map::CHIP_BANK_LAST as usize {
+            map::KICKSTART_ROM_HANDLER
+        } else {
+            presets::get_preset_bank_map(self.config.active_preset())[bank]
+        }
+    }
+
     /// Reads an 8-bit byte from the 24-bit physical address space, delegating directly to the bank handler.
     pub fn read_byte(&mut self, addr: u32) -> BusResult<u8> {
-        (self.bank_map[((addr >> 16) & 0xFF) as usize].read_byte)(self, addr)
+        (self.bank_handler(((addr >> 16) & 0xFF) as usize).read_byte)(self, addr)
     }
 
     /// Reads a 16-bit Big-Endian word from the 24-bit physical address space, delegating directly to the bank handler.
     pub fn read_word(&mut self, addr: u32) -> BusResult<u16> {
-        (self.bank_map[((addr >> 16) & 0xFF) as usize].read_word)(self, addr)
+        (self.bank_handler(((addr >> 16) & 0xFF) as usize).read_word)(self, addr)
     }
 
     /// Writes an 8-bit byte to the 24-bit physical address space, delegating directly to the bank handler.
     pub fn write_byte(&mut self, addr: u32, val: u8) -> BusResult<()> {
-        let write_fn = self.bank_map[((addr >> 16) & 0xFF) as usize].write_byte;
+        let write_fn = self.bank_handler(((addr >> 16) & 0xFF) as usize).write_byte;
         write_fn(self, addr, val)
     }
 
     /// Writes a 16-bit Big-Endian word to the 24-bit physical address space, delegating directly to the bank handler.
     pub fn write_word(&mut self, addr: u32, val: u16) -> BusResult<()> {
-        let write_fn = self.bank_map[((addr >> 16) & 0xFF) as usize].write_word;
+        let write_fn = self.bank_handler(((addr >> 16) & 0xFF) as usize).write_word;
         write_fn(self, addr, val)
     }
 
@@ -276,23 +270,31 @@ impl PhysicalMemory {
 
     /// Side-effect-free byte read for debugger inspection and test result assertions
     pub fn read_byte_debug(&self, addr: u32) -> u8 {
-        (self.bank_map[((addr >> 16) & 0xFF) as usize].read_byte_debug)(self, addr)
+        (self
+            .bank_handler(((addr >> 16) & 0xFF) as usize)
+            .read_byte_debug)(self, addr)
     }
 
     /// Side-effect-free word read for disassemblers, debugger inspection, and test result assertions
     pub fn read_word_debug(&self, addr: u32) -> u16 {
-        (self.bank_map[((addr >> 16) & 0xFF) as usize].read_word_debug)(self, addr)
+        (self
+            .bank_handler(((addr >> 16) & 0xFF) as usize)
+            .read_word_debug)(self, addr)
     }
 
     /// Side-effect-free byte write for debugger modification
     pub fn write_byte_debug(&mut self, addr: u32, val: u8) {
-        let write_fn = self.bank_map[((addr >> 16) & 0xFF) as usize].write_byte_debug;
+        let write_fn = self
+            .bank_handler(((addr >> 16) & 0xFF) as usize)
+            .write_byte_debug;
         write_fn(self, addr, val);
     }
 
     /// Side-effect-free word write for debugger modification
     pub fn write_word_debug(&mut self, addr: u32, val: u16) {
-        let write_fn = self.bank_map[((addr >> 16) & 0xFF) as usize].write_word_debug;
+        let write_fn = self
+            .bank_handler(((addr >> 16) & 0xFF) as usize)
+            .write_word_debug;
         write_fn(self, addr, val);
     }
 

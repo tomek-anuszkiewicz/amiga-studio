@@ -80,7 +80,7 @@ impl MachineHarness {
             }
         };
         let mut machine = A500Machine::new(config);
-        machine.physical_memory.map_chip_ram_to_low_memory();
+        machine.set_boot_overlay(false);
 
         // Supervisor stack pointer at top of 512KB Chip RAM ($070000)
         machine.cpu.state.set_sr(0x2000); // Supervisor mode, Interrupt Mask = 0

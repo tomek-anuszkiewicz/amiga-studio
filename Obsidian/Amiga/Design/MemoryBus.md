@@ -15,13 +15,13 @@ tracked_paths:
 
 The M68000 requests a read or write through the address-bus interface
 ([`CpuBus`](../../../crates/config/src/cpu_bus.rs)).
-The motherboard router ([`MemoryBus<'a>`](../../../crates/memory_bus/src/memory_bus.rs)) decodes the address and sends the
-access to physical memory ([`PhysicalMemory`](../../../crates/physical_memory/src/physical_memory.rs)), a custom-chip register, a CIA,
-or the RTC.
+The motherboard router ([`MemoryBus`](../../../crates/memory_bus/src/memory_bus.rs))
+uses a single table of handlers for RAM, ROM, custom registers, the CIAs
+and the RTC.
 
-The machine ([`A500Machine`](../../../crates/machine_loop/src/machine_loop.rs)) owns RAM, the chips, and the machine clock.
-When it needs the router, it creates it from temporary mutable references to
-the components.
+The [machine](../../../crates/machine_loop/src/machine_loop.rs) owns the
+live bank table alongside the physical memory, clock and chips. The
+temporary router borrows the table and components for CPU access.
 
 The bus interface tells the CPU whether an access completed or
 must wait. These outcomes are `BusResult::Ready(value)` and
@@ -83,17 +83,16 @@ Agnus selects the corresponding register. The emulator reproduces the
 resulting address routing and CPU wait state. It has no separate Gary
 component or motherboard latch state.
 
-For every byte or word access, `MemoryBus` masks the address to 24 bits and
-uses the upper eight bits (`addr >> 16`) to select the bank. It routes banks
-`$A0-$BF` to the CIA decoder, `$DC` to RTC, and `$DE-$DF` to the shared
-custom-register decoder. It sends other banks to `PhysicalMemory`. The
-shared bank bounds in [`address_map.rs`](../../../crates/config/src/address_map.rs) keep production routing and physical
-classification consistent. The physical bank table uses device classes for
-placeholder responses. Live chip access goes through the router.
+For each transfer attempt, including the write phase of TAS, `MemoryBus`
+masks the address to 24 bits and selects one of the 256 entries using
+`address >> 16`. It calls the selected operation with the full address.
+The handler applies the storage offset, device lane rules and wait
+conditions without another bank lookup. Setting the boot overlay replaces
+the affected low entries before the next CPU phase.
 
 | Address selected by the implementation | CPU access destination and behavior |
 | --- | --- |
-| `$000000-$07FFFF` | Kickstart ROM while the low-memory overlay is active; otherwise 512 KB Chip RAM. The physical-memory bank handlers make this selection. |
+| `$000000-$07FFFF` | Kickstart ROM while the low-memory overlay is active; otherwise 512 KB Chip RAM. The low entries select the active region. |
 | `$200000-$5FFFFF` | Optional 4 MB Fast RAM in the expanded preset. Other addresses without configured storage use open bus. |
 | `$A00000-$BFFFFF` | CIA selection by active-low A13/A12, register by A11..A8; CIA-B reads on the even/high lane and CIA-A on the odd/low lane. See the selection contract below. |
 | `$C00000-$C7FFFF` | Optional 512 KB Slow RAM in standard and expanded presets. |
@@ -102,7 +101,7 @@ placeholder responses. Live chip access goes through the router.
 | `$F80000-$FFFFFF` | Kickstart ROM. The fixed 256 KiB image repeats across this 512 KiB range. CPU ROM writes are ignored. |
 
 The map lists the emulator's implemented dispatch. Hardware address
-reservations have a separate scope. The preset table and installed storage
+reservations have a separate scope. The preset bank assignments and installed storage
 come from the preset definitions in [`presets.rs`](../../../crates/physical_memory/src/presets.rs) and
 `PhysicalMemory::from_config()`.
 
@@ -369,8 +368,8 @@ fixtures inject bytes through `PhysicalMemory::write_bytes_debug()`.
 - [`cia_registers.rs`](../../../crates/memory_bus/src/cia_registers.rs): Routes CIA register access and applies committed CIA-A overlay output.
 - [`cpu_bus.rs`](../../../crates/config/src/cpu_bus.rs): Defines the access protocol and ready/wait result consumed by the CPU.
 - [`physical_memory.rs`](../../../crates/physical_memory/src/physical_memory.rs): Owns buffers, overlay, contention flag, reset behavior, and the bank-handler entry points.
-- [Physical Memory.md](Physical%20Memory.md): Specifies the installed bank map, storage operations, boot overlay, and direct DMA access behind the router.
-- [`map.rs`](../../../crates/physical_memory/src/map.rs) and [`presets.rs`](../../../crates/physical_memory/src/presets.rs): Define memory bank handlers and configured address ranges.
+- [Physical Memory.md](Physical%20Memory.md): Specifies the installed bank map, storage operations, boot overlay, and direct DMA access used by the router.
+- [`banks.rs`](../../../crates/memory_bus/src/banks.rs) binds live bank operations. [`presets.rs`](../../../crates/physical_memory/src/presets.rs) defines the installed bank ranges.
 - [`machine_loop.rs`](../../../crates/machine_loop/src/machine_loop.rs): Shows when the router is constructed and how DMA, contention, chip signals, and CPU steps meet.
 - [`test_memory_bus_routing.rs`](../../../crates/memory_bus/tests/test_memory_bus_routing.rs) and [`test_register_wiring.rs`](../../../crates/memory_bus/tests/test_register_wiring.rs): Exercise production router wiring, overlay changes, lane decoding, and register behavior.
 - [Machine Loop.md](Machine%20Loop.md) and [DMA.md](DMA.md): Specify the coordinator sequence and Agnus-controlled DMA scheduling beyond the router's scope.

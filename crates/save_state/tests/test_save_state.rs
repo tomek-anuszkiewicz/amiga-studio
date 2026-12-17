@@ -467,11 +467,11 @@ fn test_save_state_file_persistence() -> Result<(), String> {
     machine.cpu.state.set_d_long(3, 0x1234_abcd);
 
     let rom = image("original.rom", patterned_bytes(ROM_BYTES, 25));
+    machine.set_boot_overlay(false);
     let memory = &mut machine.physical_memory;
     memory
         .write_bytes_debug(config::address_map::KICKSTART_BASE, &rom.bytes)
         .unwrap();
-    memory.map_chip_ram_to_low_memory();
     let chip = patterned_bytes(512 * 1024, 0xfc);
     let slow = patterned_bytes(512 * 1024, 0xad);
     memory.write_bytes_debug(0, &chip).unwrap();
@@ -667,7 +667,7 @@ fn file_keeps_every_configured_bank_and_full_frame_through_restore_and_resave() 
         ),
     ] {
         let mut machine = A500Machine::new(config.clone());
-        machine.physical_memory.map_chip_ram_to_low_memory();
+        machine.set_boot_overlay(false);
         let banks = [
             ("chip_ram", 0x00_0000, 512 * 1024),
             ("slow_ram", 0xc0_0000, slow),
@@ -1147,7 +1147,7 @@ fn file_roundtrip_resumes_blitter_source_carry_and_pending_destination() {
 fn file_roundtrip_preserves_drawn_pixels_and_resumes_active_display() {
     let program = include_bytes!("../../../tests/fps/mixed_load_fps/fixtures/program.bin");
     let mut machine = A500Machine::new(A500Config::bare_512k(VideoStandard::Pal));
-    machine.physical_memory.map_chip_ram_to_low_memory();
+    machine.set_boot_overlay(false);
     for (offset, byte) in program.iter().copied().enumerate() {
         machine
             .physical_memory

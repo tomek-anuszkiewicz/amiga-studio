@@ -207,7 +207,7 @@ fn separate_reset_opcodes_each_clear_the_post_pulse_device_marker_once() {
 fn test_cold_reset_full_flow() {
     let config = A500Config::default();
     let mut machine = A500Machine::new(config);
-    machine.physical_memory.map_chip_ram_to_low_memory();
+    machine.set_boot_overlay(false);
 
     // 1. Pre-populate RAM buffers
     machine.physical_memory.write_byte_debug(0x001000, 0xAA);
@@ -247,7 +247,7 @@ fn test_cold_reset_full_flow() {
         machine.physical_memory.is_low_memory_overlay_active(),
         "Boot overlay must be re-engaged on cold reset"
     );
-    machine.physical_memory.map_chip_ram_to_low_memory();
+    machine.set_boot_overlay(false);
     assert_eq!(
         machine.physical_memory.read_byte_debug(0x001000),
         0x00,
@@ -309,7 +309,7 @@ fn test_cold_reset_full_flow() {
 fn test_warm_reset_full_flow() {
     let config = A500Config::default();
     let mut machine = A500Machine::new(config);
-    machine.physical_memory.map_chip_ram_to_low_memory();
+    machine.set_boot_overlay(false);
 
     // 1. Pre-populate RAM buffers
     machine.physical_memory.write_byte_debug(0x001000, 0x42);
@@ -347,7 +347,7 @@ fn test_warm_reset_full_flow() {
         machine.physical_memory.is_low_memory_overlay_active(),
         "Boot overlay must be re-engaged on warm reset"
     );
-    machine.physical_memory.map_chip_ram_to_low_memory();
+    machine.set_boot_overlay(false);
     assert_eq!(
         machine.physical_memory.read_byte_debug(0x001000),
         0x42,
@@ -421,7 +421,7 @@ fn test_cpu_reset_instruction_external_propagation() {
         .unwrap();
 
     // Disengage overlay to simulate post-boot state running from Chip RAM
-    machine.physical_memory.map_chip_ram_to_low_memory();
+    machine.set_boot_overlay(false);
 
     // Code at $001000:
     // $001000: RESET       ; 4E70 (Pushes external _RESET line for 124 clocks)
@@ -527,7 +527,7 @@ fn test_cpu_reset_instruction_external_propagation() {
 fn test_cpu_reset_instruction_privilege_violation() {
     let config = A500Config::default();
     let mut machine = A500Machine::new(config);
-    machine.physical_memory.map_chip_ram_to_low_memory();
+    machine.set_boot_overlay(false);
 
     // Code at $001000: RESET ($4E70)
     machine.physical_memory.write_word_debug(0x001000, 0x4E70);
@@ -592,7 +592,7 @@ fn test_cpu_reset_instruction_privilege_violation() {
 fn test_keyboard_ctrl_amiga_amiga_warm_reset() {
     let config = A500Config::default();
     let mut machine = A500Machine::new(config);
-    machine.physical_memory.map_chip_ram_to_low_memory();
+    machine.set_boot_overlay(false);
 
     // 1. Pre-populate RAM and custom chips
     machine.physical_memory.write_byte_debug(0x001000, 0x99);
@@ -624,7 +624,7 @@ fn test_keyboard_ctrl_amiga_amiga_warm_reset() {
         machine.physical_memory.is_low_memory_overlay_active(),
         "Keyboard warm reset must re-engage boot overlay"
     );
-    machine.physical_memory.map_chip_ram_to_low_memory();
+    machine.set_boot_overlay(false);
     assert_eq!(
         machine.physical_memory.read_byte_debug(0x001000),
         0x99,

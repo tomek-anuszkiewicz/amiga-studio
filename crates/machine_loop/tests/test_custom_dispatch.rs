@@ -305,7 +305,7 @@ fn interrupt_input_levels_are_sampled_after_cpu_acknowledgments() {
 #[test]
 fn copper_and_cpu_shared_writes_start_from_the_same_receiver_boundary() {
     let mut copper = idle_machine();
-    copper.physical_memory.map_chip_ram_to_low_memory();
+    copper.set_boot_overlay(false);
     for (index, word) in [0x0100_u16, 0x1000, 0xffff, 0xfffe].into_iter().enumerate() {
         copper
             .physical_memory
@@ -393,7 +393,7 @@ fn pending_registers_and_unconsumed_bus_outputs_resume_after_serialization() {
 fn authored_cpu_byte_write_propagates_once_while_dma_competes_for_chip_ram() {
     for standard in [VideoStandard::Pal, VideoStandard::Ntsc] {
         let mut machine = A500Machine::new(A500Config::bare_512k(standard));
-        machine.physical_memory.map_chip_ram_to_low_memory();
+        machine.set_boot_overlay(false);
         // MOVE.B #$5A,$DFF181; STOP #$2700. No firmware or disk media.
         for (index, word) in [0x13fc_u16, 0x005a, 0x00df, 0xf181, 0x4e72, 0x2700]
             .into_iter()
@@ -448,7 +448,7 @@ fn authored_cpu_byte_write_propagates_once_while_dma_competes_for_chip_ram() {
 #[test]
 fn dma_disable_retains_accepted_bitplane_word_and_enable_restores_fetches() {
     let mut machine = idle_machine();
-    machine.physical_memory.map_chip_ram_to_low_memory();
+    machine.set_boot_overlay(false);
     assert!(machine
         .memory_bus()
         .write_custom_word(custom_reg::agnus::REGISTER_BPLCON0, 0x1000));

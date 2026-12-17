@@ -424,7 +424,7 @@ fn test_audio_restart_reloads_audpt_and_asserts_level4_ipl() {
 
     // A request must traverse DMAL; it cannot reload a pointer in the coordinator.
     machine.cpu.state.set_stopped(true);
-    machine.physical_memory.map_chip_ram_to_low_memory();
+    machine.set_boot_overlay(false);
     machine
         .physical_memory
         .write_word_debug(0x0002_5000, 0x1234);

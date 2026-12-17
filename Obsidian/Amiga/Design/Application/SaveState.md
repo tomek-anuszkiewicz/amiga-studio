@@ -29,7 +29,9 @@ serializable `A500State` on native and WASM. It operates directly on machine
 data, without file access, JSON encoding or PNG conversion. The machine and
 the original subsystems retain ownership of chip values, CPU state, memory,
 configuration, master CCK and motherboard deliveries. Restoration preserves
-pending events without creating signal edges.
+pending events without creating signal edges. The live CPU bank table is
+rebuilt from the restored memory preset and boot overlay level. The save
+stores those values and the memory contents.
 
 The [`save_state` crate](../../../../crates/save_state) packages the machine snapshot and
 its header for saving, converts them to and from JSON, and encodes preview

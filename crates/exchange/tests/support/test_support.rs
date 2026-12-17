@@ -207,7 +207,7 @@ impl NativeFixture {
             );
         }
         if self.fatal_instruction_read {
-            session.machine.physical_memory.bank_map[0].read_word = fail_read;
+            session.machine.memory_bus().banks[0].read_word = fail_read;
         }
         if let Some(color) = self.picture_color {
             session
@@ -293,7 +293,10 @@ fn prepare_monitor_pattern(
 }
 
 #[cfg(feature = "native-test-observation")]
-fn fail_read(_: &mut physical_memory::PhysicalMemory, _: u32) -> config::cpu_bus::BusResult<u16> {
+fn fail_read(
+    _: &mut machine_loop::MemoryBus<'_>,
+    _: u32,
+) -> (config::cpu_bus::BusResult<u16>, bool) {
     config::fatal_emulation_error(format_args!("Injected internal invariant for GUI shutdown"));
 }
 

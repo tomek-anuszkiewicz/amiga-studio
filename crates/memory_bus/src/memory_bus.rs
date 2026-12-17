@@ -6,23 +6,25 @@
 
 use agnus::Agnus;
 use cia::Cia;
-use config::address_map::{CIA_BANK_FIRST, CIA_BANK_LAST, CUSTOM_BANK_FIRST, CUSTOM_BANK_LAST};
 use config::cpu_bus::{BusResult, CpuBus};
-use config::OPEN_BUS_BYTE;
 use denise::Denise;
 use paula::Paula;
-use physical_memory::{MemoryBank, PhysicalMemory};
+use physical_memory::{PhysicalMemory, MASK_PHYSICAL_ADDRESS};
 use rtc::RtcMsm6242b;
 
 pub use physical_memory;
 
+mod banks;
 mod cia_registers;
 mod custom_registers;
+
+pub use banks::{build_cpu_bank_map, CpuBankMap};
 
 /// Zero-cost stack-allocated router implementing `CpuBus` across all subsystems
 #[derive(Debug)]
 pub struct MemoryBus<'a> {
     pub mem: &'a mut PhysicalMemory,
+    pub banks: &'a mut CpuBankMap,
     pub agnus: &'a mut Agnus,
     pub denise: &'a mut Denise,
     pub paula: &'a mut Paula,
@@ -41,195 +43,54 @@ impl<'a> MemoryBus<'a> {
     const BIT_CIAA_PA_OVL: u8 = 0x01;
 }
 
-impl<'a> CpuBus for MemoryBus<'a> {
-    fn read_byte(&mut self, addr: u32) -> BusResult<u8> {
-        let addr = addr & physical_memory::MASK_PHYSICAL_ADDRESS;
-        let bank = (addr >> 16) as u8;
-        let (result, shared_bus_wait) = match bank {
-            CUSTOM_BANK_FIRST..=CUSTOM_BANK_LAST => {
-                if self.mem.chip_ram_blocked {
-                    (BusResult::WaitState, true)
-                } else {
-                    let word = self
-                        .read_custom_word((addr & config::MASK_CUSTOM_REG_OFFSET as u32) as u16);
-                    let byte = if (addr & 1) == 0 {
-                        (word >> 8) as u8
-                    } else {
-                        (word & 0xFF) as u8
-                    };
-                    (BusResult::Ready(byte), false)
-                }
-            }
-            CIA_BANK_FIRST..=CIA_BANK_LAST => (self.read_cia_byte(addr), false),
-            Self::BANK_RTC => {
-                let byte = if (Self::RTC_START..=Self::RTC_END).contains(&addr) {
-                    self.rtc.read_byte(addr)
-                } else {
-                    OPEN_BUS_BYTE
-                };
-                (BusResult::Ready(byte), false)
-            }
-            _ => {
-                // Storage handlers enforce contention only for Chip/Slow RAM.
-                let result = self.mem.read_byte(addr);
-                (result, result.is_wait())
-            }
-        };
-        self.agnus.dma.receive_cpu_bus_wait(shared_bus_wait);
+impl CpuBus for MemoryBus<'_> {
+    fn read_byte(&mut self, address: u32) -> BusResult<u8> {
+        let address = address & MASK_PHYSICAL_ADDRESS;
+        let (result, shared_wait) = (self.banks[(address >> 16) as usize].read_byte)(self, address);
+        self.agnus.dma.receive_cpu_bus_wait(shared_wait);
         result
     }
 
-    fn read_word(&mut self, addr: u32) -> BusResult<u16> {
-        let addr = addr & physical_memory::MASK_PHYSICAL_ADDRESS;
-        let bank = (addr >> 16) as u8;
-        let (result, shared_bus_wait) = match bank {
-            CUSTOM_BANK_FIRST..=CUSTOM_BANK_LAST => {
-                if self.mem.chip_ram_blocked {
-                    (BusResult::WaitState, true)
-                } else {
-                    (
-                        BusResult::Ready(self.read_custom_word(
-                            (addr & config::MASK_CUSTOM_REG_OFFSET as u32) as u16,
-                        )),
-                        false,
-                    )
-                }
-            }
-            CIA_BANK_FIRST..=CIA_BANK_LAST => (self.read_cia_word(addr), false),
-            Self::BANK_RTC => {
-                let b0 = if (Self::RTC_START..=Self::RTC_END).contains(&addr) {
-                    self.rtc.read_byte(addr)
-                } else {
-                    OPEN_BUS_BYTE
-                };
-                let next_addr = addr.wrapping_add(1);
-                let b1 = if (Self::RTC_START..=Self::RTC_END).contains(&next_addr) {
-                    self.rtc.read_byte(next_addr)
-                } else {
-                    OPEN_BUS_BYTE
-                };
-                (BusResult::Ready(u16::from_be_bytes([b0, b1])), false)
-            }
-            _ => {
-                let result = self.mem.read_word(addr);
-                (result, result.is_wait())
-            }
-        };
-        self.agnus.dma.receive_cpu_bus_wait(shared_bus_wait);
+    fn read_word(&mut self, address: u32) -> BusResult<u16> {
+        let address = address & MASK_PHYSICAL_ADDRESS;
+        let (result, shared_wait) = (self.banks[(address >> 16) as usize].read_word)(self, address);
+        self.agnus.dma.receive_cpu_bus_wait(shared_wait);
         result
     }
 
-    fn write_byte(&mut self, addr: u32, val: u8) -> BusResult<()> {
-        let addr = addr & physical_memory::MASK_PHYSICAL_ADDRESS;
-        let bank = (addr >> 16) as u8;
-        let (result, shared_bus_wait) = match bank {
-            CUSTOM_BANK_FIRST..=CUSTOM_BANK_LAST => {
-                let waiting = self.mem.chip_ram_blocked;
-                // Queue backpressure stalls the CPU without requesting an Agnus slot.
-                let result = if waiting || !self.write_custom_byte(addr, val) {
-                    BusResult::WaitState
-                } else {
-                    BusResult::Ready(())
-                };
-                (result, waiting)
-            }
-            CIA_BANK_FIRST..=CIA_BANK_LAST => (self.write_cia_byte(addr, val), false),
-            Self::BANK_RTC => {
-                if (Self::RTC_START..=Self::RTC_END).contains(&addr) {
-                    self.rtc.write_byte(addr, val);
-                }
-                (BusResult::Ready(()), false)
-            }
-            _ => {
-                let result = self.mem.write_byte(addr, val);
-                (result, result.is_wait())
-            }
-        };
-        self.agnus.dma.receive_cpu_bus_wait(shared_bus_wait);
+    fn write_byte(&mut self, address: u32, value: u8) -> BusResult<()> {
+        let address = address & MASK_PHYSICAL_ADDRESS;
+        let (result, shared_wait) =
+            (self.banks[(address >> 16) as usize].write_byte)(self, address, value);
+        self.agnus.dma.receive_cpu_bus_wait(shared_wait);
         result
     }
 
-    fn write_tas_byte(&mut self, addr: u32, val: u8) -> BusResult<()> {
-        let addr = addr & physical_memory::MASK_PHYSICAL_ADDRESS;
-        let bank = self.mem.bank_map[(addr >> 16) as usize].bank;
-        if matches!(bank, MemoryBank::ChipRam | MemoryBank::SlowRam) {
-            let waiting = self.mem.chip_ram_blocked;
-            self.agnus.dma.receive_cpu_bus_wait(waiting);
-            if waiting {
-                BusResult::WaitState
-            } else {
-                BusResult::Ready(())
-            }
-        } else {
-            self.write_byte(addr, val)
-        }
-    }
-
-    fn write_word(&mut self, addr: u32, val: u16) -> BusResult<()> {
-        let addr = addr & physical_memory::MASK_PHYSICAL_ADDRESS;
-        let bank = (addr >> 16) as u8;
-        let (result, shared_bus_wait) = match bank {
-            CUSTOM_BANK_FIRST..=CUSTOM_BANK_LAST => {
-                let offset = (addr & config::MASK_CUSTOM_REG_OFFSET as u32) as u16;
-                let waiting = self.mem.chip_ram_blocked;
-                let result = if waiting || !self.write_custom_word(offset, val) {
-                    BusResult::WaitState
-                } else {
-                    BusResult::Ready(())
-                };
-                (result, waiting)
-            }
-            CIA_BANK_FIRST..=CIA_BANK_LAST => (self.write_cia_word(addr, val), false),
-            Self::BANK_RTC => {
-                let bytes = val.to_be_bytes();
-                if (Self::RTC_START..=Self::RTC_END).contains(&addr) {
-                    self.rtc.write_byte(addr, bytes[0]);
-                }
-                let next_addr = addr.wrapping_add(1);
-                if (Self::RTC_START..=Self::RTC_END).contains(&next_addr) {
-                    self.rtc.write_byte(next_addr, bytes[1]);
-                }
-                (BusResult::Ready(()), false)
-            }
-            _ => {
-                let result = self.mem.write_word(addr, val);
-                (result, result.is_wait())
-            }
-        };
-        self.agnus.dma.receive_cpu_bus_wait(shared_bus_wait);
+    fn write_tas_byte(&mut self, address: u32, value: u8) -> BusResult<()> {
+        let address = address & MASK_PHYSICAL_ADDRESS;
+        let (result, shared_wait) =
+            (self.banks[(address >> 16) as usize].write_tas_byte)(self, address, value);
+        self.agnus.dma.receive_cpu_bus_wait(shared_wait);
         result
     }
 
-    fn read_word_untimed(&self, addr: u32) -> u16 {
-        self.read_word_debug(addr)
+    fn write_word(&mut self, address: u32, value: u16) -> BusResult<()> {
+        let address = address & MASK_PHYSICAL_ADDRESS;
+        let (result, shared_wait) =
+            (self.banks[(address >> 16) as usize].write_word)(self, address, value);
+        self.agnus.dma.receive_cpu_bus_wait(shared_wait);
+        result
+    }
+
+    fn read_word_untimed(&self, address: u32) -> u16 {
+        self.read_word_debug(address)
     }
 }
 
 impl MemoryBus<'_> {
     /// Inspects the live board without advancing time or applying read effects.
-    pub fn read_word_debug(&self, addr: u32) -> u16 {
-        let addr = addr & physical_memory::MASK_PHYSICAL_ADDRESS;
-        let bank = (addr >> 16) as u8;
-        match bank {
-            CUSTOM_BANK_FIRST..=CUSTOM_BANK_LAST => {
-                self.read_custom_word_debug((addr & config::MASK_CUSTOM_REG_OFFSET as u32) as u16)
-            }
-            CIA_BANK_FIRST..=CIA_BANK_LAST => self.read_cia_word_debug(addr),
-            Self::BANK_RTC => {
-                let b0 = if (Self::RTC_START..=Self::RTC_END).contains(&addr) {
-                    self.rtc.read_byte(addr)
-                } else {
-                    OPEN_BUS_BYTE
-                };
-                let next_addr = addr.wrapping_add(1);
-                let b1 = if (Self::RTC_START..=Self::RTC_END).contains(&next_addr) {
-                    self.rtc.read_byte(next_addr)
-                } else {
-                    OPEN_BUS_BYTE
-                };
-                u16::from_be_bytes([b0, b1])
-            }
-            _ => self.mem.read_word_debug(addr),
-        }
+    pub fn read_word_debug(&self, address: u32) -> u16 {
+        let address = address & MASK_PHYSICAL_ADDRESS;
+        (self.banks[(address >> 16) as usize].read_word_debug)(self, address)
     }
 }

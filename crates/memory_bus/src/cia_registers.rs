@@ -1,11 +1,9 @@
 //! Gary CIA selection, atomic synchronized acceptance, and committed OVL routing.
 
 use crate::MemoryBus;
-use cia::Cia;
 use config::address_map::{CIA_BANK_FIRST, CIA_BANK_LAST};
 use config::cpu_bus::BusResult;
 use config::{cia_reg, OPEN_BUS_BYTE};
-use physical_memory::PhysicalMemory;
 
 /// Full canonical identities for the two independently selected receivers.
 struct CiaSelection {
@@ -301,12 +299,8 @@ impl MemoryBus<'_> {
     }
 
     /// Applies the committed CIA-A PA0 output without another propagation stage.
-    pub fn update_ciaa_overlay(mem: &mut PhysicalMemory, cia_a: &Cia) {
-        let ovl_high = (cia_a.pra | !cia_a.ddra) & Self::BIT_CIAA_PA_OVL != 0;
-        if ovl_high {
-            mem.map_kickstart_to_low_memory();
-        } else {
-            mem.map_chip_ram_to_low_memory();
-        }
+    pub fn update_ciaa_overlay(&mut self) {
+        let ovl_high = (self.cia_a.pra | !self.cia_a.ddra) & Self::BIT_CIAA_PA_OVL != 0;
+        self.set_boot_overlay(ovl_high);
     }
 }
