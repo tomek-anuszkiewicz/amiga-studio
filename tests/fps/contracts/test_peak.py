@@ -10,7 +10,7 @@ from unittest.mock import patch
 import contracts
 from fps import execution, observations, peak as runner_peak, reference, selection
 from contracts.fixtures import (
-    PROFILE_SHA256, SOURCE, case, floppy_game_write, mixed_engine, native_build_artifact, prepared_with,
+    SOURCE, case, floppy_game_write, mixed_engine, native_build_artifact, prepared_with,
 )
 
 
@@ -62,18 +62,18 @@ class PeakFpsTests(unittest.TestCase):
             self.assertIn("reference file is missing", result["reason"])
             self.assertEqual(result["raw"], raw)
             self.assertEqual(result["peak"]["fps"], 100)
-            self.assertEqual(result["inputs"]["artifact"]["pgo"]["profile_sha256"], PROFILE_SHA256)
+            self.assertIsNone(result["inputs"]["artifact"]["pgo"]["profile_sha256"])
             self.assertIsNone(result["reference"])
 
     def test_local_build_settings_keep_valid_measurement_unverified(self):
         root = Path(self.enterContext(tempfile.TemporaryDirectory()))
         item = runner_peak.MIXED_NATIVE
         prepared = prepared_with([item], root, references={})
-        prepared.setups[item].inputs["build"] = {"profile": "release", "local_overrides": True}
         prepared.references[item.id] = {
             "approved": True, "approval": "fixture approval", "fps": 100, "unit": "fields/s",
             "tolerance": 0.05, "inputs": reference.compatibility(prepared.evidence_inputs(item)), "runtime": {},
         }
+        prepared.setups[item].inputs["build"]["local_overrides"] = True
         with (patch.object(prepared, "verify_inputs"),
               patch.object(prepared, "native_measurement", return_value=mixed_engine()) as measure):
             result = prepared.run_case(item)
@@ -93,6 +93,7 @@ class PeakFpsTests(unittest.TestCase):
             browser_setup = runner.setups[runner_peak.MIXED_BROWSER]
             native_setup.inputs["artifact"] = native_artifact
             browser_setup.inputs["artifact"]["native_support"] = deepcopy(native_artifact)
+            browser_setup.inputs["native_support"] = reference.compatibility(native_setup.inputs)
             native, browser = mixed_engine(), mixed_engine(110)
             browser["browser_version"] = "fixture-browser"
             with (patch.object(runner, "verify_inputs"),
@@ -112,11 +113,11 @@ class PeakFpsTests(unittest.TestCase):
                 self.assertEqual(bad["verdict"], "failed")
                 self.assertIn("guest work differs in pc", bad["reason"])
                 support = browser_setup.inputs["artifact"]["native_support"]
-                support["pgo"]["profile_sha256"] = "e" * 64
+                support["sha256"] = "e" * 64
                 bad = runner.compare_case(runner_peak.MIXED_BROWSER, browser_result)
                 self.assertEqual(bad["verdict"], "failed")
                 self.assertIn("does not match the prepared case inputs", bad["reason"])
-                support["pgo"]["profile_sha256"] = PROFILE_SHA256
+                support["sha256"] = native_artifact["sha256"]
                 browser_result["raw"] = {"peak": 110}
                 bad = runner.compare_case(runner_peak.MIXED_BROWSER, browser_result)
                 self.assertEqual(bad["verdict"], "failed")
@@ -146,17 +147,18 @@ class PeakFpsTests(unittest.TestCase):
             }
             output.write_text(json.dumps({"schema": 1, "cases": {selected.id: approved, supported.id: browser}}),
                               encoding="utf-8")
-            self.assertEqual(approved["inputs"]["pgo"],
-                             {"mode": "profile-use", "settings": {"target": "fixture-target"}})
-            self.assertNotIn("pgo", reference.compatibility(inputs, timed=False))
-            replacement = {"test": "provisional"}
-            build.return_value = native_build_artifact(binary, profile_sha256="e" * 64)
-            checked = runner_peak.prepare(root / "check", (selected,), provisional_profiles=replacement)
-            build.assert_called_with(provisional_profiles=replacement, training=None)
+            self.assertEqual(approved["inputs"]["pgo"], {
+                "mode": "off", "settings": inputs["artifact"]["pgo"]["settings"],
+            })
+            binary.write_bytes(b"new executable with the same settings")
+            build.return_value = native_build_artifact(binary)
+            checked = runner_peak.prepare(root / "check", (selected,))
+            build.assert_called_with(training=None)
             with patch.object(checked, "native_measurement", return_value=mixed_engine()):
                 result = checked.run_case(selected)
             self.assertEqual(result["verdict"], "passed")
-            self.assertEqual(result["inputs"]["artifact"]["pgo"]["profile_sha256"], "e" * 64)
+            self.assertEqual(result["inputs"]["artifact"]["sha256"], execution.sha256(binary))
+            self.assertNotEqual(result["inputs"]["artifact"]["sha256"], inputs["artifact"]["sha256"])
             self.assertEqual(result["reference"]["file_sha256"], execution.sha256(output))
             refs, digests, errors = runner_peak.load_references((selected, supported))
             self.assertEqual(errors, {})

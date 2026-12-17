@@ -18,8 +18,7 @@ def exit_status(returncode):
 
 
 def native(options, launch_arguments):
-    features = ("final",) if options.final else ()
-    executable = build_native(REPO_ROOT, profile=options.profile, features=features)
+    executable = build_native(REPO_ROOT, profile=options.profile, final=options.final)
     if options.action == "build":
         print(executable)
         return 0
@@ -36,7 +35,7 @@ def browser(options):
     if options.action == "run" and options.port is not None:
         command.extend(("--port", str(options.port)))
     if options.final:
-        command.extend(("--features", "final"))
+        command.append("--final")
     return exit_status(subprocess.run(command, cwd=REPO_ROOT).returncode)
 
 
@@ -60,7 +59,9 @@ def main(arguments):
         commands = platforms.add_parser(platform).add_subparsers(dest="action", required=True)
         for action in ("build", "run"):
             command = commands.add_parser(action)
-            command.add_argument("--final", action="store_true", help="omit the Chip RAM DMA transfer check")
+            optimization = "FatLTO and fresh PGO" if platform == "native" else "FatLTO"
+            command.add_argument("--final", action="store_true",
+                                 help=f"use {optimization} and omit the Chip RAM DMA transfer check")
             if platform == "native":
                 command.add_argument("--profile", default="release", help="Cargo profile (default: release)")
             else:

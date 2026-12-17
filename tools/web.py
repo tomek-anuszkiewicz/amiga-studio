@@ -22,6 +22,7 @@ PRODUCTION_HTML = REPO_ROOT / "crates/gui/index.html"
 PRODUCTION_CONFIG = REPO_ROOT / "Trunk.toml"
 PACKED_INPUT = "AMIGA_WEB_PACKAGE"
 OUTPUT_MARKER = ".amiga-web-build"
+WASM_TARGET = "wasm32-unknown-unknown"
 WEB_ENVIRONMENT = {
     "RUSTUP_TOOLCHAIN": "nightly",
     "CARGO_UNSTABLE_BUILD_STD": "std,panic_abort",
@@ -48,13 +49,25 @@ def run_child(command, *, env=None):
         raise ChildFailed(status)
 
 
-def trunk_build(destination, *, features=None, engine=None, frame=None):
+def local_web_build_overrides(environment):
+    variables = {
+        "CARGO_BUILD_TARGET", "CARGO_BUILD_RUSTC", "CARGO_BUILD_RUSTFLAGS",
+        "CARGO_ENCODED_RUSTFLAGS", "RUSTC",
+        "CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_LINKER",
+        "CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUSTFLAGS",
+    }
+    return any(key in variables or key.startswith("CARGO_PROFILE_RELEASE_")
+               for key in map(str.upper, environment))
+
+
+def trunk_build(destination, *, features=None, engine=None, frame=None, lto="off"):
     environment = {
         key: value for key, value in os.environ.items()
         if not key.startswith("TRUNK_BUILD_")
         and key not in ("TRUNK_CONFIG", "CARGO_ENCODED_RUSTFLAGS", PACKED_INPUT)
     }
     environment.update(WEB_ENVIRONMENT)
+    environment.update(CARGO_PROFILE_RELEASE_LTO=lto, CARGO_PROFILE_RELEASE_OPT_LEVEL="3")
     command = ["trunk", "build", "--release", "--locked", "--no-sri", "--dist", str(destination)]
     if engine:
         config, example = engine
@@ -79,6 +92,33 @@ def trunk_build(destination, *, features=None, engine=None, frame=None):
         run_child(command, env=environment)
     except OSError as error:
         raise OSError(f"Could not start Trunk: {error}") from error
+    try:
+        compiler_output = subprocess.run(
+            ["rustc", "-vV"], cwd=REPO_ROOT, env=environment, text=True, stdout=subprocess.PIPE,
+        )
+    except OSError as error:
+        raise OSError(f"Could not identify the Browser compiler: {error}") from error
+    if compiler_output.returncode:
+        raise ChildFailed(compiler_output.returncode)
+    compiler = "\n".join(line for line in compiler_output.stdout.splitlines()
+                         if not line.startswith("host:")).strip()
+    return {
+        "profile": "release",
+        "opt_level": environment["CARGO_PROFILE_RELEASE_OPT_LEVEL"],
+        "lto": lto,
+        "pgo": {
+            "mode": "off",
+            "profile_sha256": None,
+            "settings": {
+                "compiler": compiler,
+                "target": WASM_TARGET,
+                "rustflags": WEB_ENVIRONMENT["RUSTFLAGS"],
+                "build_std": WEB_ENVIRONMENT["CARGO_UNSTABLE_BUILD_STD"],
+            },
+        },
+        "features": features.split(",") if features else [],
+        "local_overrides": local_web_build_overrides(os.environ),
+    }
 
 
 def prepare_game(game, frame, receipt):
@@ -120,7 +160,6 @@ def owned_output(path):
 
 def publish_site(site, destination):
     owned_output(destination)
-    (site / OUTPUT_MARKER).touch()
     previous = site.parent / "previous"
     if destination.exists():
         destination.rename(previous)
@@ -160,19 +199,24 @@ def build_site(destination, *, game=None, features=None, engine=None, receipt=No
         site = scratch / "site"
         package_receipt = scratch / "receipt.json" if receipt else None
         if engine is not None:
-            trunk_build(site, engine=engine)
+            settings = trunk_build(site, engine=engine)
         else:
             frame = scratch / "game.frame"
             prepare_game(game if game is not None else DEFAULT_GAME, frame, package_receipt)
-            trunk_build(site, features=features, frame=frame)
+            lto = "fat" if features == "final" else "off"
+            settings = trunk_build(site, features=features, frame=frame, lto=lto)
             normalize_site(site)
         if not (site / "index.html").is_file():
             raise ValueError("The browser build did not produce index.html.")
+        modules = wasm_digests(site)
+        if not modules:
+            raise ValueError("The browser build did not produce a Wasm module.")
+        settings["wasm"] = modules
+        (site / OUTPUT_MARKER).write_text(json.dumps(settings, indent=2) + "\n", encoding="utf-8")
         document = None
         if package_receipt is not None:
             document = json.loads(package_receipt.read_text(encoding="utf-8"))
-            with (site / "index.wasm").open("rb") as module:
-                document["module_sha256"] = sha256_stream(module)
+            document["module_sha256"] = modules["index.wasm"]
         publish_site(site, destination)
         if document is not None:
             receipt.parent.mkdir(parents=True, exist_ok=True)
@@ -184,6 +228,21 @@ def sha256_stream(stream):
     for block in iter(lambda: stream.read(1024 * 1024), b""):
         digest.update(block)
     return digest.hexdigest()
+
+
+def wasm_digests(site):
+    digests = {}
+    for path in sorted(site.glob("*.wasm")):
+        with path.open("rb") as module:
+            digests[path.name] = sha256_stream(module)
+    return digests
+
+
+def site_build_identity(site):
+    settings = json.loads((site / OUTPUT_MARKER).read_text(encoding="utf-8"))
+    if not isinstance(settings, dict) or not settings.get("wasm") or settings["wasm"] != wasm_digests(site):
+        raise ValueError("The browser Wasm files do not match their build record.")
+    return settings
 
 
 class IsolatedFiles(SimpleHTTPRequestHandler):
@@ -235,8 +294,11 @@ def main(arguments):
     serve = actions.add_parser("serve", help="build and serve a browser package on loopback")
     for action in (build, serve):
         add_package_arguments(action)
-        action.add_argument("--features", choices=("browser-test-observation", "final", "fps-benchmark"),
-                            help=argparse.SUPPRESS)
+        mode = action.add_mutually_exclusive_group()
+        mode.add_argument("--final", action="store_true",
+                          help="use FatLTO and omit the Chip RAM DMA transfer check")
+        mode.add_argument("--features", choices=("browser-test-observation", "fps-benchmark"),
+                          help=argparse.SUPPRESS)
     build.add_argument("--receipt", type=Path, help=argparse.SUPPRESS)
     build.add_argument("--engine-config", type=Path, help=argparse.SUPPRESS)
     build.add_argument("--engine-example", help=argparse.SUPPRESS)
@@ -245,11 +307,12 @@ def main(arguments):
         parser.print_help()
         return 0
     options = parser.parse_args(arguments)
+    features = "final" if options.final else options.features
     engine_config = getattr(options, "engine_config", None)
     engine_example = getattr(options, "engine_example", None)
     receipt = getattr(options, "receipt", None)
     if bool(engine_config) != bool(engine_example) or (
-        engine_config and (options.game or options.features or receipt)
+        engine_config and (options.game or features or receipt)
     ):
         parser.error("An engine build takes both engine options and its own output directory.")
     if receipt and options.game is None:
@@ -265,7 +328,7 @@ def main(arguments):
             port = int(os.environ.get("TRUNK_SERVE_PORT", "8080"))
         if options.action == "serve" and not 0 <= port <= 65535:
             raise ValueError("Choose a server port between 0 and 65535.")
-        build_site(destination, game=game, features=options.features, engine=engine,
+        build_site(destination, game=game, features=features, engine=engine,
                    receipt=receipt.resolve() if receipt else None)
         if options.action == "serve":
             serve_site(destination, port)

@@ -5,9 +5,8 @@ import json
 from ...execution import SAMPLE_TIMEOUT, build_native, command
 
 
-def build_example(*, provisional_profiles=None, training=None):
-    return build_native("machine_loop", "example", "floppy_fps",
-                        provisional_profiles=provisional_profiles, training=training)
+def build_example(*, training=None):
+    return build_native("machine_loop", "example", "floppy_fps", training=training)
 
 
 def measure(executable, workload, *, env=None):

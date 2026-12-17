@@ -5,6 +5,7 @@ from fractions import Fraction
 import json
 
 from component_performance_compare import reject_non_finite, same_metadata, unique_fields
+from performance_evidence import ordinary_build_settings
 
 
 CPU_CASE = "cpu/rle_roundtrip"
@@ -78,13 +79,23 @@ def comparison_workload(workload):
                                    if key != "source_sha256"}}
 
 
+def validate_build(inputs):
+    artifact = inputs.get("artifact")
+    settings = ordinary_build_settings(artifact, cargo_profile="bench", features=[])
+    environment = inputs.get("environment")
+    if (not isinstance(environment, dict) or environment.get("local_build_overrides_present") is not False
+            or environment.get("cargo_profile") != "bench" or environment.get("profile") != artifact["profile"]
+            or any(environment.get(key) != value for key, value in settings.items())):
+        raise ValueError("Component build settings differ from the ordinary artifact receipt.")
+
+
 def validate_compatibility(case_id, row, inputs, protocol):
+    validate_build(inputs)
     if not same_metadata(inputs.get("protocol"), protocol):
         raise ValueError(f"{case_id} reference has an incompatible measurement protocol.")
     if not same_metadata(comparison_workload(row.get("workload")), comparison_workload(inputs["workload"])):
         raise ValueError(f"{case_id} reference has a different fixture, work count or unit.")
-    if (inputs["environment"]["local_build_overrides_present"]
-            or not same_metadata(row.get("environment"), inputs["environment"])):
+    if not same_metadata(row.get("environment"), inputs["environment"]):
         raise ValueError(f"{case_id} reference has incompatible build settings or launch mode.")
 
 

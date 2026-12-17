@@ -8,7 +8,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
-from tools.native_pgo import cargo_artifact, prepare_native_pgo
+from tools.native_pgo import cargo_artifact, prepare_native_build
 from tools.repository import REPO_ROOT
 
 from performance_evidence import sha256
@@ -78,19 +78,18 @@ def checked_output(args, *, env=None):
     return result.stdout.strip()
 
 
-def build_target(package, target, *, provisional_profiles=None, training=None):
+def build_target(package, target, *, training=None):
     arguments = [
         "cargo", "bench", "--locked", "--no-run", "-p", package, "--bench", target,
         "--message-format=json",
     ]
     if training is not None:
         return training.build(package, "bench", target, "bench", (), arguments)
-    pgo = prepare_native_pgo(REPO_ROOT, package=package, kind="bench", name=target, cargo_profile="bench",
-                             provisional_profiles=provisional_profiles)
-    output = checked_output([*arguments, "--target", pgo.target], env=pgo.environment)
-    artifact = cargo_artifact(output, pgo.settings)
+    build = prepare_native_build(REPO_ROOT, package=package, kind="bench", name=target, cargo_profile="bench")
+    output = checked_output([*arguments, "--target", build.target], env=build.environment)
+    artifact = cargo_artifact(output, build.settings)
     binary = (REPO_ROOT / artifact["executable"]).resolve()
-    return binary, artifact["profile"], pgo.artifact_identity(binary)
+    return binary, artifact["profile"], build.artifact_identity(binary, artifact["profile"])
 
 
 def build_overrides_present():

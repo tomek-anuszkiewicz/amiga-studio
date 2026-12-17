@@ -13,8 +13,9 @@ import tempfile
 import time
 
 from kickstarts.kickstart_copy import KICKSTART_PATH, read_kickstart
-from tools.native_pgo import cargo_artifact, cargo_messages, prepare_native_pgo
+from tools.native_pgo import cargo_artifact, cargo_messages, prepare_native_build
 from tools.repository import REPO_ROOT
+from tools.web import local_web_build_overrides
 from performance_evidence import sha256
 from worker_processes import run_windows_job
 
@@ -71,31 +72,36 @@ def native_build_command(package, kind, name, features):
     return arguments
 
 
-def native_artifact(output, pgo):
+def native_artifact(output, build):
     for row in cargo_messages(output):
         if row.get("reason") == "compiler-message" and row["message"].get("rendered"):
             print(row["message"]["rendered"], end="", file=sys.stderr)
-    artifact = cargo_artifact(output, pgo.settings)
+    artifact = cargo_artifact(output, build.settings)
     executable = (REPO_ROOT / artifact["executable"]).resolve()
-    return executable, pgo.artifact_identity(executable)
+    return executable, build.artifact_identity(executable, artifact["profile"])
 
 
-def build_native(package, kind, name, features=(), *, provisional_profiles=None, training=None):
+def build_native(package, kind, name, features=(), *, training=None):
     arguments = native_build_command(package, kind, name, features)
     if training is not None:
         executable, _, identity = training.build(package, kind, name, "release", features, arguments)
         return executable, identity
-    pgo = prepare_native_pgo(REPO_ROOT, package=package, kind=kind, name=name, cargo_profile="release",
-                             features=features, provisional_profiles=provisional_profiles)
-    output = command([*arguments, "--target", pgo.target], env=pgo.environment, build_wasm=False)
-    return native_artifact(output, pgo)
+    build = prepare_native_build(REPO_ROOT, package=package, kind=kind, name=name, cargo_profile="release",
+                                 features=features)
+    output = command([*arguments, "--target", build.target], env=build.environment, build_wasm=False)
+    return native_artifact(output, build)
 
 
 def local_build_overrides(wasm=False):
-    flags_override = "CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUSTFLAGS" if wasm else "RUSTFLAGS"
-    overrides = ("CARGO_BUILD_TARGET", "CARGO_ENCODED_RUSTFLAGS", flags_override)
-    return any(name in os.environ for name in overrides) or any(
-        name.startswith("CARGO_PROFILE_RELEASE_") for name in os.environ
+    if wasm:
+        return local_web_build_overrides(os.environ)
+    overrides = {"CARGO_BUILD_TARGET", "CARGO_ENCODED_RUSTFLAGS", "CARGO_BUILD_RUSTFLAGS", "RUSTFLAGS",
+                 "RUSTC", "CARGO_BUILD_RUSTC"}
+    return any(
+        name in overrides or name.startswith("CARGO_PROFILE_RELEASE_")
+        or (name.startswith("CARGO_TARGET_") and not name.startswith("CARGO_TARGET_WASM")
+            and name.endswith(("_RUSTFLAGS", "_LINKER", "_RUNNER")))
+        for name, value in os.environ.items() if value
     )
 
 
@@ -287,9 +293,8 @@ class Artifacts:
         return self.get(target, lambda: (dist, web_build(dist, target)))
 
 
-def build_game(*, provisional_profiles=None, training=None):
-    return build_native("gui", "bin", "amiga-studio", (GAME_FEATURE,),
-                        provisional_profiles=provisional_profiles, training=training)
+def build_game(*, training=None):
+    return build_native("gui", "bin", "amiga-studio", (GAME_FEATURE,), training=training)
 
 
 def web_build(dist, target, *, root=REPO_ROOT, execute=command, timeout=BUILD_TIMEOUT):

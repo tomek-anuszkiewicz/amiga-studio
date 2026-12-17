@@ -273,6 +273,17 @@ class ExecutionTests(unittest.TestCase):
                 self.assertIn('test cpu singlestep full', errors.getvalue())
                 execute.assert_not_called()
 
+    def test_commit_rejects_retired_pgo_options_before_dispatch(self):
+        for flag in ("--recheck-pgo", "--verify-pgo"):
+            for preview in ([], ["--plan"]):
+                with (self.subTest(flag=flag, preview=preview), patch.object(verify, "run_verification") as dispatch,
+                      contextlib.redirect_stderr(io.StringIO()) as errors, self.assertRaises(SystemExit) as exit):
+                    verify.main(["commit", "--performance-only", "--results-dir", str(self.root / "results"),
+                                 flag, "old-report.json", *preview])
+                self.assertEqual(exit.exception.code, 2)
+                self.assertIn(f"unrecognized arguments: {flag}", errors.getvalue())
+                dispatch.assert_not_called()
+
     def test_failed_milestone_scan_prevents_all_later_checks(self):
         self.prepare_profile_checkout()
         with (patch.object(sys, 'platform', 'win32'),

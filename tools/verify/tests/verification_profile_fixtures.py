@@ -1,5 +1,6 @@
 """Provide expected command inventories and synthetic verification results."""
 
+from hashlib import sha256
 from pathlib import Path
 import sys
 
@@ -96,18 +97,70 @@ def successful_profile_command(command, overrides, **options):
     return 0, 'ok', 0.25
 
 
+NATIVE_COMPILER_SETTINGS = {"target": "x86_64-pc-windows-msvc", "compiler": {"release": "fixture-native"},
+                            "linker": {"kind": "fixture linker", "version": "1"}}
+WASM_COMPILER_SETTINGS = {"target": "wasm32-unknown-unknown", "compiler": "rustc fixture-wasm"}
+NATIVE_SUPPORT_DIGEST = sha256(b"MX-FPS-01").hexdigest()
+
+
+def build_receipt(settings, **identity):
+    return {**identity, "lto": "off", "local_overrides": False, "pgo": {
+        "mode": "off", "profile_sha256": None, "settings": settings,
+    }}
+
+
+def expected_build_settings(compiler_settings):
+    return {"lto": "off", "pgo": {"mode": "off", "settings": compiler_settings}}
+
+
+def native_settings(kind, profile, features):
+    return {**NATIVE_COMPILER_SETTINGS, "artifact": {
+        "package": "fixture-package", "kind": kind, "name": "fixture-target", "cargo_profile": profile,
+        "features": features,
+    }}
+
+
+def native_receipt(settings, digest):
+    return build_receipt(settings, sha256=digest, profile={"opt_level": "3"},
+                         cargo_lock_sha256=sha256(b"fixture lockfile").hexdigest())
+
+
+def benchmark_inputs(case, digest=None, *, support_digest=NATIVE_SUPPORT_DIGEST):
+    component = isinstance(case, str)
+    browser = not component and case.platform == "browser"
+    case_id = case if component else case.id
+    digest = digest or sha256(case_id.encode()).hexdigest()
+    features = ["fps-benchmark"] if not component and case.group == "game" else []
+    profile = "bench" if component else "release"
+    if browser:
+        artifact = build_receipt(WASM_COMPILER_SETTINGS, files={"player.wasm": digest}, profile=profile,
+                                 opt_level="3", features=features)
+    else:
+        kind = "bench" if component else {"engine": "example", "game": "bin"}[case.group]
+        settings = native_settings(kind, profile, features)
+        artifact = native_receipt(settings, digest)
+    inputs = {"artifact": artifact}
+    if component:
+        inputs["environment"] = {**expected_build_settings(settings), "cargo_profile": "bench",
+                                 "profile": {"opt_level": "3"}, "rustc": "rustc fixture-native", "cargo": "cargo fixture",
+                                 "local_build_overrides_present": False, "launch_mode": "native benchmark process"}
+    else:
+        inputs["platform"] = case.platform
+        inputs["build"] = {"local_overrides": False, "profile": profile, "features": features,
+                           "compiler": "rustc fixture-wasm" if browser else "rustc fixture-native", "cargo": "cargo fixture"}
+    if case_id == "MX-FPS-03":
+        support_settings = native_settings("example", "release", [])
+        artifact["native_support"] = native_receipt(support_settings, support_digest)
+        inputs["native_support"] = {**expected_build_settings(support_settings), "platform": "native",
+                                    "launch_mode": "native-uncapped", "build": {
+                                        "profile": "release", "features": [], "local_overrides": False,
+                                        "compiler": "rustc fixture-native", "cargo": "cargo fixture",
+                                    }}
+    return inputs
+
+
 class SyntheticBenchmark:
-    def evidence_inputs(self, case):
-        native_artifact = {"sha256": "a" * 64, "pgo": {
-            "mode": "profile-use", "profile_sha256": "b" * 64,
-            "settings": {"target": "fixture-native", "compiler": {"release": "fixture"}},
-        }}
-        if isinstance(case, str) or case.platform == "native":
-            return {"artifact": native_artifact}
-        artifact = {"sha256": "c" * 64}
-        if case.id == "MX-FPS-03":
-            artifact["native_support"] = native_artifact
-        return {"artifact": artifact}
+    evidence_inputs = staticmethod(benchmark_inputs)
 
     def run_case(self, case):
         return {"case_id": case if isinstance(case, str) else case.id,

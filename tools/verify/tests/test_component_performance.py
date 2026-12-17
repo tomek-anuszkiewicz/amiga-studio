@@ -41,23 +41,22 @@ class ComponentInventoryTests(unittest.TestCase):
             '{"reason":"build-finished","success":true}',
         ])
         result = subprocess.CompletedProcess([], 0, stdout, "")
-        identity = {"pgo": {"mode": "profile-use", "profile_sha256": "a" * 64}}
-        pgo = Mock(target="fixture-target", settings={"artifact": {
+        identity = {"pgo": {"mode": "off", "profile_sha256": None}}
+        pgo = Mock(target="fixture-target", settings={"artifact": {"cargo_profile": "bench",
             "name": "bench_instructions", "kind": "bench", "features": [],
-        }}, environment={"CARGO_ENCODED_RUSTFLAGS": "-C\x1fprofile-use=fixture.profdata"})
+        }}, environment={"CARGO_ENCODED_RUSTFLAGS": "-C\x1ffixture-stack", "CARGO_PROFILE_BENCH_LTO": "off"})
         pgo.artifact_identity.return_value = identity
-        with (patch.object(components, "prepare_native_pgo", return_value=pgo) as select,
+        with (patch.object(components, "prepare_native_build", return_value=pgo) as select,
               patch.object(components, "command", return_value=result) as command):
             binary, profile, recorded = components.build_target("cpu_tests", "bench_instructions")
         select.assert_called_once_with(components.REPO_ROOT, package="cpu_tests", kind="bench",
-                                       name="bench_instructions", cargo_profile="bench",
-                                       provisional_profiles=None)
+                                       name="bench_instructions", cargo_profile="bench")
         command.assert_called_once_with([
             "cargo", "bench", "--locked", "--no-run", "-p", "cpu_tests", "--bench", "bench_instructions",
             "--message-format=json", "--target", "fixture-target",
         ], env=pgo.environment)
         selected = components.REPO_ROOT / "roundtrip"
-        pgo.artifact_identity.assert_called_once_with(selected)
+        pgo.artifact_identity.assert_called_once_with(selected, {"opt_level": "3"})
         self.assertEqual((binary, profile, recorded), (selected, {"opt_level": "3"}, identity))
 
     def test_artifact_directory_does_not_change_build_compatibility(self):

@@ -6,7 +6,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from contracts.fixtures import PROFILE_SHA256, SOURCE, case, native_build_artifact, prepared_with
+from contracts.fixtures import SOURCE, browser_build_artifact, case, native_build_artifact, prepared_with, write_browser_build
 from fps import execution, field_trace, observations, peak, reference, selection
 from fps.floppy_fps import suite
 
@@ -22,25 +22,32 @@ class FloppyFpsTests(unittest.TestCase):
             value, runtime = observations.validate(item, raw, pristine)
             self.assertEqual(value["fps"], 100)
             self.assertNotIn("geometry", raw)
-            inputs = {"protocol": field_trace.PROTOCOL, "build": {"profile": "release"},
+            features = [execution.GAME_FEATURE] if group == "game" else []
+            artifact = (browser_build_artifact(features=features) if platform == "browser"
+                        else native_build_artifact(features=features)[1])
+            build = {"profile": "release", "features": features}
+            inputs = {"protocol": field_trace.PROTOCOL, "build": build, "artifact": artifact,
                       "workload": workload, "platform": item.platform}
-            if group == "game":
-                inputs["build"]["features"] = ["fps-benchmark"]
             approval = {"approved": True, "approval": "fixture approval", "fps": 100, "unit": "fields/s",
-                        "tolerance": 0.05, "inputs": inputs, "runtime": runtime}
+                        "tolerance": 0.05, "inputs": reference.compatibility(inputs), "runtime": runtime}
             for measured, verdict in ((95, "passed"), (105, "passed"), (94.99, "failed"), (105.01, "failed")):
                 with self.subTest(case=case_id, rate=measured):
                     row = {"inputs": inputs, "runtime": runtime, "peak": {"fps": measured}}
                     reference.compare(case_id, row, approval, "fixture digest")
                     self.assertEqual(row["verdict"], verdict)
                     self.assertEqual(row["reference"]["fps"], 100)
-            for change in ({"platform": "wrong"}, {"workload": "other"}, {"protocol": {}},
-                           {"build": {"profile": "debug"}}, {"build": {"features": ["obsolete-feature"]}}):
+            for change, reason in (
+                ({"platform": "wrong"}, "lacks FPS release build settings"),
+                ({"workload": "other"}, "incompatible"),
+                ({"protocol": {}}, "incompatible"),
+                ({"build": {**build, "profile": "debug"}}, "lacks FPS release build settings"),
+                ({"build": {**build, "features": ["obsolete-feature"]}}, "features differ"),
+            ):
                 with self.subTest(case=case_id, change=change):
                     row = {"inputs": inputs | change, "runtime": runtime, "peak": value}
                     reference.compare(case_id, row, approval, "fixture digest")
                     self.assertEqual(row["verdict"], "unverified")
-                    self.assertIn("incompatible", row["reason"])
+                    self.assertIn(reason, row["reason"])
 
     def test_rejects_incomplete_or_stalled_observations(self):
         item = case("FL-FPS-01")
@@ -116,6 +123,7 @@ class FloppyFpsTests(unittest.TestCase):
         dist = directory / "web"
         dist.mkdir()
         (dist / "module.wasm").write_bytes(b"wasm")
+        write_browser_build(dist)
         cases = selection.FLOPPY_FPS_CASES
         with (patch.object(peak, "source_identity", return_value=SOURCE),
               patch.object(execution, "read_kickstart", return_value=b"fixture Kickstart"),
@@ -131,8 +139,8 @@ class FloppyFpsTests(unittest.TestCase):
               patch.object(execution.Artifacts, "web", return_value=(dist, "hash")) as build_web):
             prepared = peak.prepare(directory / "run", cases, calibration=True)
         self.assertEqual(prepared.setup_errors, {})
-        build_engine.assert_called_once_with(provisional_profiles=None, training=None)
-        build_game.assert_called_once_with(provisional_profiles=None, training=None)
+        build_engine.assert_called_once_with(training=None)
+        build_game.assert_called_once_with(training=None)
         self.assertEqual({call.args[0] for call in build_web.call_args_list}, {execution.WEB_FLOPPY})
         self.assertEqual([call.args[:3] for call in build_package.call_args_list], [
             (directory / "run" / "FL-FPS-04", "FL-FPS-04", suite.FIXTURES / "read.adf"),
@@ -178,8 +186,9 @@ class FloppyFpsTests(unittest.TestCase):
         for item, (approved_fps, fixture_fps) in cases.items():
             record = records[item.id]
             inputs = deepcopy(record["inputs"])
-            pgo = inputs.pop("pgo")
-            inputs["artifact"] = {"pgo": {**pgo, "profile_sha256": PROFILE_SHA256}}
+            inputs.pop("pgo", None)
+            inputs["artifact"] = native_build_artifact(features=(execution.GAME_FEATURE,))[1]
+            record = {**record, "inputs": reference.compatibility(inputs)}
             self.assertEqual(inputs["workload"]["boot_mode"], execution.NATIVE_LIBRARY_BOOT_MODE)
             self.assertEqual(record["fps"], approved_fps)
             self.assertEqual(record["tolerance"], 0.05)

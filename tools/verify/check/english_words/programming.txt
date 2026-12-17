@@ -40,6 +40,7 @@ classmethod
 cmdlet
 codebase
 codec
+codegen
 colgroup
 condvar
 const
@@ -177,6 +178,7 @@ lockfile
 lostpointercapture
 lparam
 lstrip
+lto
 mathcal
 mathit
 mathml

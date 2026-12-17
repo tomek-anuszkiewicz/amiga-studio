@@ -1,11 +1,7 @@
-"""Check provisional profile selection in an isolated checkout."""
+"""Check native compiler argument and artifact receipt validation."""
 
-import gzip
-import hashlib
 import json
-import os
 from pathlib import Path
-import subprocess
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -13,64 +9,57 @@ from unittest.mock import patch
 from tools import native_pgo
 
 
+SETTINGS = {"target": "x86_64-pc-windows-msvc", "compiler": {"release": "fixture release"},
+            "rustflags": ["-C", "link-arg=/STACK:8388608"], "linker": None}
+
+
 class NativePgoTests(unittest.TestCase):
-    def test_provisional_profile_does_not_change_the_active_manifest(self):
-        build = {"package": "gui", "kind": "bin", "name": "amiga-studio", "cargo_profile": "release"}
-        settings = {"target": "x86_64-pc-windows-msvc", "compiler": {}, "rustflags": [], "linker": None}
-        active = b"accepted profile"
-        candidate = b"new training result"
-        active_digest = hashlib.sha256(active).hexdigest()
-        candidate_digest = hashlib.sha256(candidate).hexdigest()
+    def test_ordinary_native_build_selects_optimized_artifact_without_a_profile(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        source = {"revision": "a" * 40, "worktree_sha256": "b" * 64}
+        binary = root / "amiga-studio.exe"
+        binary.write_bytes(b"fixture application")
+        lockfile = root / "Cargo.lock"
+        lockfile.write_bytes(b"fixture Cargo lock")
+        with (patch.object(native_pgo, "cargo_settings", return_value=dict(SETTINGS)),
+              patch.object(native_pgo, "source_identity", return_value=source)):
+            build = native_pgo.prepare_native_build(root, package="gui", kind="bin", name="amiga-studio",
+                                                    cargo_profile="release", environment={"RUSTC_WRAPPER": "fixture"})
+            self.assertEqual(build.environment, {"RUSTC_WRAPPER": "fixture", "CARGO_PROFILE_RELEASE_LTO": "off",
+                                                 "CARGO_ENCODED_RUSTFLAGS": "-C\x1flink-arg=/STACK:8388608"})
+            artifact = {"reason": "compiler-artifact", "target": {"name": "amiga-studio", "kind": ["bin"]},
+                        "features": [], "executable": str(binary), "profile": {"opt_level": "3"}}
+            self.assertEqual(native_pgo.cargo_artifact(json.dumps(artifact), build.settings), artifact)
+            self.assertEqual(build.artifact_identity(binary, artifact["profile"]), {
+                "sha256": native_pgo.sha256(binary), "cargo_lock_sha256": native_pgo.sha256(lockfile),
+                "profile": {"opt_level": "3"}, "lto": "off", "pgo": {
+                    "mode": "off", "profile_sha256": None,
+                    "settings": {**SETTINGS, "lto": "off", "artifact": {
+                        "package": "gui", "kind": "bin", "name": "amiga-studio", "cargo_profile": "release",
+                        "features": [],
+                    }},
+                },
+            })
+            for profile in (None, {}, {"opt_level": "0"}):
+                with self.subTest(profile=profile), self.assertRaisesRegex(ValueError, "optimization level 3"):
+                    native_pgo.cargo_artifact(json.dumps({**artifact, "profile": profile}), build.settings)
+            with self.assertRaisesRegex(ValueError, "unexpected features"):
+                native_pgo.cargo_artifact(json.dumps({**artifact, "features": ["final"]}), build.settings)
 
-        with tempfile.TemporaryDirectory() as temporary, patch.object(
-            native_pgo, "cargo_settings", return_value=dict(settings),
+    def test_native_final_checks_link_flags_on_the_selected_artifact(self):
+        flag = "profile-use=D:/fixture data/used.profdata"
+        selected = f"Running `rustc --crate-name amiga_studio --emit=dep-info,link -C lto=fat -C {flag}`"
+        other = selected.replace("amiga_studio", "other_artifact")
+        native_pgo.pgo_link_arguments(f"{other}\n{selected}", "amiga-studio", flag)
+        for changed, diagnostic in (
+            (selected.replace("lto=fat", "lto=thin"), "FatLTO"),
+            (selected.replace("used.profdata", "other.profdata"), "intended PGO path"),
+            (other, "one compiler link invocation"),
         ):
-            root = Path(temporary).resolve()
-            environment = {key: value for key, value in os.environ.items() if not key.upper().startswith("GIT_")}
-            environment.update(GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1",
-                               GIT_AUTHOR_NAME="Fixture", GIT_AUTHOR_EMAIL="fixture@example.invalid",
-                               GIT_COMMITTER_NAME="Fixture", GIT_COMMITTER_EMAIL="fixture@example.invalid")
+            with self.subTest(diagnostic=diagnostic), self.assertRaisesRegex(ValueError, diagnostic):
+                native_pgo.pgo_link_arguments(changed, "amiga-studio", flag)
 
-            def fixture_git(*args, input=None):
-                return subprocess.check_output(
-                    ["git", *args], cwd=root, env=environment, input=input, stderr=subprocess.PIPE,
-                )
-
-            fixture_git("init", "--quiet", "--template=")
-            tree = fixture_git("mktree", input=b"").decode().strip()
-            revision = fixture_git("commit-tree", tree, "-m", "Profile fixture")
-            (root / ".git/HEAD").write_bytes(revision)
-            (root / ".git/info").mkdir(exist_ok=True)
-            (root / ".git/info/exclude").write_text("/.agent/tmp/\n", encoding="ascii")
-
-            store = root / native_pgo.PROFILE_STORE
-            store.mkdir(parents=True)
-            (store / f"{active_digest}.profdata.gz").write_bytes(gzip.compress(active))
-            manifest = store / "manifest.json"
-            manifest_bytes = json.dumps({"schema": 1, "profiles": [{
-                "format": "gzip", "size": len(active), "sha256": active_digest,
-                "qualified_builds": [{**settings, "artifact": {**build, "features": []}}],
-            }]}).encode()
-            manifest.write_bytes(manifest_bytes)
-            incoming = root / ".agent/tmp/new.profdata"
-            incoming.parent.mkdir(parents=True)
-            incoming.write_bytes(candidate)
-            provisional = native_pgo.ProvisionalProfile(incoming, candidate_digest, len(candidate))
-
-            replacement = native_pgo.prepare_native_pgo(
-                root, **build, provisional_profiles={active_digest: provisional},
-                environment={"RUSTC_WRAPPER": "sccache"},
-            )
-            self.assertEqual(replacement.profile_path.read_bytes(), candidate)
-            self.assertEqual(replacement.profile_path.parent.name, candidate_digest)
-            self.assertIn(f"profile-use={replacement.profile_path}", replacement.environment["CARGO_ENCODED_RUSTFLAGS"])
-            self.assertEqual(replacement.environment["RUSTC_WRAPPER"], "")
-
-            incoming.write_bytes(b"corrupt training data")
-            with self.assertRaisesRegex(ValueError, "Native PGO profile size"):
-                native_pgo.prepare_native_pgo(
-                    root, **build, provisional_profiles={active_digest: provisional},
-                )
-            self.assertEqual(manifest.read_bytes(), manifest_bytes)
-            self.assertEqual(native_pgo.prepare_native_pgo(root, **build)
-                             .profile_path.read_bytes(), active)
+    def test_native_build_rejects_conflicting_compiler_overrides(self):
+        for flags in (["-C", "profile-use=fixture"], ["-Clto=thin"], ["--codegen=linker-plugin-lto"]):
+            with self.subTest(flags=flags), self.assertRaisesRegex(ValueError, "Remove custom LTO and PGO"):
+                native_pgo.native_environment({}, {"rustflags": flags}, "release", "off")

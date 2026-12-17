@@ -10,7 +10,6 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
-from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
@@ -20,6 +19,7 @@ import component_performance_peak as peak
 import performance_batch
 from performance_evidence import publish_report
 from component_peak_fixtures import CHIP, CPU, reference_document, reference_record
+from verification_profile_fixtures import build_receipt, expected_build_settings
 
 
 def trace(rows, *, warmup=250):
@@ -127,13 +127,27 @@ class AcquisitionContractTests(unittest.TestCase):
         self.addCleanup(patcher.stop)
         return patcher.start()
 
-    def build(self, package, target, *, provisional_profiles=None, training=None):
+    def compiler_settings(self, package, target):
+        return {"target": "x86_64-pc-windows-msvc", "compiler": {"release": "fixture", "commit-hash": "f" * 40},
+                "linker": {"kind": "fixture linker", "version": "1"},
+                "artifact": {"package": package, "kind": "bench", "name": target,
+                             "cargo_profile": "bench", "features": []}}
+
+    def expected_environment(self, case):
+        package, target = ("cpu_tests", "bench_instructions") if case == CPU else ("agnus", "bench_agnus")
+        cargo_config = peak.REPO_ROOT / ".cargo/config.toml"
+        return {**expected_build_settings(self.compiler_settings(package, target)), "profile": {"opt_level": "3"},
+                "cargo_profile": "bench", "rustc": "tool version", "cargo": "tool version",
+                "cargo_config_sha256": hashlib.sha256(cargo_config.read_bytes()).hexdigest(),
+                "local_build_overrides_present": False, "launch_mode": "native benchmark process"}
+
+    def build(self, package, target, *, training=None):
+        self.assertIsNone(training)
         self.events.append(("build", package, target))
-        digest = "a" * 64 if provisional_profiles is None else provisional_profiles["a" * 64].sha256
-        return self.binary, {"opt_level": "3"}, {
-            "sha256": peak.sha256(self.binary), "cargo_lock_sha256": "b" * 64,
-            "pgo": {"mode": "profile-use", "profile_sha256": digest, "settings": {"target": "fixture-target"}},
-        }
+        digest = hashlib.sha256(self.binary.read_bytes()).hexdigest()
+        return self.binary, {"opt_level": "3"}, build_receipt(
+            self.compiler_settings(package, target), sha256=digest, cargo_lock_sha256="b" * 64,
+        )
 
     def benchmark(self, binary, operation, case_id, directory, *, env=None):
         self.assertEqual(binary, self.binary)
@@ -175,7 +189,9 @@ class AcquisitionContractTests(unittest.TestCase):
         self.assertEqual(evidence["functional_checks"], "passed")
         self.assertEqual(evidence["source"], self.source)
         self.assertEqual(evidence["peak"]["ns_per_unit"], 2_500_000)
-        self.assertEqual(evidence["inputs"]["artifact"]["pgo"]["profile_sha256"], "a" * 64)
+        self.assertIsNone(evidence["inputs"]["artifact"]["pgo"]["profile_sha256"])
+        self.assertEqual(evidence["inputs"]["artifact"]["sha256"], hashlib.sha256(b"fixture executable").hexdigest())
+        self.assertEqual(evidence["inputs"]["environment"], self.expected_environment(CPU))
         self.assertTrue(Path(evidence["manifest"]).is_file())
         self.assertTrue(Path(evidence["trace"]).is_file())
         self.assertEqual(evidence, json.loads((Path(evidence["trace"]).parent / "result.json").read_bytes()))
@@ -188,7 +204,7 @@ class AcquisitionContractTests(unittest.TestCase):
         reference["cases"] = {}
         for case in cases:
             inputs = prepared.evidence_inputs(case)
-            reference["cases"][case] = reference_record(deepcopy(inputs["workload"]), inputs["environment"])
+            reference["cases"][case] = reference_record(deepcopy(inputs["workload"]), self.expected_environment(case))
             limit = 10 if case == CPU else 5
             reference["cases"][case].update(reference_ns=ns, lower_percent=-limit, upper_percent=limit)
         return reference
@@ -279,7 +295,7 @@ class AcquisitionContractTests(unittest.TestCase):
         calibration = peak.prepare(self.root / "calibration", [CPU], calibration=True)
         prior = calibration.run_case(CPU)
         inputs = calibration.evidence_inputs(CPU)
-        reference = reference_document(reference_record(inputs["workload"], inputs["environment"]))
+        reference = reference_document(reference_record(inputs["workload"], self.expected_environment(CPU)))
         reference["cases"][CPU]["reference_ns"] = 2_500_000
         write_report(self.reference, reference)
         original = self.reference.read_bytes()
@@ -295,19 +311,24 @@ class AcquisitionContractTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "retained trace changed"):
             accept.compare_case(CPU, prior)
 
-    def test_provisional_profile_uses_same_approval_but_requires_fresh_observations(self):
+    def test_changed_binary_uses_same_approval_and_requires_fresh_observations(self):
         calibration = peak.prepare(self.root / "calibration", [CPU, CHIP], calibration=True)
         prior = calibration.run_case(CPU)
         reference = self.reference_from(calibration, [CPU, CHIP])
         reference["cases"][CHIP]["upper_percent"] = 6
         write_report(self.reference, reference)
-        provisional = {"a" * 64: SimpleNamespace(sha256="c" * 64)}
-        checked = peak.prepare(self.root / "checked", [CPU, CHIP], provisional_profiles=provisional)
+        replacement = b"replacement fixture executable"
+        self.binary.write_bytes(replacement)
+        checked = peak.prepare(self.root / "checked", [CPU, CHIP])
+        attempts = self.events.count(("--measure-peak", CPU))
         with self.assertRaisesRegex(ValueError, "no compatible verified observations"):
             checked.compare_case(CPU, prior)
+        self.assertEqual(self.events.count(("--measure-peak", CPU)), attempts)
         cpu = checked.run_case(CPU)
         self.assertEqual(cpu["verdict"], "passed")
-        self.assertEqual(cpu["inputs"]["artifact"]["pgo"]["profile_sha256"], "c" * 64)
+        self.assertEqual(self.events.count(("--measure-peak", CPU)), attempts + 1)
+        self.assertEqual(cpu["inputs"]["artifact"]["sha256"], hashlib.sha256(replacement).hexdigest())
+        self.assertNotEqual(cpu["inputs"]["artifact"]["sha256"], prior["inputs"]["artifact"]["sha256"])
         self.assertEqual(cpu["inputs"]["environment"], prior["inputs"]["environment"])
         self.assertEqual(cpu["reference"]["sha256"], peak.sha256(self.reference))
         chip = checked.run_case(CHIP)

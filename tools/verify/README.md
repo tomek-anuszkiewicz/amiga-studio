@@ -431,17 +431,9 @@ python tools/verify/verify.py bench components compare RUN_DIRECTORY
 Standalone measurement and commit verification use the same peak time per
 verified unit. The component reference supplies the approved Windows MSVC
 readings and acceptance bands. The verifier checks the workload, setup,
-execution conditions, counts, units, protocol and compatible profile-guided
-optimization (PGO) build settings. Both the stored and provisional profiles
-use the same reference when their build settings match. Reports record the
-profile digest with the executable identity so the verifier can tell when a
-changed build needs another measurement.
+execution conditions, counts, units, protocol and ordinary bench settings
+with LTO and PGO off. The report identifies the executable and its build.
 [Component performance reference](../../benchmarks/component_performance_reference.json)
-
-Windows MSVC profile training and compilation with a profile invoke `rustc`
-directly. The diagnostic build that used the compiler cache wrapper and the
-earlier profile cache path measured lower throughput with the same profile and
-workload. Ordinary builds continue to use their configured cache.
 
 ## CPU benchmark entry point
 
@@ -637,19 +629,14 @@ media and writes no reports. The commit profile runs these phases in order.
    it. Later independent cases still run after a failure or an unverified result.
    Either result fails the profile. A user interruption stops measurement.
 
-Windows MSVC release measurements identify the qualified PGO profile used to
-build each executable. The two FPS reference files contain the approved native
-and browser rates. Focused acceptance and the commit batch use the same FPS
-and component reference files.
+Release measurements use ordinary build settings with LTO and PGO off. The
+two FPS reference files contain the approved native and browser rates. Focused
+acceptance and the commit batch use the same FPS and component reference files.
 [FPS reference settings](../../tests/fps/README.md#read-the-peak-fps-report)
 
 The completed commit report lists the IDs of valid native measurements that
 fell on the slow side of an approved band in `native_slowdowns`. The verifier
-returns the actual result of that batch. The implementing agent reads the
-report and chooses whether to investigate the regression or request PGO recovery.
-
-Use [standalone profile qualification](#qualify-and-activate-a-native-pgo-profile)
-when the selected Windows MSVC build settings have no compatible active profile.
+returns the actual batch verdict.
 
 The ordinary workspace tests include a native GUI case that checks Kickstart
 recognition, the displayed labels and the bytes loaded at startup. Supply an
@@ -690,83 +677,6 @@ command. The ordinary-only result records performance as pending.
 python tools/verify/verify.py commit --no-coverage --ordinary-only --results-dir DIR
 python tools/verify/verify.py commit --no-coverage --performance-only --results-dir DIR
 ```
-
-### Diagnose a native PGO slowdown
-
-Use the finished, failed `performance.json` from the exact candidate. If the
-report identifies valid native slowdowns and the stored profile may be the
-cause, explicitly request a targeted recheck. Keep the results directory and
-coverage setting from the failed run. Set `FIRST_REPORT` to its performance
-report path.
-
-```powershell
-python tools/verify/verify.py commit --no-coverage --performance-only --results-dir DIR --recheck-pgo FIRST_REPORT
-```
-
-The command trains the affected profile groups with the complete native recipe
-or reuses their completed training receipt for the same candidate. Training must
-validate all 62 native workloads before the verifier merges counters. The recheck
-then builds with the provisional profile and measures only
-the native cases reported as too slow. It reports those cases separately from
-full commit acceptance. If the slowdown persists, keep the active profile and
-report the new and previous results to the engineer.
-
-When the recheck supports using the provisional profile, explicitly verify the
-complete selection against it. Use the same `FIRST_REPORT`, results directory
-and coverage setting. Verify reuses the training result and measures the cases
-whose executable inputs changed. It retains observations whose inputs still
-match and qualifies the affected release builds.
-
-```powershell
-python tools/verify/verify.py commit --no-coverage --performance-only --results-dir DIR --verify-pgo FIRST_REPORT
-```
-
-When full verification passes with a refreshed profile, Commit Changes installs
-that exact profile before staging. The installer checks the accepted report,
-the working tree, the Git index and the profile bytes. Give it the successful
-full performance report.
-
-```powershell
-python tools/verify/native_pgo_promote.py PATH_TO_PERFORMANCE_REPORT
-```
-
-### Qualify and activate a native PGO profile
-
-Use this route for the first profile or when any current Windows MSVC build in
-the native training recipe lacks a usable profile for its exact settings. Training
-requires the selected toolchain's matching LLVM tools, the authorized ROM and
-the other native workload prerequisites, including an interactive desktop for
-Game. Run from the checkout root. Add `--target TRIPLE` to training if Cargo
-would select a different target and the host can execute the requested target.
-
-```powershell
-python tools/verify/native_pgo_training.py
-python tools/verify/native_pgo_promote.py --qualify PATH_TO_PROVISIONAL_JSON
-python tools/verify/native_pgo_promote.py --activate PATH_TO_QUALIFICATION_JSON
-```
-
-Training records all 62 validated native workloads and prints the path to
-`provisional.json`. Qualification checks that receipt against the training
-record, the working tree and the Git index. It builds Native Engine, Game,
-the component targets and both application release configurations with the
-exact provisional profile. It writes `qualification.json` beside the receipt.
-Normal release builds still select the active manifest during those two steps.
-
-Run activation only after the engineer authorizes installation. It rechecks
-the qualification, candidate, active manifest and profile bytes before it
-switches the manifest. The new profile covers all verified builds in the current
-recipe so slowdown recovery can train them together. Other settings keep their
-profile selections. The command records the installation and leaves the profile
-changes unstaged. Only one installation can change the manifest at a time.
-If recording the installation or switching the manifest fails, the command
-rolls back the files it installed and you can retry activation.
-
-The qualification and installation reports leave full commit verification
-pending. Run the required checks and performance acceptance on the delivered
-candidate. References that require different compiler or build settings leave
-the affected cases unverified until compatible reference evidence is approved.
-The [slowdown recovery route](#diagnose-a-native-pgo-slowdown) still requires a
-failed performance report with a valid native slowdown.
 
 ### Reuse performance observations
 

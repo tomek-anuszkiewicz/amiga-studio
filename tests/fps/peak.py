@@ -11,6 +11,7 @@ import sys
 import tempfile
 
 from tools.repository import REPO_ROOT
+from tools.web import site_build_identity
 from performance_evidence import source_identity
 
 from . import execution, field_trace, observations, reference, selection
@@ -87,7 +88,8 @@ def artifact_identity(path):
     files = sorted(file for file in path.rglob("*") if file.is_file())
     if not files:
         raise ValueError("The served FPS distribution is empty.")
-    return {"files": {file.relative_to(path).as_posix(): execution.sha256(file) for file in files}}
+    return {**site_build_identity(path),
+            "files": {file.relative_to(path).as_posix(): execution.sha256(file) for file in files}}
 
 
 def case_workload(case, settings):
@@ -165,7 +167,7 @@ class Prepared:
         expected_artifact = {key: value for key, value in setup.inputs["artifact"].items()
                              if key != "native_support"}
         current_artifact = artifact_identity(setup.artifact)
-        if expected_artifact.get("pgo") is not None:
+        if setup.artifact.is_file():
             expected_artifact = {"sha256": expected_artifact["sha256"]}
         if current_artifact != expected_artifact:
             raise ValueError("The prepared FPS build artifact changed.")
@@ -281,13 +283,17 @@ class Prepared:
             observations.verify_matching_work(support["raw"], raw)
             result["native_support"] = deepcopy(support)
         result.update(peak=peak, runtime=runtime)
+        if self.training is None:
+            try:
+                reference.validate_build(setup.inputs)
+            except ValueError as error:
+                result.update(verdict="unverified", reason=str(error))
+                return
         if case == MIXED_NATIVE:
             self.native_evidence = {
                 key: deepcopy(result[key]) for key in ("case_id", "inputs", "source", "raw", "peak")
             }
-        if self.setups[case].inputs.get("build", {}).get("local_overrides"):
-            result.update(verdict="unverified", reason=execution.LOCAL_OVERRIDES_REASON)
-        elif case not in self.selected or self.references is None:
+        if case not in self.selected or self.references is None:
             result.update(verdict="measured", reason=None)
         elif case.suite in self.reference_errors:
             result.update(verdict="unverified", reason=self.reference_errors[case.suite])
@@ -379,13 +385,12 @@ def load_references(cases):
     return references, digests, errors
 
 
-def prepare(directory, cases, *, calibration=False, run_directory=None, provisional_profiles=None, training=None):
+def prepare(directory, cases, *, calibration=False, run_directory=None, training=None):
     """Build and check all selected FPS inputs before any performance timing."""
     cases = tuple(cases)
     if not cases or len(set(cases)) != len(cases) or any(case not in selection.CASES for case in cases):
         raise ValueError("FPS preparation requires distinct registered cases.")
-    if training is not None and (not calibration or provisional_profiles is not None
-                                 or any(case.platform != "native" for case in cases)):
+    if training is not None and (not calibration or any(case.platform != "native" for case in cases)):
         raise ValueError("FPS training requires native calibration cases and a dedicated instrumented build.")
     references, reference_digests, reference_errors = (None, {}, {}) if calibration else load_references(cases)
     required = ((MIXED_NATIVE, *(case for case in cases if case != MIXED_NATIVE))
@@ -411,7 +416,7 @@ def prepare(directory, cases, *, calibration=False, run_directory=None, provisio
                 browser_executable = artifacts.get("browser-executable", lambda: execution.optional_path(execution.BROWSER_ENV))
             settings = execution.Settings(rom_path, browser_executable, rom_bytes)
             setups[case] = prepare_case(directory, case, settings, artifacts, setups.get(MIXED_NATIVE),
-                                         provisional_profiles=provisional_profiles, training=training)
+                                         training=training)
         except Exception as error:
             settings = execution.Settings(rom_path, browser_executable, rom_bytes)
             pattern = execution.private_path_pattern(settings, directory, REPO_ROOT)
@@ -424,7 +429,7 @@ def prepare(directory, cases, *, calibration=False, run_directory=None, provisio
                     training=training)
 
 
-def prepare_case(directory, case, settings, artifacts, native_support, *, provisional_profiles, training):
+def prepare_case(directory, case, settings, artifacts, native_support, *, training):
     game = case.group == "game"
     browser = case.platform == "browser"
     floppy_case = case.suite == selection.FLOPPY_FPS
@@ -454,11 +459,11 @@ def prepare_case(directory, case, settings, artifacts, native_support, *, provis
         engine = floppy_native_engine if floppy_case else mixed_native_engine
         builder = execution.build_game if game else engine.build_example
         artifact, inputs["artifact"] = artifacts.get("native-game" if game else case.suite, lambda: builder(
-            provisional_profiles=provisional_profiles, training=training,
+            training=training,
         ))
     if case == MIXED_BROWSER:
         # The support trace checks guest work. Only the Wasm trace is compared for FPS.
-        inputs["native_support"] = reference.compatibility(native_support.inputs, timed=False)
+        inputs["native_support"] = reference.compatibility(native_support.inputs)
         inputs["artifact"] = {**inputs["artifact"], "native_support": native_support.inputs["artifact"]}
     disposable = floppy.disposable_adf(directory, case.id, adf) if game and floppy_case and not browser else None
     if disposable is not None:

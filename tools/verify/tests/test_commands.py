@@ -44,6 +44,24 @@ class SelectionTests(unittest.TestCase):
             with self.subTest(sentence=sentence), self.assertRaises(ValueError):
                 selected(sentence)
 
+    def test_performance_reuse_requires_performance_only_and_a_results_directory(self):
+        for options, message in (
+            (["--reuse-performance", "prior.json"], "requires commit --performance-only"),
+            (["--ordinary-only", "--results-dir", "results", "--reuse-performance", "prior.json"],
+             "requires commit --performance-only"),
+            (["--performance-only", "--reuse-performance", "prior.json"], "require --results-dir"),
+        ):
+            with (self.subTest(options=options), contextlib.redirect_stderr(io.StringIO()) as errors,
+                  self.assertRaises(SystemExit) as exit):
+                parse_args(["commit", *options])
+            self.assertEqual(exit.exception.code, 2)
+            self.assertIn(message, errors.getvalue())
+        _, args = parse_args(["commit", "--performance-only", "--reuse-performance", "prior.json",
+                              "--results-dir", "shared results"])
+        self.assertTrue(args.performance_only)
+        self.assertEqual(args.results_dir, "shared results")
+        self.assertEqual(args.reuse_performance, "prior.json")
+
     def test_cpu_tests_build_compiles_test_and_benchmark_targets_without_execution(self):
         commands = selected('runner build')
         self.assertEqual(len(commands), 1)

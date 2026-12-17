@@ -15,7 +15,7 @@ from component_performance_peak_compare import (
     comparison, parse_json, read_json, validate_compatibility, validate_reference,
     validate_reference_case,
 )
-from performance_evidence import publish_report, sha256, source_identity
+from performance_evidence import ordinary_build_settings, publish_report, sha256, source_identity
 
 REFERENCE = REPO_ROOT / "benchmarks/component_performance_reference.json"
 PROTOCOL = {
@@ -357,12 +357,12 @@ def build_environment():
     }
 
 
-def prepare(directory, cases, *, calibration=False, run_directory=None, provisional_profiles=None, training=None):
+def prepare(directory, cases, *, calibration=False, run_directory=None, training=None):
     """Prepare all available selected targets before launching any timer."""
     cases = tuple(cases)
     if not cases or len(cases) != len(set(cases)) or any(case not in CASES for case in cases):
         raise ValueError("Select known component cases exactly once.")
-    if training is not None and (not calibration or provisional_profiles is not None):
+    if training is not None and not calibration:
         raise ValueError("Component training requires calibration and a dedicated instrumented build.")
     directory = Path(directory).resolve()
     run_directory = directory if run_directory is None else Path(run_directory).resolve()
@@ -371,22 +371,27 @@ def prepare(directory, cases, *, calibration=False, run_directory=None, provisio
     directory.mkdir(parents=True, exist_ok=False)
     source = source_identity(excluded_dirs=(run_directory,))
     reference = Reference() if calibration else Reference.load()
-    binaries, builds, digests = {}, {}, {}
+    binaries, builds, settings, digests = {}, {}, {}, {}
     target_errors, preparation_errors = {}, {}
     try:
         environment = build_environment()
-        if not calibration and environment["local_build_overrides_present"]:
-            raise ValueError("Component acceptance requires standard build settings.")
+        if training is None and environment["local_build_overrides_present"]:
+            raise ValueError("Component timing requires standard build settings.")
     except CASE_ERRORS as error:
         preparation_errors = dict.fromkeys(cases, {"verdict": "unverified", "reason": diagnostic(str(error), directory)})
     else:
         for key in dict.fromkeys(CASES[case_id] for case_id in cases):
             package, target = key
             try:
-                binary, profile, identity = build_target(
-                    package, target, provisional_profiles=provisional_profiles, training=training,
-                )
-                builds[key] = {"target": target, "profile": profile, **identity}
+                binary, profile, identity = build_target(package, target, training=training)
+                build = {**identity, "target": target, "profile": profile}
+                if training is None:
+                    settings[key] = ordinary_build_settings(build, cargo_profile="bench", features=[])
+                else:
+                    pgo = identity["pgo"]
+                    settings[key] = {"lto": identity["lto"], "pgo": {"mode": pgo["mode"],
+                                                                     "settings": pgo["settings"]}}
+                builds[key] = build
                 digests[key] = None if key == CPU_TARGET else fixture_digest(key)
                 binaries[key] = binary
             except CASE_ERRORS as error:
@@ -427,10 +432,8 @@ def prepare(directory, cases, *, calibration=False, run_directory=None, provisio
             preparation_errors[case_id] = {"verdict": "unverified", "reason": diagnostic(str(error), location)}
             continue
         build = builds[key]
-        pgo = build["pgo"]
         inputs[case_id] = {
-            "workload": workload, "environment": {**environment, "profile": build["profile"],
-                                                  "pgo": {"mode": pgo["mode"], "settings": pgo["settings"]}},
+            "workload": workload, "environment": {**environment, "profile": build["profile"], **settings[key]},
             "protocol": dict(PROTOCOL), "artifact": build, "runner_sha256": runner_sha256,
         }
         prepared_files[case_id] = files

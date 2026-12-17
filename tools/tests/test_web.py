@@ -44,6 +44,8 @@ CALLER_SETTINGS = {
     "NO_COLOR": "false",
     "RUSTFLAGS": "-C debuginfo=1",
     "CARGO_ENCODED_RUSTFLAGS": "caller flags",
+    "CARGO_PROFILE_RELEASE_LTO": "thin",
+    "CARGO_PROFILE_RELEASE_OPT_LEVEL": "1",
     "TRUNK_CONFIG": "unrelated.toml",
     "TRUNK_BUILD_EXAMPLE": "unrelated_worker",
     "TRUNK_BUILD_FEATURES": "unrelated-feature",
@@ -108,26 +110,48 @@ RECORD_CARGO = dedent("""\
             "disks": [{"id": "board", "filename": "board.adf", "sha256": sha256(contents).hexdigest()}],
         }), encoding="utf-8")
 """)
+RECORDED_COMPILER = "rustc 1.100.0-nightly (fixture)"
+RECORD_RUSTC = dedent(f"""\
+    import os
+    import sys
+
+    assert sys.argv[1:] == ["-vV"]
+    assert os.environ["RUSTUP_TOOLCHAIN"] == "nightly"
+    print({RECORDED_COMPILER!r})
+    print("host: synthetic-host")
+    print("LLVM version: 23.0.0")
+""")
 RECORD_CALLER = dedent("""\
     import json
     import os
     from pathlib import Path
     import runpy
+    import subprocess
     import sys
 
     launcher, record, *arguments = sys.argv[1:]
     sys.argv = [launcher, *arguments]
+    original_run = subprocess.run
+
+    def run(command, **options):
+        if command[0] == "rustc":
+            compiler = Path(launcher).parents[1] / "fixture_rustc.py"
+            command = [sys.executable, str(compiler), *command[1:]]
+        return original_run(command, **options)
+
+    subprocess.run = run
 
     directory = Path.cwd().resolve()
     environment = dict(os.environ)
     try:
         runpy.run_path(launcher, run_name="__main__")
     finally:
-        Path(record).write_text(json.dumps({
-            "directory": str(directory),
-            "directory_unchanged": Path.cwd().resolve() == directory,
-            "environment_unchanged": os.environ == environment,
-        }), encoding="utf-8")
+        if record:
+            Path(record).write_text(json.dumps({
+                "directory": str(directory),
+                "directory_unchanged": Path.cwd().resolve() == directory,
+                "environment_unchanged": os.environ == environment,
+            }), encoding="utf-8")
 """)
 
 
@@ -245,6 +269,7 @@ class WebLauncherContracts(unittest.TestCase):
                 child.chmod(0o755)
         (self.repo / "build").write_text(RECORD_TRUNK, encoding="utf-8")
         (self.repo / "run").write_text(RECORD_CARGO, encoding="utf-8")
+        (self.repo / "fixture_rustc.py").write_text(RECORD_RUSTC, encoding="utf-8")
 
     def invocation(self, arguments, *, status=0, record_caller=False):
         keys = {*CALLER_SETTINGS, *EXPECTED_SETTINGS, "WEB_TEST_SENTINEL", "CARGO_TARGET_DIR",
@@ -261,10 +286,8 @@ class WebLauncherContracts(unittest.TestCase):
         )
         self.trunk_record.unlink(missing_ok=True)
         self.cargo_record.unlink(missing_ok=True)
-        command = [sys.executable, str(self.launcher), *map(str, arguments)]
-        if record_caller:
-            command = [sys.executable, "-c", RECORD_CALLER, str(self.launcher),
-                       str(self.caller_record), *map(str, arguments)]
+        record = str(self.caller_record) if record_caller else ""
+        command = [sys.executable, "-c", RECORD_CALLER, str(self.launcher), record, *map(str, arguments)]
         return command, {"cwd": self.caller, "env": env, "text": True, "encoding": "utf-8"}
 
     def invoke(self, arguments, **options):
@@ -274,7 +297,7 @@ class WebLauncherContracts(unittest.TestCase):
     def child_record(self):
         return json.loads(self.trunk_record.read_text(encoding="utf-8"))
 
-    def assert_application_build(self, child, destination, *, features=None):
+    def assert_application_build(self, child, destination, *, features=None, lto="off"):
         self.assertEqual(child["directory"], str(self.repo))
         expected_dist = Path(child["arguments"][4])
         self.assertEqual(expected_dist.name, "site")
@@ -286,9 +309,36 @@ class WebLauncherContracts(unittest.TestCase):
         self.assertEqual(child["arguments"], [*expected, str(self.repo / "crates/gui/index.html")])
         environment = child["environment"]
         self.assertEqual({name: environment[name] for name in EXPECTED_SETTINGS}, EXPECTED_SETTINGS)
-        for setting in CALLER_SETTINGS.keys() - EXPECTED_SETTINGS.keys() - {"AMIGA_WEB_PACKAGE"}:
+        self.assertEqual(environment["CARGO_PROFILE_RELEASE_LTO"], lto)
+        self.assertEqual(environment["CARGO_PROFILE_RELEASE_OPT_LEVEL"], "3")
+        applicable_settings = EXPECTED_SETTINGS.keys() | {
+            "AMIGA_WEB_PACKAGE", "CARGO_PROFILE_RELEASE_LTO", "CARGO_PROFILE_RELEASE_OPT_LEVEL",
+        }
+        for setting in CALLER_SETTINGS.keys() - applicable_settings:
             self.assertIsNone(environment[setting])
         self.assertEqual(environment["WEB_TEST_SENTINEL"], "caller value")
+
+    def assert_build_record(self, site, *, module="index.wasm", lto="off", features=()):
+        record = json.loads((site / ".amiga-web-build").read_text(encoding="utf-8"))
+        digest = sha256((site / module).read_bytes()).hexdigest()
+        self.assertEqual(record, {
+            "profile": "release",
+            "opt_level": "3",
+            "lto": lto,
+            "pgo": {
+                "mode": "off",
+                "profile_sha256": None,
+                "settings": {
+                    "compiler": f"{RECORDED_COMPILER}\nLLVM version: 23.0.0",
+                    "target": "wasm32-unknown-unknown",
+                    "rustflags": EXPECTED_SETTINGS["RUSTFLAGS"],
+                    "build_std": EXPECTED_SETTINGS["CARGO_UNSTABLE_BUILD_STD"],
+                },
+            },
+            "features": list(features),
+            "local_overrides": True,
+            "wasm": {module: digest},
+        })
 
     def assert_package_build(self, child, game, *, receipt=False):
         environment = child["environment"]
@@ -327,6 +377,7 @@ class WebLauncherContracts(unittest.TestCase):
                 self.assertEqual((directory / "index.wasm").read_bytes(), self.demo_disk)
                 self.assertIn("index.wasm", (directory / "index.js").read_text())
                 self.assertIn("index.js", (directory / "machine_worker.js").read_text())
+                self.assert_build_record(directory)
         caller = json.loads(self.caller_record.read_text(encoding="utf-8"))
         self.assertEqual(caller, {"directory": str(self.caller), "directory_unchanged": True,
                                   "environment_unchanged": True})
@@ -349,6 +400,7 @@ class WebLauncherContracts(unittest.TestCase):
                 self.assertEqual(evidence["disks"], [{"id": "board", "filename": "board.adf",
                                                      "sha256": sha256(content).hexdigest()}])
                 self.assertEqual(evidence["module_sha256"], sha256(content).hexdigest())
+                self.assert_build_record(self.distribution, features=("fps-benchmark",))
 
     def test_engine_build_uses_explicit_config_and_example_without_packing_a_game(self):
         self.install_recording_children()
@@ -360,9 +412,22 @@ class WebLauncherContracts(unittest.TestCase):
         self.assertEqual(child["arguments"][:4], ["--release", "--locked", "--no-sri", "--dist"])
         self.assertEqual(child["arguments"][5:], ["--config", str(config), "--example", "engine"])
         self.assertIsNone(child["environment"]["AMIGA_WEB_PACKAGE"])
+        self.assertEqual(child["environment"]["CARGO_PROFILE_RELEASE_LTO"], "off")
+        self.assertEqual(child["environment"]["CARGO_PROFILE_RELEASE_OPT_LEVEL"], "3")
         self.assertTrue((self.distribution / "gui_bg.wasm").is_file())
         self.assertFalse((self.distribution / "index.wasm").exists())
         self.assertFalse(self.cargo_record.exists())
+        self.assert_build_record(self.distribution, module="gui_bg.wasm")
+
+    def test_observation_build_uses_ordinary_release_with_player_observers(self):
+        self.install_recording_children()
+        features = "browser-test-observation"
+        result = self.invoke(["build", "--output", self.distribution, "--features", features])
+        self.assertEqual(result.returncode, 0, result.stderr)
+        child = self.child_record()
+        self.assert_application_build(child, self.distribution, features=features)
+        self.assert_package_build(child, self.demo)
+        self.assert_build_record(self.distribution, features=(features,))
 
     def test_concurrent_selected_builds_publish_their_own_input_and_site(self):
         self.install_recording_children()
@@ -391,10 +456,12 @@ class WebLauncherContracts(unittest.TestCase):
                 self.assertEqual(process.returncode, 0, stderr)
                 self.assertTrue(stdout.endswith(f"{output}\n"))
                 self.assertEqual((output / "index.wasm").read_bytes(), contents)
+                self.assert_build_record(output)
 
     def test_failed_requests_withhold_prior_site_and_preserve_build_status(self):
         self.install_recording_children()
         self.assertEqual(self.invoke(["build", "--output", self.distribution]).returncode, 0)
+        build_record = (self.distribution / ".amiga-web-build").read_bytes()
         cases = [
             (["serve", "missing game"], 0, 1, "Game directory does not exist", False),
             (["serve", str(self.game)], 0, 17, "board.adf", False),
@@ -409,6 +476,7 @@ class WebLauncherContracts(unittest.TestCase):
                 self.assertIn(text, result.stderr)
                 self.assertEqual(self.trunk_record.exists(), trunk_started)
                 self.assertEqual((self.distribution / "index.wasm").read_bytes(), self.demo_disk)
+                self.assertEqual((self.distribution / ".amiga-web-build").read_bytes(), build_record)
 
     def test_local_server_serves_the_completed_final_site_with_isolation_headers(self):
         self.install_recording_children()
@@ -416,7 +484,7 @@ class WebLauncherContracts(unittest.TestCase):
         self.disk.write_bytes(contents)
         command, options = self.invocation([
             "serve", "../Library outside checkout/Distinct game", "--port", "0",
-            "--output", "../site output", "--features", "final",
+            "--output", "../site output", "--final",
         ])
         with subprocess.Popen(command, **options, stdout=subprocess.PIPE,
                               stderr=subprocess.DEVNULL) as process:
@@ -425,8 +493,9 @@ class WebLauncherContracts(unittest.TestCase):
                 url = process.stdout.readline().strip()
                 self.assertTrue(url.startswith("http://127.0.0.1:"), url)
                 child = self.child_record()
-                self.assert_application_build(child, self.distribution, features="final")
+                self.assert_application_build(child, self.distribution, features="final", lto="fat")
                 self.assert_package_build(child, self.game)
+                self.assert_build_record(self.distribution, lto="fat", features=("final",))
                 with urlopen(url + "index.wasm", timeout=5) as response:
                     self.assertEqual(response.headers["Cross-Origin-Opener-Policy"], "same-origin")
                     self.assertEqual(response.headers["Cross-Origin-Embedder-Policy"], "require-corp")
@@ -439,7 +508,7 @@ class WebLauncherContracts(unittest.TestCase):
         result = self.invoke([])
         self.assertEqual(result.returncode, 0)
         self.assertIn("usage: python tools/web.py", result.stdout)
-        for arguments in (["invalid"], ["build", "first", "second"]):
+        for arguments in (["invalid"], ["build", "first", "second"], ["build", "--features", "final"]):
             result = self.invoke(arguments)
             self.assertEqual(result.returncode, 2, result.stderr)
             self.assertFalse(self.trunk_record.exists())

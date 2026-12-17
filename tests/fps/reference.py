@@ -3,7 +3,9 @@
 import hashlib
 import json
 
-from .execution import positive_number
+from performance_evidence import ordinary_build_settings
+
+from .execution import LOCAL_OVERRIDES_REASON, positive_number
 
 TOLERANCE = 0.05
 UNIT = "fields/s"
@@ -36,12 +38,32 @@ def invalid_constant(value):
     raise ValueError(f"The peak FPS reference contains an invalid JSON value {value}.")
 
 
-def compatibility(inputs, *, timed=True):
-    settings = {key: value for key, value in inputs.items() if key != "artifact"}
-    pgo = inputs.get("artifact", {}).get("pgo")
-    if timed and pgo is not None:
-        settings["pgo"] = {"mode": pgo["mode"], "settings": pgo["settings"]}
+def validate_build(inputs):
+    build = inputs.get("build")
+    artifact = inputs.get("artifact")
+    settings = fps_build_settings(build, artifact, inputs.get("platform"))
+    if "native_support" in inputs or "native_support" in artifact:
+        projected = inputs.get("native_support")
+        if not isinstance(projected, dict):
+            raise ValueError("The benchmark result lacks Native Engine support settings.")
+        support = fps_build_settings(projected.get("build"), artifact.get("native_support"), "native")
+        if projected.get("platform") != "native" or any(projected.get(key) != value for key, value in support.items()):
+            raise ValueError("The Native Engine support settings differ from its artifact receipt.")
     return settings
+
+
+def fps_build_settings(build, artifact, platform):
+    if not isinstance(build, dict) or build.get("profile") != "release" or platform not in ("browser", "native"):
+        raise ValueError("The benchmark result lacks FPS release build settings.")
+    if build.get("local_overrides"):
+        raise ValueError(LOCAL_OVERRIDES_REASON)
+    return ordinary_build_settings(artifact, cargo_profile="release", features=build.get("features"),
+                                   browser=platform == "browser")
+
+
+def compatibility(inputs):
+    settings = validate_build(inputs)
+    return {**{key: value for key, value in inputs.items() if key != "artifact"}, **settings}
 
 
 def validate_approval(case_id, record):
@@ -57,12 +79,13 @@ def validate_approval(case_id, record):
 
 def compare(case_id, result, record, reference_digest):
     try:
+        compatible_inputs = compatibility(result["inputs"])
         validate_approval(case_id, record)
     except ValueError as error:
         result.update(verdict="unverified", reason=str(error))
         return
     result["reference"] = {**record, "file_sha256": reference_digest}
-    if record.get("inputs") != compatibility(result["inputs"]) or not isinstance(record.get("runtime"), dict):
+    if record.get("inputs") != compatible_inputs or not isinstance(record.get("runtime"), dict):
         result.update(verdict="unverified", reason=f"{case_id} peak FPS reference inputs are incompatible.")
         return
     if record["runtime"] != result["runtime"]:

@@ -1,7 +1,9 @@
 """Install Verify and its FPS package in a fixture checkout."""
 
+import json
 import shutil
 
+from tools.web import OUTPUT_MARKER
 from fps import execution, field_trace, observations, peak as runner_peak, selection
 
 from . import ROOT
@@ -47,12 +49,32 @@ FPS_CASES = (
 
 NS = field_trace.SECOND_NS
 SOURCE = {"revision": "a" * 40, "worktree_sha256": "b" * 64, "dirty": True}
-PROFILE_SHA256 = "c" * 64
+NATIVE_COMPILER = {"release": "fixture release", "commit-hash": "fixture hash", "LLVM version": "fixture LLVM"}
+CARGO_PROFILE = {"opt_level": "3"}
 
 
-def native_build_artifact(executable, *, profile_sha256=PROFILE_SHA256):
-    pgo = {"profile_sha256": profile_sha256, "mode": "profile-use", "settings": {"target": "fixture-target"}}
-    return executable, {"sha256": execution.sha256(executable), "cargo_lock_sha256": "d" * 64, "pgo": pgo}
+def native_build_artifact(executable=None, *, features=()):
+    pgo = {"profile_sha256": None, "mode": "off", "settings": {
+        "target": "x86_64-pc-windows-msvc", "compiler": NATIVE_COMPILER, "lto": "off",
+        "artifact": {"cargo_profile": "release", "features": list(features)},
+    }}
+    digest = execution.sha256(executable) if executable is not None else "a" * 64
+    return executable, {"sha256": digest, "cargo_lock_sha256": "d" * 64,
+                        "profile": dict(CARGO_PROFILE), "lto": "off", "pgo": pgo}
+
+
+def browser_build_artifact(*, features=()):
+    return {"files": {"test.wasm": "b" * 64}, "lto": "off", "profile": "release", "opt_level": "3",
+            "features": list(features), "pgo": {"mode": "off", "profile_sha256": None, "settings": {
+                "target": "wasm32-unknown-unknown", "compiler": "fixture browser compiler",
+            }}}
+
+
+def write_browser_build(directory):
+    receipt = browser_build_artifact()
+    del receipt["files"]
+    receipt["wasm"] = {file.name: execution.sha256(file) for file in directory.glob("*.wasm")}
+    (directory / OUTPUT_MARKER).write_text(json.dumps(receipt), encoding="utf-8")
 
 
 def case(name):
@@ -117,10 +139,14 @@ def mixed_game(rate):
 def prepared_with(cases, directory, *, references=None):
     setups = {}
     for item in cases:
+        features = [execution.GAME_FEATURE] if item.group == "game" else []
         inputs = {"protocol": dict(field_trace.PROTOCOL), "launch_mode": runner_peak.launch_mode(item),
-                  "artifact": {"sha256": "binary"}}
+                  "platform": item.platform, "build": {"profile": "release", "features": features}}
         if item.platform == "browser":
             inputs["browser"] = {"version": "fixture-browser"}
+            inputs["artifact"] = browser_build_artifact(features=features)
+        else:
+            inputs["artifact"] = native_build_artifact(features=features)[1]
         setups[item] = runner_peak.CaseSetup(directory / "executable", None, None, inputs)
     return runner_peak.Prepared(directory, SOURCE, execution.Settings(directory / "private.rom", None, None),
                           setups, cases, references, {case.suite: "synthetic digest" for case in cases})

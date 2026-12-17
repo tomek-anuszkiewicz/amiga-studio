@@ -67,8 +67,8 @@ suites.
 
 ## Prepare the host
 
-- For native cases, use the Windows MSVC toolchain qualified for the stored
-  compiler profile. The verifier builds the engine examples and builds the
+- For native cases, use the Windows MSVC toolchain. The verifier builds the
+  engine examples and builds the
   native Game executable with the `fps-benchmark` feature.
   [Engine examples](../../crates/machine_loop/Cargo.toml)
 - For browser cases, install the nightly Rust toolchain, Trunk, Playwright and a Chromium
@@ -125,13 +125,11 @@ settings and launch environment. It applies the inclusive ±5% band in fields
 per second. `compare` validates the saved observations and calculates the peak
 again using the same acceptance checks.
 
-Windows MSVC Engine and Game builds use a qualified profile for profile-guided
-optimization (PGO). The native rows in the benchmark references record the
-approved PGO rates and the optimization mode and build settings required for
-comparison. A build with a stored or provisional profile can use those rows
-when its settings match. The report records the executable, lockfile and
-profile digests and the effective Cargo settings so the verifier can identify
-the measured build and determine when to repeat an observation.
+Ordinary Engine and Game builds use LTO and PGO off on Native and Browser.
+Each reference row records the build settings that a measurement must match.
+The report identifies the executable or Wasm, the lockfile and the effective
+build settings. A local override or missing build evidence leaves the
+comparison unverified.
 
 Each command writes a new `fps.json` in a unique directory under
 `.agent/tmp/fps/`. Pass `--results-dir DIR` to `measure` or `check` to put the

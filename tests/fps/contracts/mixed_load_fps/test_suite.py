@@ -10,7 +10,7 @@ from unittest.mock import patch
 
 from kickstarts.rom_checksum_fixture import ALTERED_ROM, MATCHING_ROM, write_manifest
 
-from contracts.fixtures import PROFILE_SHA256, SOURCE, case, mixed_game, native_build_artifact, prepared_with
+from contracts.fixtures import SOURCE, browser_build_artifact, case, mixed_game, native_build_artifact, prepared_with, write_browser_build
 from fps import execution, field_trace, observations, peak, reference, selection
 from fps.mixed_load_fps import suite
 
@@ -42,8 +42,8 @@ class MixedLoadFpsTests(unittest.TestCase):
         self.assertEqual(record["inputs"]["workload"]["boot_mode"], "library-start-df0")
 
         inputs = {**record["inputs"], "workload": workload}
-        pgo = inputs.pop("pgo")
-        inputs["artifact"] = {"pgo": {**pgo, "profile_sha256": PROFILE_SHA256}}
+        inputs.pop("pgo", None)
+        inputs["artifact"] = native_build_artifact(features=(execution.GAME_FEATURE,))[1]
         manual_record = manual_boot_reference(record, inputs)
         prepared = prepared_with((item,), directory, references={item.id: manual_record})
         prepared.setups[item] = peak.CaseSetup(directory / "candidate.exe", adf, None, inputs)
@@ -86,7 +86,7 @@ class MixedLoadFpsTests(unittest.TestCase):
             self.assertIsNone(result["inputs"])
             self.assertIsNone(result["peak"])
             self.assertIn(engine, prepared.setups)
-            engine_build.assert_called_once_with(provisional_profiles=None, training=None)
+            engine_build.assert_called_once_with(training=None)
             game_build.assert_not_called()
 
     def test_browser_package_reports_a_peak_and_rejects_a_manual_reference(self):
@@ -99,7 +99,8 @@ class MixedLoadFpsTests(unittest.TestCase):
         self.assertEqual(record["inputs"]["workload"]["boot_mode"], "package-start-df0")
         adf, workload, _ = peak.case_workload(item, settings)
         self.assertEqual(workload["boot_mode"], execution.BROWSER_PACKAGE_BOOT_MODE)
-        inputs = {**record["inputs"], "workload": workload}
+        inputs = {**record["inputs"], "workload": workload,
+                  "artifact": browser_build_artifact(features=(execution.GAME_FEATURE,))}
         manual_record = manual_boot_reference(record, inputs)
         prepared = prepared_with((item,), directory, references={item.id: manual_record})
         prepared.setups[item] = peak.CaseSetup(directory / "dist", adf, None, inputs)
@@ -144,6 +145,7 @@ class MixedLoadFpsTests(unittest.TestCase):
         dist = root / "dist"
         dist.mkdir()
         (dist / "test.wasm").write_bytes(b"fixture executable")
+        write_browser_build(dist)
         mixed_game_case, floppy_read, floppy_write, floppy_engine = map(
             case, ("MX-FPS-04", "FL-FPS-04", "FL-FPS-08", "FL-FPS-03"),
         )
@@ -209,6 +211,7 @@ class MixedLoadFpsTests(unittest.TestCase):
             dist.mkdir()
             (dist / f"{target.module}_bg.wasm").write_bytes(b"compiled sample")
             (dist / "index.html").write_bytes(b"fixture launcher")
+            write_browser_build(dist)
 
         digest = execution.web_build(dist, target, root=root, execute=build)
         self.assertEqual(digest, execution.sha256(dist / f"{target.module}_bg.wasm"))

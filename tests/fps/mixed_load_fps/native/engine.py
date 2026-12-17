@@ -10,7 +10,7 @@ import tempfile
 import time
 
 from tools.artifacts.verification_case_report import run_reported
-from tools.native_pgo import prepare_native_pgo
+from tools.native_pgo import prepare_native_build
 from tools.repository import REPO_ROOT
 
 from ...execution import SAMPLE_TIMEOUT, build_native, command, local_build_overrides, native_artifact, native_build_command
@@ -19,8 +19,8 @@ NATIVE_MIXED_LOAD_FPS_WORKER = "--_native-mixed-load-fps"
 PACKAGE, KIND, EXAMPLE = "machine_loop", "example", "mixed_load_fps"
 
 
-def build_example(*, provisional_profiles=None, training=None):
-    return build_native(PACKAGE, KIND, EXAMPLE, provisional_profiles=provisional_profiles, training=training)
+def build_example(*, training=None):
+    return build_native(PACKAGE, KIND, EXAMPLE, training=training)
 
 
 def measure(executable, *, env=None):
@@ -41,9 +41,9 @@ def read_metrics(output, mode):
 
 def run(arguments, archive, *, report_artifact=False):
     archive.phase("build", arguments=arguments)
-    pgo = prepare_native_pgo(REPO_ROOT, package=PACKAGE, kind=KIND, name=EXAMPLE, cargo_profile="release")
-    build = subprocess.run([*native_build_command(PACKAGE, KIND, EXAMPLE, ()), "--target", pgo.target],
-                           cwd=REPO_ROOT, env=pgo.environment, capture_output=True, text=True, encoding="utf-8",
+    settings = prepare_native_build(REPO_ROOT, package=PACKAGE, kind=KIND, name=EXAMPLE, cargo_profile="release")
+    build = subprocess.run([*native_build_command(PACKAGE, KIND, EXAMPLE, ()), "--target", settings.target],
+                           cwd=REPO_ROOT, env=settings.environment, capture_output=True, text=True, encoding="utf-8",
                            errors="replace")
     if build.returncode and local_build_overrides():
         print(f"FPS build exited {build.returncode} with local release overrides.", file=sys.stderr)
@@ -59,7 +59,7 @@ def run(arguments, archive, *, report_artifact=False):
             archive.record_error(error)
     if build.returncode:
         return build.returncode
-    executable, build_identity = native_artifact(build.stdout, pgo)
+    executable, build_identity = native_artifact(build.stdout, settings)
     if report_artifact:
         print(f"[INFO] Mixed Load FPS executable SHA-256: {build_identity['sha256']}", flush=True)
     if arguments[:1] in (["audit"], ["bench"]):

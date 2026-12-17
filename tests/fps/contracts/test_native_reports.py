@@ -1,7 +1,5 @@
 """Focused process and case adapter contracts for the reporting launchers."""
 
-import gzip
-import hashlib
 import json
 import os
 from pathlib import Path
@@ -40,20 +38,6 @@ class NativeReportsTests(unittest.TestCase):
         python = Path(sys.executable).resolve()
         cargo = fake_bin / ("cargo.exe" if os.name == "nt" else "cargo")
         shutil.copy2(python, cargo)
-        store = self.root / "tools/native_profiles"
-        store.mkdir()
-        profile = b"fixture compiler profile"
-        profile_sha256 = hashlib.sha256(profile).hexdigest()
-        (store / f"{profile_sha256}.profdata.gz").write_bytes(gzip.compress(profile))
-        (store / "manifest.json").write_text(json.dumps({"schema": 1, "profiles": [{
-            "format": "gzip", "size": len(profile), "sha256": profile_sha256, "qualified_builds": [{
-                "target": "fixture-target", "compiler": {
-                    "release": "fixture release", "commit-hash": "fixture hash", "LLVM version": "fixture LLVM",
-                }, "rustflags": ["-C", "fixture-stack"], "linker": None,
-                "artifact": {"package": "machine_loop", "kind": "example", "name": "mixed_load_fps",
-                             "cargo_profile": "release", "features": []},
-            }],
-        }]}), encoding="utf-8")
         (self.root / "Cargo.lock").write_text("fixture Cargo lock", encoding="utf-8")
         (self.root / "check").write_text(dedent("""\
             import json
@@ -77,12 +61,11 @@ class NativeReportsTests(unittest.TestCase):
                                     "--example", "mixed_load_fps", "--message-format=json",
                                     "--target", "fixture-target"]
             options = os.environ["CARGO_ENCODED_RUSTFLAGS"].split("\\x1f")
-            assert options[:3] == ["-C", "fixture-stack", "-C"]
-            profile = Path(options[3].removeprefix("profile-use="))
-            assert profile.read_bytes() == b"fixture compiler profile"
+            assert options == ["-C", "fixture-stack"]
+            assert os.environ["CARGO_PROFILE_RELEASE_LTO"] == "off"
             print(json.dumps({"reason": "compiler-artifact",
                               "target": {"name": "mixed_load_fps", "kind": ["example"]},
-                              "features": [],
+                              "features": [], "profile": {"opt_level": "3"},
                               "executable": os.environ["FIXTURE_NATIVE_PYTHON"]}))
             """), encoding="utf-8")
         (self.root / "bench").write_text(dedent("""\
@@ -143,9 +126,9 @@ class NativeReportsTests(unittest.TestCase):
         metrics = {"mode": "bench", "series_seconds": [1.5]}
         self.assertEqual((case["suite"], case["id"], case["outcome"], case["native"]),
                          ("machine_loop", "mixed_load_fps", "passed", metrics))
-        self.assertEqual(case["build"]["pgo"]["mode"], "profile-use")
-        self.assertEqual(case["build"]["pgo"]["profile_sha256"],
-                         hashlib.sha256(b"fixture compiler profile").hexdigest())
+        self.assertEqual(case["build"]["pgo"]["mode"], "off")
+        self.assertEqual(case["build"]["profile"], {"opt_level": "3"})
+        self.assertIsNone(case["build"]["pgo"]["profile_sha256"])
         self.assertEqual(case["build"]["sha256"], execution.sha256(Path(sys.executable)))
         self.assertEqual(case["displayed_series"][0]["fields_per_second"], 80.0)
         native_output = ("series=1 fields=120 seconds=1.5 ms_per_field=12.5 fields_per_second=80\n"
@@ -160,6 +143,7 @@ class NativeReportsTests(unittest.TestCase):
             "reason": "compiler-artifact",
             "target": {"name": "mixed_load_fps", "kind": ["example"]},
             "features": [],
+            "profile": {"opt_level": "3"},
             "executable": sys.executable,
         })
         self.assertEqual((rows[-1]["exit_code"], rows[-1]["evidence"]), (0, "recorded"))
@@ -197,7 +181,8 @@ class NativeReportsTests(unittest.TestCase):
             encoding="utf-8").splitlines()]
         [case] = [row for row in rows if row["event"] == "case_finished"]
         self.assertEqual(case["native"], {"mode": "audit", "series_seconds": []})
-        self.assertEqual(case["build"]["pgo"]["mode"], "profile-use")
+        self.assertEqual(case["build"]["pgo"]["mode"], "off")
+        self.assertEqual(case["build"]["profile"], {"opt_level": "3"})
 
     def test_native_mixed_load_fps_worker_forwards_help_without_recording_a_measurement(self):
         command, env = self.prepare_mixed_load_fps_worker()

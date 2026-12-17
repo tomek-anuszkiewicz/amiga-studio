@@ -174,13 +174,6 @@ def run_verification(parser, args, started, archive=None):
                 print("[PLAN] Require matching ordinary commit results before benchmark preparation.")
                 if args.reuse_performance:
                     print(f"[PLAN] Revalidate retained performance report: {args.reuse_performance}")
-                if args.recheck_pgo:
-                    print(f"[PLAN] Train or reuse a provisional native PGO profile and measure only the valid native "
-                          f"slowdowns in {args.recheck_pgo}.")
-                    return 0
-                if args.verify_pgo:
-                    print(f"[PLAN] Verify the full selection and native release builds with the provisional profile "
-                          f"retained for {args.verify_pgo}.")
             preview(cases, calibration=calibration, pending=commit and args.ordinary_only)
         return 0
     if any(phase == NATIVE_APPLICATIONS and not commands for phase, commands in phases):
@@ -232,19 +225,16 @@ def execute_commit(args, phases, results_dir, cases, started, archive):
     outputs = (*handoff.ordinary_outputs(directory), directory / RESULTS_FOLDER)
     selection = handoff.schedule(phases)
     if args.performance_only:
-        reports = {option: (REPO_ROOT / path).resolve() for option, path in (
-            ("reuse", args.reuse_performance), ("recheck_pgo", args.recheck_pgo), ("verify_pgo", args.verify_pgo),
-        ) if path is not None}
+        reuse = (REPO_ROOT / args.reuse_performance).resolve() if args.reuse_performance else None
         try:
             ordinary, evidence = handoff.read_success(REPO_ROOT, directory, selection, args.no_coverage)
             source = ordinary["source"]
         except (OSError, ValueError, KeyError, TypeError) as error:
-            code = run_performance(directory, cases, archive, **reports,
+            code = run_performance(directory, cases, archive, reuse=reuse,
                                    blocked=f"Cannot use ordinary commit results: {error}")
         else:
-            code = run_performance(directory, cases, archive, ordinary=evidence, candidate=source, **reports)
-        operation = "native PGO targeted recheck (diagnostic)" if args.recheck_pgo else "commit verification"
-        print(f"{result_label(code == 0)} {operation}")
+            code = run_performance(directory, cases, archive, ordinary=evidence, candidate=source, reuse=reuse)
+        print(f"{result_label(code == 0)} commit verification")
         return code
 
     source = handoff.snapshot(REPO_ROOT, outputs)

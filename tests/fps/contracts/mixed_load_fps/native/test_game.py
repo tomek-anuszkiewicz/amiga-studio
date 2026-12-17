@@ -30,7 +30,8 @@ class MixedLoadFpsTests(unittest.TestCase):
         raw = {**game_run(), "boot_mode": execution.NATIVE_LIBRARY_BOOT_MODE}
         runner = prepared_with([game], root)
         runner.settings = settings
-        runner.setups[game] = peak.CaseSetup(root / "fixture.exe", adf, None, {"adf_sha256": execution.sha256(adf)})
+        inputs = {**runner.evidence_inputs(game), "workload": {"adf_sha256": execution.sha256(adf)}}
+        runner.setups[game] = peak.CaseSetup(root / "fixture.exe", adf, None, inputs)
 
         def launch(command, *, env, **_):
             self.assertEqual(command, [str(root / "fixture.exe")])

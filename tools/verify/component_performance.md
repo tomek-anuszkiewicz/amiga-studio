@@ -44,13 +44,10 @@ since the start of observation, its execution duration and its verified units.
 The wall time and execution duration are in nanoseconds. The first batch starts
 at wall time zero. Each later batch starts at the preceding batch's end.
 
-`measure` records valid timing evidence from the Windows MSVC build using a
-qualified profile for profile-guided optimization (PGO). `check` uses the
-approved Windows MSVC readings and each row's acceptance band. The rows
-record the optimization mode and build settings required for comparison, so
-builds with a stored or provisional profile can use the same reference when
-their settings match. The report records the Cargo settings and the executable,
-lockfile and profile digests to identify the measured build.
+`measure` records valid timing evidence from the ordinary Windows MSVC bench
+build, with LTO and PGO off. `check` uses the approved readings and each row's
+acceptance band. The rows record the build settings required for comparison.
+The report identifies the executable, lockfile and effective Cargo settings.
 [Component performance reference](../../benchmarks/component_performance_reference.json)
 
 `compare` repeats the comparison from the saved trace and workload without

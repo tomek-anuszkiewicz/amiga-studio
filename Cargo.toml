@@ -111,13 +111,16 @@ match_same_arms = "allow"
 collapsible_if = "allow"
 collapsible_else_if = "allow"
 
-# Project-specific override: hot ALU and CCR routines require #[inline(always)]
-inline_always = "allow"
+[profile.release]
+lto = "off"
+
+[profile.bench]
+lto = "off"
 
 [profile.test]
 opt-level = 0
 
-# Optimized silicon verification retains development-time runtime checks.
+# Silicon verification keeps runtime checks and inherits the ordinary release optimization settings.
 [profile.verification]
 inherits = "release"
 debug = true

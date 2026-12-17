@@ -62,39 +62,35 @@ requires milestone checks, those checks finish before timing. The workflow
 identifies the candidate, ordinary results and reviews that authorize this
 handoff. It reports success after both phases pass.
 
-Windows MSVC release benchmarks use a qualified LLVM profile for
-profile-guided optimization (PGO) and record its digest with the executable
-identity. The verifier completes the independent cases
-when a result falls outside its band. In the completed report it identifies
-valid native FPS strictly below the lower bound and component time strictly
-above the upper bound. These observations can inform the agent's decision to
-refresh the profile. Faster out-of-band results still fail. Invalid timing,
-invalid workloads and incompatible references provide no valid slowdown.
+Link-time optimization (LTO) and profile-guided optimization (PGO) are off
+for ordinary Native and Browser applications and for the builds used in
+testing and performance verification. Performance benchmarks use Cargo's
+ordinary release or bench profile. The Browser observation build also keeps
+LTO and PGO off. The silicon verification profile retains its runtime checks.
+Ordinary applications and benchmarks retain the Chip RAM DMA checks.
 
-The standard commit invocation returns its measured verdict and leaves the
-refresh decision to the agent. If the agent chooses a refresh, an explicit
-recovery trains the affected groups once for the same candidate using the
-full native workload recipe. It rebuilds with the provisional profile and
-measures only the cases whose valid native results were too slow. The targeted
-recheck uses the same approved references and reports whether those cases
-recovered.
+The application launcher offers Final on both platforms through `--final`.
+Final enables FatLTO and the Cargo `final` feature, which compiles out the Chip
+RAM DMA checks at the same points in the clock sequence. Native Final targets
+Windows MSVC. Each invocation builds instrumented workloads with FatLTO and
+runs the six native Engine, three native Game and 53 component cases in
+`full-native-62`. It validates each case and its counters, merges the counters
+with the matching LLVM tool and builds Studio with the merged profile. The
+training and final builds record the compiler, target, linker, source and
+applicable features, plus the profile and executable digests. Browser Final
+uses FatLTO and PGO off. Its packaged WebAssembly comes from the optimized
+Player build.
 
-Full acceptance of a provisional profile still requires evidence for the
-entire selection and the affected native release builds. Recheck cases whose
-inputs changed, including Native Engine and Game when their executable changes
-and Browser Mixed Load Engine when its native support executable changes.
-Retain earlier evidence when its measured inputs still agree. Keep the
-provisional profile isolated until the selected delivery workflow confirms
-the required evidence.
+Keep finished Final applications outside the test and benchmark selections.
+The Windows GNU and Browser Docker exports use ordinary release settings
+with LTO and PGO off. The exported applications retain the Chip RAM DMA
+checks and undergo startup smoke checks.
 
-When Windows MSVC settings have no compatible active profile, standalone
-training produces a provisional profile from the full native workload recipe.
-Qualification builds every supported native artifact with that profile and
-records the source, compiler, artifact and profile identities. Explicit
-installation checks that the evidence and candidate still match before
-selecting the profile for normal release builds. Full commit verification
-remains pending until its required checks and reference comparisons pass.
-[Standalone profile qualification](../../../../tools/verify/README.md#qualify-and-activate-a-native-pgo-profile)
+The verifier completes independent cases when a result falls outside its
+band. The completed report identifies valid native FPS strictly below the
+lower bound and component time strictly above the upper bound. Faster
+out-of-band results still fail. Invalid timing, invalid workloads and
+incompatible references provide no valid slowdown.
 
 A component case warms up for 250 ms and observes one continuous interval of
 2.5 seconds. For every verified batch boundary, use the first boundary at least
@@ -111,12 +107,12 @@ comparison requires an approved reference with compatible workloads, units,
 protocol and execution settings. Component reports can record the benchmark
 source fingerprint as evidence. Eligibility for reference comparison follows
 the workload checks and does not require the source fingerprint to match.
-The approved Windows MSVC measurements are recorded in the existing FPS
-and component reference files. The FPS files also contain the approved browser
-measurements. Focused acceptance and the complete verifier use the same files
-for both stored and provisional profiles. A native reference requires
-compatible PGO build settings. The recorded profile digest identifies the
-profile that produced the observation for evidence reuse.
+The FPS and component reference files hold the approved ordinary measurements.
+Focused acceptance and the complete verifier use the same files. Build
+records identify effective LTO and PGO settings for each artifact. Local build
+overrides or missing build evidence leave timing unverified. A change to the
+Native Engine executable used by Browser Mixed Load Engine requires a fresh
+guest-state comparison.
 
 The bands include both endpoints. FPS uses a 5% band in fields per second and
 the CPU round trip uses a 10% band in time per verified unit. New references

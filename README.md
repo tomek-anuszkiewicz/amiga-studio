@@ -67,21 +67,27 @@ Run these commands from the repository root.
 ### Create and play a Library game in the native app
 
 For the Windows MSVC release, install Python 3.11 or later, the MSVC build tools
-and a Rust toolchain compatible with the stored compiler profile.
+and a Rust toolchain.
 [Native developer setup](docs/developers.md#native-application)
 
 Build and open the app.
 
 ```text
-python tools/app.py native run --final
+python tools/app.py native run
 ```
 
 If you only need the executable, use this command to build it and print its
 path.
 
 ```text
-python tools/app.py native build --final
+python tools/app.py native build
 ```
+
+Add `--final` to either command for Native Final. It builds with fat link-time
+optimization and trains a fresh profile before compiling Studio. This requires
+Windows MSVC, the matching LLVM tools, the pinned assembler, an authorized
+Kickstart 1.3 ROM and an interactive desktop.
+[Native Final setup](docs/developers.md#native-final)
 
 1. Open **Configurations**, choose a Library directory and add your Kickstart.
    Assign the ROM to a configuration, set the hardware and controls, then choose
@@ -113,7 +119,7 @@ supplies the configuration and Kickstart. Quote the game path if it contains
 spaces.
 
 ```text
-python tools/app.py browser run "../Amiga Library/My Game" --output ./dist/my-game-local --final
+python tools/app.py browser run "../Amiga Library/My Game" --output ./dist/my-game-local
 ```
 
 The command builds the site and starts a local server. Open the address it
@@ -122,6 +128,7 @@ the terminal to stop the server. To build the site and print its path without
 serving it, use `browser build` in place of `browser run`. If you omit
 `--output`, the site goes to `.agent/tmp/web-dist`.
 
+Add `--final` to Browser build or run for fat link-time optimization.
 If you omit the game directory, the build packages **Disk Patrol**.
 [Demo Library](tests/browser_demo/library)
 
@@ -134,6 +141,31 @@ disks in connected drives and change your input mappings in **Controls**. The
 browser stores progress in its local database.
 
 [Playing in your browser](docs/player-browser.md) · [Controls](docs/configurations-browser.md) · [Game & saves](docs/game-library-browser.md)
+
+### Export the Windows app and Browser demo with Docker
+
+From the repository root, use a Buildx builder that can run Linux x64 build
+containers to export both builds to `dist`.
+
+```text
+docker buildx build --platform linux/amd64 --target artifacts --output type=local,dest=./dist .
+```
+
+Docker provides the build toolchains. The first build downloads dependencies.
+Both exports use ordinary release settings with LTO and PGO off. The Windows
+export uses GNU tooling.
+
+Launch `dist/windows-x64/amiga-studio.exe` on Windows.
+
+To play Disk Patrol, use Docker Compose from the repository root to serve the
+exported site in `dist/web`.
+
+```text
+docker compose -f tools/docker-browser-server/compose.yaml up web
+```
+
+Open [http://127.0.0.1:8080/](http://127.0.0.1:8080/). The server supplies the
+cross-origin isolation headers needed by the Browser worker.
 
 ## Check Development Dependencies
 

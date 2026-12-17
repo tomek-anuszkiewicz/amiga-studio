@@ -189,14 +189,12 @@ original implementation follow their existing procedures.
 ## Respond to native performance failures
 
 When Verify Commit reports a failure, open its performance report and review
-the completed cases. Use `native_slowdowns` to see which valid native
-measurements were too slow. Decide whether the stored PGO profile could
-explain the result. If it could, consider retraining
-and rebuilding with the provisional profile. Use the
-[targeted PGO recheck](../../../tools/verify/README.md#diagnose-a-native-pgo-slowdown)
-to measure only the cases that were too slow. If they remain too slow, retain
-the current profile and report both results to the engineer. If they recover,
-use the separate full verification when the candidate needs commit acceptance.
+the completed cases. Use `native_slowdowns` to identify valid native readings
+below the FPS band or above the component time band. Compare the artifacts,
+build settings, work checks and timing conditions to the approved reference.
+Investigate slow cases with the existing focused benchmark commands and report
+the evidence with its inputs. Use the complete acceptance selection when the
+candidate needs Verify Commit.
 
 ## Selected repairs
 

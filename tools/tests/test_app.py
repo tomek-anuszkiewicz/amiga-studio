@@ -1,6 +1,5 @@
 """Application commands build the intended target before launching it."""
 
-import gzip
 import hashlib
 import json
 import os
@@ -57,25 +56,81 @@ RECORD_BUILD = dedent("""\
     import os
     from pathlib import Path
     import sys
+    import shutil
     action, *options = sys.orig_argv[1:]
     record = {
         "action": action, "options": options, "directory": str(Path.cwd().resolve()),
         "target_dir": os.environ["CARGO_TARGET_DIR"],
         "environment": os.environ["APP_TEST_SENTINEL"],
         "rustflags": os.environ.get("CARGO_ENCODED_RUSTFLAGS"),
+        "lto": os.environ.get("CARGO_PROFILE_RELEASE_LTO"),
+        "wrappers": {key: os.environ.get(key) for key in (
+            "RUSTC_WRAPPER", "RUSTC_WORKSPACE_WRAPPER", "CARGO_BUILD_RUSTC_WRAPPER", "CARGO_BUILD_RUSTC_WORKSPACE_WRAPPER",
+        )},
     }
     with open(os.environ["APP_TEST_BUILD_RECORD"], "a", encoding="utf-8") as stream:
         print(json.dumps(record), file=stream)
     if status := int(os.environ["APP_TEST_BUILD_STATUS"]):
         sys.exit(status)
     features = options[options.index("--features") + 1].split(",") if "--features" in options else []
+    executable = Path(os.environ["APP_TEST_EXECUTABLE"])
+    if "final" in features:
+        output = Path(record["target_dir"])
+        output.mkdir()
+        selected = output / executable.name
+        shutil.copy2(executable, selected)
+        if os.name == "nt":
+            shutil.copyfile(executable.parent.parent / "pyvenv.cfg", output / "pyvenv.cfg")
+        executable = selected
+        flags = record["rustflags"].split("\x1f")
+        if failure := os.environ.get("APP_TEST_LINK_FAILURE"):
+            if failure == "lockfile":
+                Path("Cargo.lock").write_text("changed lockfile", encoding="utf-8")
+            if failure == "source":
+                Path("changed.rs").write_text("changed source", encoding="utf-8")
+            if failure == "profile":
+                path = Path(flags[-1].removeprefix("profile-use="))
+                path.write_bytes(b"x" * len(path.read_bytes()))
+        print(f"Running `rustc --crate-name amiga_studio --emit=dep-info,link -C lto=fat -C {flags[-1]}`",
+              file=sys.stderr)
     for name, kind, path in (
         ("amiga-studio", "example", "wrong-example"),
         ("gui-inspector", "bin", "wrong-binary"),
-        ("amiga-studio", "bin", os.environ["APP_TEST_EXECUTABLE"]),
+        ("amiga-studio", "bin", str(executable)),
     ):
         print(json.dumps({"reason": "compiler-artifact", "target": {"name": name, "kind": [kind]},
-                          "executable": path, "features": features}))
+                          "executable": path, "features": features, "profile": {
+                              "opt_level": "3" if options[options.index("--profile") + 1] == "release" else "0",
+                          }}))
+""")
+RECORD_TRAINING = dedent("""\
+    import json
+    import os
+
+    from tools.native_pgo import direct_pgo_environment, sha256, source_identity
+    from types import SimpleNamespace
+
+    def train(root, directory, *, target):
+        settings = json.loads(os.environ["APP_TEST_TRAINING_SETTINGS"])
+        settings.pop("artifact")
+        if target is not None or not settings["target"].endswith("-windows-msvc"):
+            raise ValueError("Native Final requires Windows and a Windows MSVC target.")
+        profile = directory / "emulator.profdata"
+        profile.write_bytes(b"known native PGO bytes")
+        report = {
+            "schema": 1, "status": "passed", "recipe": "full-native-62", "source": source_identity(root, {}),
+            "cargo_lock_sha256": sha256(root / "Cargo.lock"),
+            "profile": {"path": profile.relative_to(root).as_posix(), "size": profile.stat().st_size,
+                        "sha256": sha256(profile)},
+        }
+        (directory / "training.json").write_text(json.dumps(report), encoding="utf-8")
+        corruption = os.environ.get("APP_TEST_TRAINING_CORRUPTION")
+        if corruption == "missing":
+            profile.unlink()
+        if corruption == "same-size":
+            profile.write_bytes(b"x" * profile.stat().st_size)
+        return SimpleNamespace(settings=settings, target=settings["target"],
+                               environment_base=direct_pgo_environment()), report
 """)
 RECORD_WEB = dedent("""\
     import json
@@ -132,14 +187,9 @@ class ApplicationCommands(unittest.TestCase):
             shutil.copyfile(ROOT / "tools" / name, self.app.with_name(name))
         self.init_repository()
         (self.repo / "Cargo.lock").write_text("version = 4\n", encoding="ascii")
-        self.store = self.app.parent / "native_profiles"
-        self.store.mkdir()
-        self.qualify(BUILD_SETTINGS)
-        self.payload = self.store / f"{PROFILE_DIGEST}.profdata.gz"
-        self.payload.write_bytes(gzip.compress(PROFILE_BYTES, mtime=0))
-        self.cached_profile = (
-            self.repo / ".agent/tmp/native-release-pgo/profiles" / PROFILE_DIGEST / "direct.profdata"
-        )
+        trainer = self.app.parent / "verify/native_pgo_training.py"
+        trainer.parent.mkdir()
+        trainer.write_text(RECORD_TRAINING, encoding="utf-8")
         shutil.copyfile(ROOT / "tools/web.py", self.app.with_name("web_contract.py"))
         self.app.with_name("web.py").write_text(RECORD_WEB, encoding="utf-8")
         if os.name == "nt":
@@ -164,15 +214,6 @@ class ApplicationCommands(unittest.TestCase):
         self.build_record = root / "build.jsonl"
         self.launch_record = root / "launch.json"
 
-    def qualify(self, *settings):
-        (self.store / "manifest.json").write_text(json.dumps({
-            "schema": 1,
-            "profiles": [{
-                "format": "gzip", "sha256": PROFILE_DIGEST, "size": len(PROFILE_BYTES),
-                "qualified_builds": list(settings),
-            }],
-        }), encoding="utf-8")
-
     def init_repository(self):
         environment = {key: value for key, value in os.environ.items() if not key.upper().startswith("GIT_")}
         environment.update(GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1",
@@ -192,11 +233,12 @@ class ApplicationCommands(unittest.TestCase):
         (self.repo / ".git/info/exclude").write_text("/.agent/tmp/\n__pycache__/\n", encoding="ascii")
 
     def invoke(self, *arguments, launcher=None, build_status=0, launch_status=0, **overrides):
-        environment = {key: value for key, value in os.environ.items() if not key.startswith(("TRUNK_", "RUSTFLAGS", "CARGO_ENCODED_RUSTFLAGS", "GIT_"))}
+        environment = {key: value for key, value in os.environ.items()
+                       if not key.startswith(("TRUNK_", "RUSTFLAGS", "CARGO_ENCODED_RUSTFLAGS", "GIT_", "CARGO_PROFILE_"))}
         environment.update(
             PATH=os.pathsep.join((str(self.bin_dir), os.environ["PATH"])),
             CARGO_TARGET_DIR=str(self.target_dir), RUST_LOG="warn",
-            APP_TEST_CARGO_SETTINGS=json.dumps(BUILD_SETTINGS),
+            APP_TEST_CARGO_SETTINGS=json.dumps(BUILD_SETTINGS), APP_TEST_TRAINING_SETTINGS=json.dumps(BUILD_SETTINGS),
             APP_TEST_SENTINEL="caller value", APP_TEST_BUILD_STATUS=str(build_status),
             APP_TEST_LAUNCH_STATUS=str(launch_status), APP_TEST_EXECUTABLE=str(self.executable),
             APP_TEST_BUILD_RECORD=str(self.build_record), APP_TEST_LAUNCH_RECORD=str(self.launch_record),
@@ -212,20 +254,48 @@ class ApplicationCommands(unittest.TestCase):
     def build_records(self):
         return [json.loads(line) for line in self.build_record.read_text(encoding="utf-8").splitlines()]
 
-    def assert_native_build(self, profile, features=()):
+    def assert_native_build(self, profile, features=(), *, locked=False, final_directory=None):
         options = ["-p", "gui", "--bin", "amiga-studio", "--profile", profile]
-        flags = None
+        flags = lto = None
+        directory = self.target_dir
         if profile == "release":
-            options.extend(("--message-format=json", "--target", "x86_64-pc-windows-msvc"))
-            flags = "\x1f".join(("-C", "link-arg=/STACK:8388608", "-C", f"profile-use={self.cached_profile}"))
+            options.extend(("--message-format=json", "--target", BUILD_SETTINGS["target"]))
+            flags = "-C\x1flink-arg=/STACK:8388608"
+            lto = "off"
         else:
             options.append("--message-format=json-render-diagnostics")
         if features:
             options.extend(("--features", ",".join(features)))
-        self.assertEqual(self.build_records(), [{
+        if locked:
+            options.append("--locked")
+        if final_directory is not None:
+            lto = "fat"
+            directory = final_directory / "studio-target"
+            flags += f"\x1f-C\x1fprofile-use={final_directory / 'emulator.profdata'}"
+            options.append("-vv")
+        record, = self.build_records()
+        if final_directory is not None:
+            self.assertEqual(set(record.pop("wrappers").values()), {""})
+        else:
+            record.pop("wrappers")
+        self.assertEqual(record, {
             "action": "build", "options": options, "directory": str(self.repo),
-            "target_dir": str(self.target_dir), "environment": "caller value", "rustflags": flags,
-        }])
+            "target_dir": str(directory), "environment": "caller value", "rustflags": flags, "lto": lto,
+        })
+
+    def read_receipt(self, result, prefix):
+        marker = next(line for line in result.stderr.splitlines() if line.startswith(prefix))
+        path = self.repo / marker.removeprefix(prefix)
+        return path, json.loads(path.read_text(encoding="utf-8"))
+
+    def assert_source(self, record):
+        names = subprocess.check_output(["git", "ls-files", "--others", "--exclude-standard", "-z"], cwd=self.repo)
+        digest = hashlib.sha256()
+        for name in sorted(name for name in names.split(b"\0") if name and name != b"Cargo.lock"):
+            digest.update(name + b"\0")
+            digest.update(hashlib.sha256((self.repo / name.decode()).read_bytes()).hexdigest().encode())
+        self.assertEqual(record["source"], {"revision": self.revision, "worktree_sha256": digest.hexdigest()})
+        self.assertEqual(record["cargo_lock_sha256"], hashlib.sha256((self.repo / "Cargo.lock").read_bytes()).hexdigest())
 
     def test_root_help_lists_all_commands_without_building_or_launching(self):
         outputs = []
@@ -242,24 +312,20 @@ class ApplicationCommands(unittest.TestCase):
         for command in ("native build", "native run", "browser build", "browser run"):
             self.assertIn(command, default)
 
-    def test_native_build_uses_cargos_release_executable_and_records_its_profile(self):
+    def test_native_build_uses_cargos_release_executable_and_records_ordinary_settings(self):
         result = self.invoke("native", "build")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(result.stdout.strip(), str(self.executable))
         self.assert_native_build("release")
         self.assertFalse(self.launch_record.exists())
-        self.assertEqual(self.cached_profile.read_bytes(), PROFILE_BYTES)
-        marker = "Native PGO build record: "
-        self.assertIn(marker, result.stderr)
-        receipt_path = self.repo / result.stderr.split(marker)[1].strip()
-        receipt = json.loads(receipt_path.read_text(encoding="utf-8"))
-        self.assertEqual(receipt["profile_sha256"], PROFILE_DIGEST)
-        self.assertEqual(receipt["artifact_sha256"], hashlib.sha256(self.executable.read_bytes()).hexdigest())
+        _, receipt = self.read_receipt(result, "Native build record: ")
+        self.assertEqual(receipt["sha256"], hashlib.sha256(self.executable.read_bytes()).hexdigest())
         self.assertEqual(receipt["executable"], str(self.executable))
-        self.assertEqual(receipt["source"]["revision"], self.revision)
-        self.assertEqual(receipt["settings"], BUILD_SETTINGS)
-        self.assertEqual(receipt["cargo_lock_sha256"],
-                         hashlib.sha256((self.repo / "Cargo.lock").read_bytes()).hexdigest())
+        self.assert_source(receipt)
+        self.assertEqual(receipt["lto"], "off")
+        self.assertEqual(receipt["profile"], {"opt_level": "3"})
+        self.assertEqual(receipt["pgo"], {"mode": "off", "profile_sha256": None,
+                                          "settings": {**BUILD_SETTINGS, "lto": "off"}})
 
         result = self.invoke("native", "run", "--", "-c", RECORD_LAUNCH, launch_status=29,
                              RUSTFLAGS="-C link-arg=/STACK:8388608")
@@ -269,65 +335,90 @@ class ApplicationCommands(unittest.TestCase):
         self.assertEqual(Path(launched["executable"]).resolve(), self.executable)
         self.assertIsNone(launched["build_rustflags"])
 
-    def test_native_final_build_and_run_require_exact_release_profile_qualification(self):
+    def test_native_final_build_and_run_use_their_own_fresh_training_output(self):
+        outputs = []
         for action in ("build", "run"):
             with self.subTest(action=action):
-                result = self.invoke("native", action, "--final")
-                self.assertEqual(result.returncode, 1, result.stderr)
-                self.assertIn("one qualified native PGO profile", result.stderr)
-                self.assertFalse(self.build_record.exists())
-                self.assertFalse(self.launch_record.exists())
-
-        final_settings = BUILD_SETTINGS | {"artifact": BUILD_SETTINGS["artifact"] | {
-            "features": ["final"],
-        }}
-        self.qualify(BUILD_SETTINGS, final_settings)
-        result = self.invoke("native", "build", "--final")
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(result.stdout.strip(), str(self.executable))
-        self.assert_native_build("release", features=("final",))
-        self.assertFalse(self.launch_record.exists())
-        marker = "Native PGO build record: "
-        self.assertIn(marker, result.stderr)
-        receipt_path = self.repo / result.stderr.split(marker)[1].strip()
-        receipt = json.loads(receipt_path.read_text(encoding="utf-8"))
-        self.assertEqual(receipt["settings"], final_settings)
-        self.assertEqual(receipt["profile_sha256"], PROFILE_DIGEST)
-
-        result = self.invoke("native", "run", "--final", "--", "-c", RECORD_LAUNCH,
-                             "--studio", "argument with spaces", launch_status=29)
-        self.assertEqual(result.returncode, 29, result.stderr)
-        self.assert_native_build("release", features=("final",))
-        launched = json.loads(self.launch_record.read_text(encoding="utf-8"))
-        self.assertEqual(Path(launched["executable"]).resolve(), self.executable)
-        self.assertEqual(launched["arguments"], ["--studio", "argument with spaces"])
-
-    def test_release_stops_before_cargo_build_when_the_qualified_payload_is_invalid(self):
-        result = self.invoke("native", "build")
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(self.cached_profile.read_bytes(), PROFILE_BYTES)
-
-        for payload, diagnostic in (
-            (gzip.compress(b"x" * len(PROFILE_BYTES)), "size or SHA-256 does not match"),
-            (None, "Cannot read or cache native PGO profile"),
-        ):
-            with self.subTest(diagnostic=diagnostic):
-                if payload is None:
-                    self.payload.unlink()
+                arguments = ("--", "-c", RECORD_LAUNCH, "--studio", "argument with spaces") if action == "run" else ()
+                result = self.invoke("native", action, "--final", *arguments, launch_status=29,
+                                     RUSTC_WRAPPER="fixture wrapper", RUSTC_WORKSPACE_WRAPPER="workspace wrapper",
+                                     CARGO_BUILD_RUSTC_WRAPPER="Cargo wrapper",
+                                     CARGO_BUILD_RUSTC_WORKSPACE_WRAPPER="Cargo workspace wrapper")
+                self.assertEqual(result.returncode, 29 if action == "run" else 0, result.stderr)
+                path, receipt = self.read_receipt(result, "Native Final build record: ")
+                directory = path.parent
+                outputs.append(directory)
+                profile = directory / "emulator.profdata"
+                training = directory / "training.json"
+                executable = directory / "studio-target" / self.executable.name
+                self.assert_native_build("release", ("final",), locked=True, final_directory=directory)
+                self.assertEqual(profile.read_bytes(), PROFILE_BYTES)
+                self.assertEqual(receipt["profile"], {"path": profile.relative_to(self.repo).as_posix(),
+                                                      "size": len(PROFILE_BYTES), "sha256": PROFILE_DIGEST})
+                self.assertEqual(receipt["training_report_sha256"], hashlib.sha256(training.read_bytes()).hexdigest())
+                for key, value in json.loads(training.read_bytes()).items():
+                    self.assertEqual(receipt[key], value)
+                self.assert_source(receipt)
+                self.assertEqual(receipt["executable"], executable.relative_to(self.repo).as_posix())
+                self.assertEqual(receipt["artifact_sha256"], hashlib.sha256(executable.read_bytes()).hexdigest())
+                self.assertEqual(receipt["pgo"]["profile_sha256"], PROFILE_DIGEST)
+                self.assertEqual(receipt["pgo"]["mode"], "profile-use")
+                self.assertEqual(receipt["cargo_profile"], {"opt_level": "3"})
+                self.assertEqual(receipt["settings"], {**BUILD_SETTINGS, "lto": "fat", "artifact": {
+                    **BUILD_SETTINGS["artifact"], "features": ["final"],
+                }})
+                if action == "build":
+                    self.assertEqual(result.stdout.strip(), str(executable))
+                    self.assertFalse(self.launch_record.exists())
                 else:
-                    self.payload.write_bytes(payload)
-                result = self.invoke("native", "run", "--", "-c", RECORD_LAUNCH)
-                self.assertEqual(result.returncode, 1, result.stderr)
-                self.assertIn(diagnostic, result.stderr)
-                self.assertIn(PROFILE_DIGEST, result.stderr)
-                self.assertFalse(self.build_record.exists())
-                self.assertFalse(self.launch_record.exists())
+                    launched = json.loads(self.launch_record.read_text(encoding="utf-8"))
+                    self.assertEqual(Path(launched["executable"]).resolve(), executable)
+                    self.assertEqual(launched["arguments"], ["--studio", "argument with spaces"])
+        self.assertEqual(len(set(outputs)), 2)
+
+    def assert_final_failure(self, result, reason, *, compiled=False):
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertIn(reason, result.stderr)
+        self.assertIn("Native Final build failed. See", result.stderr)
+        self.assertEqual(self.build_record.exists(), compiled)
+        self.assertTrue(self.executable.is_file())
+        self.assertFalse(self.launch_record.exists())
+        self.assertFalse(list(self.repo.glob(".agent/tmp/native-build/final/*/native-final.json")))
+
+    def test_native_final_rejects_missing_or_same_size_corrupt_merged_profile(self):
+        for corruption in ("missing", "same-size"):
+            with self.subTest(corruption=corruption):
+                result = self.invoke("native", "run", "--final", "--", "-c", RECORD_LAUNCH,
+                                     APP_TEST_TRAINING_CORRUPTION=corruption)
+                self.assert_final_failure(result, "The merged profile changed before Native Final compilation.")
+
+    def test_native_final_rejects_changed_settings_before_linking(self):
+        for settings in ({"rustflags": ["-C", "opt-level=2"]}, {"target": "aarch64-pc-windows-msvc"},
+                         {"compiler": {**BUILD_SETTINGS["compiler"], "release": "1.100.2"}},
+                         {"linker": "fixture-link.exe"}):
+            with self.subTest(settings=settings):
+                result = self.invoke("native", "run", "--final", "--", "-c", RECORD_LAUNCH,
+                                     APP_TEST_CARGO_SETTINGS=json.dumps({**BUILD_SETTINGS, **settings}))
+                self.assert_final_failure(result, "Cargo selected different compiler, target, Rust flags or linker")
+
+    def test_native_final_checks_build_inputs_after_linking(self):
+        for changed in ("source", "lockfile", "profile"):
+            with self.subTest(changed=changed):
+                result = self.invoke("native", "run", "--final", "--", "-c", RECORD_LAUNCH,
+                                     APP_TEST_LINK_FAILURE=changed)
+                diagnostic = "merged profile changed" if changed == "profile" else "source or Cargo.lock changed"
+                self.assert_final_failure(result, diagnostic, compiled=True)
+
+    def test_native_final_rejects_incompatible_profile_and_unsupported_target(self):
+        result = self.invoke("native", "build", "--final", "--profile", "dev")
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertIn("Native Final requires the release profile", result.stderr)
+        self.assertFalse(self.build_record.exists())
+        result = self.invoke("native", "run", "--final", "--", "-c", RECORD_LAUNCH,
+                             APP_TEST_TRAINING_SETTINGS=json.dumps({**BUILD_SETTINGS, "target": "x86_64-pc-windows-gnu"}))
+        self.assert_final_failure(result, "requires Windows and a Windows MSVC target")
 
     def test_native_test_helper_uses_locked_release_with_requested_features(self):
-        test_settings = BUILD_SETTINGS | {"artifact": BUILD_SETTINGS["artifact"] | {
-            "features": ["native-app-tests"],
-        }}
-        self.qualify(BUILD_SETTINGS, test_settings)
         helper = self.repo / "tests/e2e/native_support.py"
         helper.parent.mkdir(parents=True)
         shutil.copyfile(ROOT / "tests/e2e/native_support.py", helper)
@@ -342,32 +433,12 @@ class ApplicationCommands(unittest.TestCase):
         result = self.invoke(str(helper.parent), launcher=launcher)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(result.stdout.strip(), str(self.executable))
-        build, = self.build_records()
-        self.assertEqual(build["options"], [
-            "-p", "gui", "--bin", "amiga-studio", "--profile", "release", "--message-format=json",
-            "--target", test_settings["target"], "--features", "native-app-tests", "--locked",
-        ])
-        self.assertEqual(build["rustflags"],
-                         f"-C\x1flink-arg=/STACK:8388608\x1f-C\x1fprofile-use={self.cached_profile}")
-        marker = "Native PGO build record: "
-        receipt = json.loads((self.repo / result.stderr.split(marker)[1].strip()).read_text(encoding="utf-8"))
-        self.assertEqual(receipt["settings"], test_settings)
-        self.assertEqual(receipt["profile_sha256"], PROFILE_DIGEST)
-
-    def test_release_stops_before_cargo_build_when_effective_settings_are_unqualified(self):
-        for overrides in (
-            {"RUSTFLAGS": "-C opt-level=2"},
-            {"APP_TEST_CARGO_SETTINGS": json.dumps(BUILD_SETTINGS | {"target": "x86_64-unknown-linux-gnu"})},
-            {"APP_TEST_CARGO_SETTINGS": json.dumps(BUILD_SETTINGS | {
-                "compiler": BUILD_SETTINGS["compiler"] | {"release": "1.100.2"},
-            })},
-        ):
-            with self.subTest(overrides=overrides):
-                result = self.invoke("native", "build", **overrides)
-                self.assertEqual(result.returncode, 1, result.stderr)
-                self.assertIn("one qualified native PGO profile", result.stderr)
-                self.assertFalse(self.build_record.exists())
-                self.assertFalse(self.launch_record.exists())
+        self.assert_native_build("release", ("native-app-tests",), locked=True)
+        _, receipt = self.read_receipt(result, "Native build record: ")
+        self.assertEqual(receipt["pgo"]["settings"], {**BUILD_SETTINGS, "lto": "off", "artifact": {
+            **BUILD_SETTINGS["artifact"], "features": ["native-app-tests"],
+        }})
+        self.assertIsNone(receipt["pgo"]["profile_sha256"])
 
     def test_native_run_uses_requested_profile_and_preserves_arguments_and_exit_status(self):
         result = self.invoke("native", "run", "--profile", "dev", "--", "-c", RECORD_LAUNCH,
@@ -417,7 +488,7 @@ class ApplicationCommands(unittest.TestCase):
             "directory": str(self.repo),
         }])
 
-    def test_browser_final_forwards_the_feature_with_the_selected_game_and_output(self):
+    def test_browser_final_forwards_the_flag_with_the_selected_game_and_output(self):
         game = self.caller.parent / "Amiga Library/My Game"
         distribution = self.caller / "dist/my-game-local"
         for action, web_action, port, output in (
@@ -431,7 +502,7 @@ class ApplicationCommands(unittest.TestCase):
                 self.assertEqual(result.stdout.strip(), output)
                 self.assertEqual(self.build_records(), [{
                     "action": web_action,
-                    "options": [str(game), "--output", str(distribution), *port, "--features", "final"],
+                    "options": [str(game), "--output", str(distribution), *port, "--final"],
                     "directory": str(self.repo),
                 }])
 

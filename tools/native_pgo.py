@@ -1,7 +1,6 @@
-"""Select a qualified native compiler profile and record the produced artifact."""
+"""Resolve native build settings and record the produced artifact."""
 
 from dataclasses import dataclass
-import gzip
 import hashlib
 import json
 import os
@@ -9,15 +8,12 @@ from pathlib import Path
 import re
 import subprocess
 import tempfile
-import zlib
 
 from tools.repository import git
 
 
-PROFILE_STORE = Path("tools/native_profiles")
-PGO_CACHE = Path(".agent/tmp/native-release-pgo")
+BUILD_RECORDS = Path(".agent/tmp/native-build")
 FLAG_SEPARATOR = "\x1f"
-SHA256 = re.compile(r"[0-9a-f]{64}")
 PGO_DIAGNOSTIC = re.compile(
     r"(?:could not|cannot|unable to|failed to) (?:load|open|read).*profile"
     r"|profile.*(?:malformed|invalid|unsupported)",
@@ -76,12 +72,13 @@ def cargo_messages(output):
             yield json.loads(line)
 
 
-def cargo_artifact(output, settings):
-    """Return one Cargo-reported executable with the expected PGO settings."""
+def cargo_artifact(output, settings, *, check_pgo=False):
+    """Return one Cargo-reported executable with the expected features."""
     spec = settings["artifact"]
     artifacts = []
     for row in cargo_messages(output):
-        if row.get("reason") == "compiler-message" and PGO_DIAGNOSTIC.search(row["message"]["message"]):
+        if (check_pgo and row.get("reason") == "compiler-message"
+                and PGO_DIAGNOSTIC.search(row["message"]["message"])):
             raise ValueError(f"Rustc reported a problem applying native PGO for {spec['name']}: "
                              f"{row['message']['message']}")
         if row.get("reason") == "compiler-artifact" and row.get("executable"):
@@ -91,13 +88,18 @@ def cargo_artifact(output, settings):
     if len(artifacts) != 1:
         raise ValueError(f"Cargo did not report exactly one {spec['name']} executable.")
     artifact = artifacts[0]
+    profile = artifact.get("profile")
+    if spec["cargo_profile"] in {"release", "bench"} and (
+        not isinstance(profile, dict) or profile.get("opt_level") != "3"
+    ):
+        raise ValueError(f"Cargo did not report optimization level 3 for the {spec['name']} build.")
     if sorted(artifact["features"]) != spec["features"]:
-        raise ValueError(f"Cargo reported unexpected features for the {spec['name']} PGO build.")
+        raise ValueError(f"Cargo reported unexpected features for the {spec['name']} build.")
     return artifact
 
 
 def probe_cargo_settings(root, target, environment, *, find_profdata=False):
-    cache = root / PGO_CACHE
+    cache = root / BUILD_RECORDS
     cache.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="cargo-settings-", dir=cache) as directory:
         probe = Path(directory)
@@ -132,7 +134,7 @@ def probe_cargo_settings(root, target, environment, *, find_profdata=False):
             if message.get("reason") == "build-script-executed"
         }
         if len(outputs) != 1:
-            raise ValueError("Cargo must select exactly one native target for this PGO build.")
+            raise ValueError("Cargo must select exactly one native target for this build.")
         output = Path(outputs.pop())
         compiler = dict(
             line.split(": ", 1) for line in (output / "compiler").read_text(encoding="utf-8").splitlines()
@@ -190,7 +192,7 @@ def sha256(path):
 
 def source_identity(root, environment):
     """Fingerprint source apart from Cargo's output directories and resolved lockfile."""
-    output_directories = [root / PGO_CACHE]
+    output_directories = [root / BUILD_RECORDS]
     for key in ("CARGO_TARGET_DIR", "CARGO_BUILD_TARGET_DIR", "CARGO_BUILD_BUILD_DIR"):
         if environment.get(key):
             directory = (root / environment[key]).resolve()
@@ -219,127 +221,6 @@ def profile_matches(path, size, digest):
         return False
 
 
-def cache_profile(root, digest, size, open_profile):
-    if not isinstance(digest, str) or not SHA256.fullmatch(digest):
-        raise ValueError("Invalid native PGO profile SHA-256.")
-    if type(size) is not int or size <= 0:
-        raise ValueError(f"Invalid native PGO profile size for {digest}.")
-    directory = root / PGO_CACHE / "profiles" / digest
-    directory.mkdir(parents=True, exist_ok=True)
-    # Keep compiler fingerprints distinct from builds that used this profile
-    # through a compiler wrapper before native PGO used direct compilation.
-    destination = directory / "direct.profdata"
-    with tempfile.NamedTemporaryFile(dir=directory, delete=False) as temporary:
-        candidate = Path(temporary.name)
-        try:
-            actual_digest = hashlib.sha256()
-            actual_size = 0
-            with open_profile() as profile:
-                for block in iter(lambda: profile.read(1024 * 1024), b""):
-                    actual_size += len(block)
-                    if actual_size > size:
-                        raise ValueError(f"Native PGO profile size exceeds {size} bytes for {digest}.")
-                    actual_digest.update(block)
-                    temporary.write(block)
-            if actual_size != size or actual_digest.hexdigest() != digest:
-                raise ValueError(f"Native PGO profile size or SHA-256 does not match {digest}.")
-            temporary.close()
-            if not profile_matches(destination, size, digest):
-                try:
-                    candidate.replace(destination)
-                except PermissionError:
-                    # Windows can refuse replacement if a concurrent build has
-                    # already installed and opened the same validated profile.
-                    if not profile_matches(destination, size, digest):
-                        raise
-        except (OSError, EOFError, zlib.error) as error:
-            raise ValueError(f"Cannot read or cache native PGO profile {digest}: {error}") from error
-        finally:
-            temporary.close()
-            candidate.unlink(missing_ok=True)
-    return destination
-
-
-def extract_profile(root, profile):
-    digest = profile.get("sha256")
-    if profile.get("format") != "gzip":
-        raise ValueError("Invalid native PGO profile format.")
-    payload = root / PROFILE_STORE / f"{digest}.profdata.gz"
-    return cache_profile(root, digest, profile.get("size"), lambda: gzip.open(payload, "rb"))
-
-
-@dataclass(frozen=True)
-class ProvisionalProfile:
-    path: Path
-    sha256: str
-    size: int
-
-    def cache(self, root):
-        return cache_profile(root, self.sha256, self.size, lambda: self.path.open("rb"))
-
-
-@dataclass(frozen=True)
-class QualificationProfile:
-    profile: ProvisionalProfile
-    settings: tuple
-    target: str
-    target_dir: Path
-
-
-@dataclass(frozen=True)
-class NativePgoBuild:
-    root: Path
-    settings: dict
-    profile_path: Path
-    source: dict
-    environment: dict
-
-    @property
-    def target(self):
-        return self.settings["target"]
-
-    def artifact_identity(self, executable):
-        """Record the build and return the executable inputs reusable for timing."""
-        receipt = json.loads(self.record_artifact(executable).read_bytes())
-        return {
-            "sha256": receipt["artifact_sha256"],
-            "cargo_lock_sha256": receipt["cargo_lock_sha256"],
-            "pgo": {"mode": "profile-use", "profile_sha256": receipt["profile_sha256"],
-                    "settings": receipt["settings"]},
-        }
-
-    def record_artifact(self, executable):
-        if source_identity(self.root, self.environment) != self.source:
-            raise ValueError("Native build inputs changed during Cargo execution. Build again before launching.")
-        # The launcher lets Cargo resolve and update its lockfile. Record the
-        # exact result of that resolution after the successful build.
-        lockfile = self.root / "Cargo.lock"
-        artifact = {
-            "schema": 1,
-            "artifact_sha256": sha256(executable),
-            "executable": executable.relative_to(self.root).as_posix()
-            if executable.is_relative_to(self.root) else str(executable),
-            "source": self.source,
-            "cargo_lock_sha256": sha256(lockfile),
-            "settings": self.settings,
-            "profile_sha256": self.profile_path.parent.name,
-        }
-        data = (json.dumps(artifact, sort_keys=True, indent=2) + "\n").encode()
-        directory = self.root / PGO_CACHE / "artifacts"
-        directory.mkdir(parents=True, exist_ok=True)
-        record = directory / f"{hashlib.sha256(data).hexdigest()}.json"
-        with tempfile.NamedTemporaryFile(dir=directory, delete=False) as stream:
-            temporary = Path(stream.name)
-            try:
-                stream.write(data)
-                stream.close()
-                temporary.replace(record)
-            finally:
-                stream.close()
-                temporary.unlink(missing_ok=True)
-        return record
-
-
 def artifact_spec(package, kind, name, cargo_profile, features=()):
     return {
         "package": package, "kind": kind, "name": name, "cargo_profile": cargo_profile,
@@ -347,70 +228,87 @@ def artifact_spec(package, kind, name, cargo_profile, features=()):
     }
 
 
-def read_profile_manifest(root, *, allow_missing=False):
-    manifest_path = root / PROFILE_STORE / "manifest.json"
-    try:
-        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-    except FileNotFoundError:
-        if allow_missing:
-            return {"schema": 1, "profiles": []}
-        raise
-    if not isinstance(manifest, dict) or manifest.get("schema") != 1:
-        raise ValueError(f"Unsupported native PGO manifest format in {PROFILE_STORE / 'manifest.json'}.")
-    entries = manifest.get("profiles")
-    if not isinstance(entries, list) or any(
-        not isinstance(entry, dict) or not isinstance(entry.get("qualified_builds"), list)
-        for entry in entries
-    ):
-        raise ValueError(f"Invalid native PGO profile entries in {PROFILE_STORE / 'manifest.json'}.")
-    return manifest
+def pgo_link_arguments(diagnostics, name, pgo_flag):
+    """Check only the artifact's rustc link arguments from Cargo's verbose diagnostics."""
+    crate = name.replace("-", "_")
+    invocations = [line for line in diagnostics.splitlines()
+                   if line.lstrip().startswith("Running ") and f"--crate-name {crate} " in line
+                   and re.search(r"--emit=[^ ]*\blink\b", line)]
+    if len(invocations) != 1:
+        raise ValueError(f"Cargo did not report one compiler link invocation for {name}.")
+    link = invocations[0]
+    if not re.search(r"(?:^|\s)-C lto(?:=(?:fat|true))?(?=\s|`|$)", link):
+        raise ValueError(f"Cargo did not pass FatLTO to rustc for {name}.")
+    if pgo_flag not in link:
+        raise ValueError(f"Cargo did not pass the intended PGO path to rustc for {name}.")
 
 
-def active_profile_path(root, settings, features, provisional_profiles):
-    try:
-        manifest = read_profile_manifest(root)
-    except (OSError, ValueError) as error:
-        raise ValueError(f"Cannot select native PGO profile for {settings['target']}: {error}") from error
-    matches = [entry for entry in manifest["profiles"] if settings in entry["qualified_builds"]]
-    if len(matches) != 1:
-        compiler = settings["compiler"]
-        artifact = settings["artifact"]
-        raise ValueError(
-            f"Expected one qualified native PGO profile for {settings['target']}, "
-            f"rustc {compiler['release']} ({compiler['commit-hash']}), LLVM {compiler['LLVM version']}, "
-            f"{artifact['package']}/{artifact['name']} "
-            f"({artifact['cargo_profile']}, features: {', '.join(features) or 'none'}). "
-            f"Check the compiler, linker and effective Rust flags against {PROFILE_STORE / 'manifest.json'}."
-        )
-    profile_path = extract_profile(root, matches[0])
-    replacement = (provisional_profiles or {}).get(profile_path.parent.name)
-    return replacement.cache(root) if replacement is not None else profile_path
+def cargo_diagnostics(diagnostics):
+    # Verbose Cargo traces can include commands with the child environment and
+    # arbitrary build-script output. Keep Cargo's own status and errors.
+    return "\n".join(line for line in diagnostics.splitlines()
+                      if not line.lstrip().startswith(("Running ", "[", "process didn't exit successfully:")))
 
 
-def prepare_native_pgo(root, *, package, kind, name, cargo_profile, features=(), target=None,
-                       environment=None, provisional_profiles=None):
-    """Prepare a Cargo child environment for one qualified native build."""
-    environment = direct_pgo_environment(environment)
-    qualification = provisional_profiles if isinstance(provisional_profiles, QualificationProfile) else None
-    if qualification is not None:
-        if target is not None and target != qualification.target:
-            raise ValueError("The qualification target differs from the requested native build target.")
-        target = qualification.target
-        output = str(qualification.target_dir)
-        environment.update(CARGO_TARGET_DIR=output, CARGO_BUILD_BUILD_DIR=output)
+def native_environment(environment, settings, cargo_profile, lto, *, pgo_flag=None):
+    """Set the profile LTO and PGO options for one Cargo child process."""
+    flags = settings["rustflags"]
+    codegen_options = {
+        flag.removeprefix("-C").removeprefix("--codegen=").strip().split("=", 1)[0] for flag in flags
+    }
+    if codegen_options & {"lto", "linker-plugin-lto", "profile-use", "profile-generate"}:
+        raise ValueError("Remove custom LTO and PGO Rust flags before using the Native build launcher.")
+    if pgo_flag is not None:
+        flags = [*flags, "-C", pgo_flag]
+    return {
+        **environment,
+        f"CARGO_PROFILE_{cargo_profile.upper()}_LTO": lto,
+        "CARGO_ENCODED_RUSTFLAGS": FLAG_SEPARATOR.join(flags),
+    }
+
+
+@dataclass(frozen=True)
+class NativeBuild:
+    root: Path
+    settings: dict
+    source: dict
+    environment: dict
+
+    @property
+    def target(self):
+        return self.settings["target"]
+
+    def artifact_identity(self, executable, profile):
+        """Return the inputs for an ordinary artifact and the digest of its executable."""
+        if source_identity(self.root, self.environment) != self.source:
+            raise ValueError("Native build inputs changed during Cargo execution. Build again before launching.")
+        return {
+            "sha256": sha256(executable),
+            "cargo_lock_sha256": sha256(self.root / "Cargo.lock"),
+            "profile": profile,
+            "lto": self.settings["lto"],
+            "pgo": {"mode": "off", "profile_sha256": None, "settings": self.settings},
+        }
+
+
+def prepare_native_build(root, *, package, kind, name, cargo_profile, features=(), target=None, environment=None):
+    environment = dict(os.environ if environment is None else environment)
     settings = cargo_settings(root, target, environment)
-    settings["artifact"] = artifact_spec(package, kind, name, cargo_profile, features)
-    source = source_identity(root, environment)
-    try:
-        if qualification is None:
-            profile_path = active_profile_path(root, settings, features, provisional_profiles)
-        else:
-            if settings not in qualification.settings:
-                raise ValueError("The native build settings differ from the selected profile qualification.")
-            profile_path = qualification.profile.cache(root)
-    except ValueError as error:
-        raise ValueError(f"{settings['target']} native PGO build: {error}") from error
-    environment["CARGO_ENCODED_RUSTFLAGS"] = FLAG_SEPARATOR.join(
-        (*settings["rustflags"], "-C", f"profile-use={profile_path}")
-    )
-    return NativePgoBuild(root, settings, profile_path, source, environment)
+    artifact = artifact_spec(package, kind, name, cargo_profile, features)
+    environment = native_environment(environment, settings, cargo_profile, "off")
+    settings.update(artifact=artifact, lto="off")
+    return NativeBuild(root, settings, source_identity(root, environment), environment)
+
+
+def publish_build_record(record, path):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=path.parent, delete=False) as stream:
+        temporary = Path(stream.name)
+        try:
+            json.dump(record, stream, sort_keys=True, indent=2)
+            stream.write("\n")
+            stream.close()
+            temporary.replace(path)
+        finally:
+            stream.close()
+            temporary.unlink(missing_ok=True)

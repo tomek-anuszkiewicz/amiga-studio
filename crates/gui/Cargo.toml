@@ -8,7 +8,6 @@ default-run = "amiga-studio"
 
 [lib]
 path = "src/gui.rs"
-crate-type = ["cdylib", "rlib"]
 
 [features]
 browser-test-observation = ["exchange/browser-test-observation"]
@@ -19,6 +18,10 @@ final = ["exchange/final"]
 [[bin]]
 name = "amiga-studio"
 path = "src/main.rs"
+
+[[bin]]
+name = "gui"
+path = "src/bin/browser_player.rs"
 
 [[bin]]
 name = "gui-inspector"

@@ -16,26 +16,44 @@ lists the minimum version and installation commands.
 
 Windows MSVC is the supported native target. To build the release, install
 Python 3.11 or later, the Visual Studio C++ Build Tools with a Windows SDK, and
-the Rust compiler listed for the application in the profile manifest. From
-the repository root, build and start the app.
-[Qualified native builds](../tools/native_profiles/manifest.json)
+a Rust toolchain. From the repository root, build and start Studio.
 
 ```powershell
 python tools/app.py native run
 ```
 
 Use `python tools/app.py native build` to print the path of the compiled
-executable. The Windows MSVC release uses profile-guided optimization (PGO).
-The launcher selects a stored profile for the Cargo target, compiler and
-effective build settings. The compiler uses those workload counts to guide
-optimization. If the launcher cannot select or validate a compatible profile,
-it stops. After a successful build it prints the build record path on standard
-error. The record identifies the executable and profile by their SHA-256 digests.
+executable. Ordinary release builds have link-time optimization (LTO) and
+profile-guided optimization (PGO) off.
 
 Use `--profile dev` with either command for a debug build.
 Pass application arguments after `--`, as in
 `python tools/app.py native run -- --dev` to open Developer Studio
 directly. See the [debugger guide](debugger.md) for its controls.
+
+### Native Final
+
+Select Native Final with `python tools/app.py native build --final` or
+`python tools/app.py native run --final`. Both require Windows MSVC and a
+release profile. Each invocation builds instrumented workloads with fat LTO,
+collects and merges their execution counters, and uses the merged data to
+optimize the Studio executable. The run command opens the executable produced
+by that invocation.
+
+Install the LLVM tools for the selected Rust toolchain with
+`rustup component add llvm-tools-preview`. Use the pinned
+`m68k-asm` v2.11.0 and place an authorized Kickstart 1.3 ROM at
+`tests/kickstarts/kickstart-1.3.rom`. The trainer verifies the ROM against the
+fixture manifest, prepares the benchmark guest programs and disk fixtures,
+and opens Native Game on an interactive desktop. Keep the desktop available
+to the trainer until its Game workloads finish.
+[Assembler manifest](../tools/bootstrap/assembler-manifest.json) ·
+[Kickstart manifest](../tests/kickstarts/manifest.json) ·
+[FPS prerequisites](../tests/fps/README.md#prepare-the-host)
+
+The build keeps the counters, merged profile and training receipt in ignored
+output. If training or final compilation fails, the command reports the
+failure and its output location.
 
 ### WebAssembly in a browser
 
@@ -55,7 +73,8 @@ default build packages Disk Patrol from the
 python tools/app.py browser run
 ```
 
-The run command builds the Player once, then serves that build. Open the
+The run command builds the Player once, then serves that build. Add `--final`
+to build or run with fat LTO. Both Browser modes keep PGO off. Open the
 printed address after the build completes. The local server supplies the
 isolation headers for the machine worker. Press Ctrl+C to stop it. Run the
 command again after changing the game assets or source.
