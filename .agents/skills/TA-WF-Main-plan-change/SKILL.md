@@ -28,13 +28,15 @@ criteria and scenarios, search the [review decisions register](../../references/
 by subject and owning requirement. Check the entries that cover the change against the current
 requirements and plan inputs. Identify the starting state, intended behavior and
 unresolved choices. Preserve existing decisions and unfinished work when amending
-a plan. Include requirements, implementation steps, acceptance criteria and
-deployment actions the engineer requested or explicitly approved in the
+a plan. Include requirements, the work needed to meet them, acceptance criteria
+and deployment actions the engineer requested or explicitly approved in the
 discussion. For a proposed addition awaiting approval, give the main session
 a separate proposal that explains what would change and why it is needed.
 The main session obtains the engineer's explicit approval before the planner
 adds the change under the
 [scope approval rule](../../../AGENTS.md#approval-for-scope-changes).
+
+## Describe the change
 
 Name the affected component and the concrete change in the plan title. Keep
 changes together when they can be delivered and checked together. Use phases
@@ -63,6 +65,20 @@ in the plan itself for an experienced software engineer new to this part of
 the project to understand the proposed change, what results to expect and how
 to verify them. Apply the shared
 [intended reader criteria](../../references/narrative-criteria.md#read-the-text-as-its-intended-reader).
+
+Group the work by component or responsibility. Explain what each group must
+deliver and why. Describe which component owns the affected state, where each
+action runs and what data or requests cross the relevant interfaces. Record the
+boundaries and any ordering, timing or compatibility constraints the work must
+satisfy.
+
+Specify a particular mechanism only when an approved design or requirement
+depends on it or the engineer has chosen it. Record the reason and label
+illustrative options as examples. The implementer chooses routine details
+within the approved scope and constraints, including names for new private
+helpers, types and fields, local representations and algorithms.
+
+## Record scenarios and hand off the plan
 
 Record the agreed behavior, scenario, expected outcome and acceptance criteria
 so the next assignment can tell what the implementation must achieve. Apply

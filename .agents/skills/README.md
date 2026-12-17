@@ -47,10 +47,11 @@ Component skills can also be selected independently.
 [TA-WF-Main-plan-change](TA-WF-Main-plan-change/SKILL.md) assigns one planner
 to create or amend the plan. The planner puts the agreed change, acceptance
 criteria, scenarios and expected outcomes in one draft or one requested plan
-file. On amendment, they reconcile affected scenarios and retain the IDs of
-scenarios still in scope. For a saved plan, the main session ends the operation
-with one wording pass by `TA-doc-updater`
-on the plan and its scenarios together. The main session keeps
+file. The plan describes component responsibilities and constraints. The
+implementer chooses routine code details within them. On amendment, the planner
+reconciles affected scenarios and retains the IDs of scenarios still in scope.
+For a saved plan, the main session ends the operation with one wording pass by
+`TA-doc-updater` on the plan and its scenarios together. The main session keeps
 [task status](../references/workflow-contract.md#task-status-in-the-primary-plan)
 in the primary plan, including when work resumes or a status question changes
 its conclusion.

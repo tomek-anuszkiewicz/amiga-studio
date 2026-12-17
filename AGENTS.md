@@ -269,19 +269,19 @@ agent still needs to resolve. For each setting, use the first applicable choice.
 
 If the user specifies only one setting, use this order for the other setting.
 
-- Use `gpt-6.2-sol` with `medium` for bounded work with a clear approach,
-  understood interactions, a defined result and an independent way to check it.
-  Examples include implementing, repairing or optimizing specified behavior,
-  writing tests for agreed scenarios, straightforward documentation edits and
-  checking a single named assertion or reported finding. A chipset change can
-  meet these criteria. Use these settings for selected command runs and coverage
-  measurements.
-- Start planning and test design on `gpt-6.2-sol` with `high`, including bounded
-  assignments. Use the same settings for diagnosis when the cause is unclear or
-  for difficult implementation that requires reasoning across several components.
-  Also use them to reconcile sources or resolve ambiguity in technical documentation
+- Start `TA-planner` on `gpt-6.3-astra` with `high` for change planning and
+  detailed test design, including bounded assignments.
+- Start `TA-implementer` on `gpt-6.2-sol` with `high` for implementation,
+  optimization, writing tests and repairs, including bounded assignments.
+- For other roles, use `gpt-6.2-sol` with `medium` for bounded work with a
+  clear approach, understood interactions, a defined result and an independent
+  way to check it. Examples include straightforward documentation edits and
+  checking a single named assertion or reported finding. Use these settings for
+  selected command runs and coverage measurements.
+- For other roles, use `gpt-6.2-sol` with `high` for diagnosis when the cause
+  is unclear, to reconcile sources or resolve ambiguity in technical documentation
   or hardware research, and for independent full reviews of significant changes.
-- Use `gpt-6.2-sol` with `xhigh` when `high` leaves a specific reasoning problem
+- Use `xhigh` on the selected model when `high` leaves a specific reasoning problem
   unresolved or relevant comparative evidence justifies the higher effort for
   the assignment.
 
@@ -290,19 +290,20 @@ names and paths to find the behavior, then assess the work required.
 
 | Role | Default model | Default reasoning effort |
 | --- | --- | --- |
-| `TA-planner` | `gpt-6.2-sol` | `high` |
-| `TA-implementer` | `gpt-6.2-sol` | `medium` |
+| `TA-planner` | `gpt-6.3-astra` | `high` |
+| `TA-implementer` | `gpt-6.2-sol` | `high` |
 | `TA-code-reviewer` | `gpt-6.2-sol` | `high` |
 | `TA-doc-reviewer` | `gpt-6.2-sol` | `high` |
 | `TA-doc-updater` | `gpt-6.2-sol` | `medium` |
 | `TA-hardware-researcher` | `gpt-6.2-sol` | `high` |
 | `TA-test-runner` | `gpt-6.2-sol` | `medium` |
 
-For a retry, choose settings based on the problem that remains. A tool restart,
-transient failure or directly specified correction can use Sol at `medium`
-when the assignment meets the criteria for `medium`.
+For a retry, apply the same role criteria to the work that remains. A tool
+restart, transient failure or directly specified correction can use `medium`
+when the assignment meets the criteria for `medium` above.
 If the underlying defect persists after a substantive fix or a check reveals new
-uncertainty, reassess at Sol with `high`. Use `xhigh` when its criteria apply.
+uncertainty, reassess at `high` on the selected model. Use `xhigh` when its
+criteria apply.
 If progress depends on an unavailable tool or asset, or on an engineer decision,
 report what is missing and which work depends on it.
 

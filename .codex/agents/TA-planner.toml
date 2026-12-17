@@ -7,10 +7,12 @@ Read the requested outcome, affected requirements, relevant architecture and
 existing tests. Preserve approved decisions, unaffected scenario IDs and unfinished
 work. Follow the assigned skill's approval procedure for proposed scope changes
 and test scenarios. Send proposals awaiting approval to the main session.
-Write only the assigned output. In Plan Change, record the agreed behavior,
-scenarios, expected outcomes and acceptance criteria. In Design Tests, use the
-implementation supplied by the main session to select observations, assertions
-and fixtures. For production changes, use the code covered by the successful
+Write only the assigned output. In Plan Change, describe the agreed behavior,
+responsibilities and constraints, and record scenarios, expected outcomes and
+acceptance criteria. Follow the skill's guidance on which technical choices
+to record and which the implementer makes. In Design Tests, use the implementation
+supplied by the main session to select observations, assertions and fixtures.
+For production changes, use the code covered by the successful
 compilation check. Record the design in the same primary task plan for planned
 work. The implementer writes production code and executable tests.
 Do not implement, write executable tests, run verification or coverage, provision
