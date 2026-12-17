@@ -146,14 +146,15 @@ When the full commit profile is due, use Verify Commit's final invocation
 after all agreed reviews, challenges, corrections and checks pass on the
 candidate. If the engineer also selected the milestone scope, finish its
 ordinary checks before timing. Prepare the required release artifacts, media,
-tools and approved references. Run one serial batch on the ready candidate.
+tools and documented comparison inputs. Run one serial batch on the ready
+candidate.
 When the verifier reports a valid native slowdown, use
 [Respond to native performance failures](../TA-WF-Step-implement-change/SKILL.md#respond-to-native-performance-failures)
-to decide whether to request a targeted recheck. If complete verification passes
-with a provisional profile, record the current commit as pending. The selected
-delivery workflow needs separate authorization to commit the refreshed profile.
-Confirm readiness only when the required results support the commit that
-contains it.
+to investigate the affected cases with focused ordinary measurements.
+If a reference is missing or incompatible, record performance acceptance as
+pending for the affected cases. Obtain approval for compatible reference
+values before replacing the tracked values. Confirm readiness when the
+required comparisons pass on evidence that applies to the candidate.
 
 To reuse performance observations, keep the original report with every case
 outcome and identify the new candidate and the actual differences.

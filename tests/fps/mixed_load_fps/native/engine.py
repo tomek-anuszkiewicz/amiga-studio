@@ -12,6 +12,7 @@ import time
 from tools.artifacts.verification_case_report import run_reported
 from tools.native_pgo import prepare_native_build
 from tools.repository import REPO_ROOT
+from performance_evidence import benchmark_cargo_environment
 
 from ...execution import SAMPLE_TIMEOUT, build_native, command, local_build_overrides, native_artifact, native_build_command
 
@@ -41,7 +42,8 @@ def read_metrics(output, mode):
 
 def run(arguments, archive, *, report_artifact=False):
     archive.phase("build", arguments=arguments)
-    settings = prepare_native_build(REPO_ROOT, package=PACKAGE, kind=KIND, name=EXAMPLE, cargo_profile="release")
+    settings = prepare_native_build(REPO_ROOT, package=PACKAGE, kind=KIND, name=EXAMPLE, cargo_profile="release",
+                                    environment=benchmark_cargo_environment())
     build = subprocess.run([*native_build_command(PACKAGE, KIND, EXAMPLE, ()), "--target", settings.target],
                            cwd=REPO_ROOT, env=settings.environment, capture_output=True, text=True, encoding="utf-8",
                            errors="replace")

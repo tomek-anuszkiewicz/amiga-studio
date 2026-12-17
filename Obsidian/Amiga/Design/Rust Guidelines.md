@@ -6,7 +6,7 @@ category: "Design"
 subsystem: "general"
 status: "active"
 created: 2026-09-10
-updated: 2026-11-17
+updated: 2026-12-17
 related: ["[General Architecture.md](General%20Architecture.md)", "[egui best practices](../../../.agents/references/egui-best-practices.md)", "[PowerShell tooling skill](../../../.agents/skills/TA-write-powershell/SKILL.md)"]
 ---
 

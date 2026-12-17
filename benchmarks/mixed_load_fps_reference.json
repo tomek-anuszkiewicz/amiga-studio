@@ -1,13 +1,13 @@
 {
   "schema": 1,
-  "id": "performance-2026-12-17-fps-r1",
+  "id": "performance-2026-12-17-ordinary-r1",
   "status": "approved",
   "cases": {
     "MX-FPS-01": {
       "approved": true,
-      "approval": "The engineer approved these peak FPS observations from the fresh PGO comparison on 2026-12-17.",
+      "approval": "On 2026-12-17, the engineer approved the peak FPS from the ordinary build calibration.",
       "unit": "fields/s",
-      "fps": 146.30882249166712,
+      "fps": 116.86664347313281,
       "tolerance": 0.05,
       "inputs": {
         "platform": "native",
@@ -36,27 +36,29 @@
           "minimum_window_ns": 1000000000,
           "unit": "fields/s"
         },
+        "lto": "off",
         "pgo": {
-          "mode": "profile-use",
+          "mode": "off",
           "settings": {
-            "artifact": {
-              "cargo_profile": "release",
-              "features": [],
-              "kind": "example",
-              "name": "mixed_load_fps",
-              "package": "machine_loop"
-            },
+            "target": "x86_64-pc-windows-msvc",
             "compiler": {
-              "LLVM version": "23.1.5",
+              "release": "1.100.1",
               "commit-hash": "20ddd01716a87c0fcf06ae4752d85a4abc15bcdf",
-              "release": "1.100.1"
+              "LLVM version": "23.1.5"
             },
-            "linker": null,
             "rustflags": [
               "-C",
               "link-arg=/STACK:8388608"
             ],
-            "target": "x86_64-pc-windows-msvc"
+            "linker": null,
+            "artifact": {
+              "package": "machine_loop",
+              "kind": "example",
+              "name": "mixed_load_fps",
+              "cargo_profile": "release",
+              "features": []
+            },
+            "lto": "off"
           }
         }
       },
@@ -64,17 +66,18 @@
       "evidence": [
         {
           "case_id": "MX-FPS-01",
-          "report": ".agent/tmp/review-repairs-93a921e/fresh-pgo-2gjq04ca/performance.json",
-          "sha256": "7a2dd428fe4d1c1c23df09fe715870bed99e82351eadb48ca30f146f4f3b1011",
-          "profile_sha256": "7dd314a373d0b8d52f820b244aac153e6685b7adb5ebdbd3a00e8f8f72bebade"
+          "report": ".agent/tmp/release-build-modes/calibration-evidence/performance.json",
+          "sha256": "c134887eb69d1da1fb9ea3b4d40d6fc339a5385d1b6c2730a26f95c46af3f8c9",
+          "profile_sha256": null,
+          "artifact_sha256": "a6faa1ac936f769197d2ab80a0add699762303e1e243ce9e2fe47bff98584c42"
         }
       ]
     },
     "MX-FPS-02": {
       "approved": true,
-      "approval": "The engineer approved these peak FPS observations from the fresh PGO comparison on 2026-12-17.",
+      "approval": "On 2026-12-17, the engineer approved the peak FPS from the ordinary build calibration.",
       "unit": "fields/s",
-      "fps": 140.59030578989766,
+      "fps": 104.9170316114017,
       "tolerance": 0.05,
       "inputs": {
         "platform": "native",
@@ -107,29 +110,31 @@
           "minimum_window_ns": 1000000000,
           "unit": "fields/s"
         },
+        "lto": "off",
         "pgo": {
-          "mode": "profile-use",
+          "mode": "off",
           "settings": {
-            "artifact": {
-              "cargo_profile": "release",
-              "features": [
-                "fps-benchmark"
-              ],
-              "kind": "bin",
-              "name": "amiga-studio",
-              "package": "gui"
-            },
+            "target": "x86_64-pc-windows-msvc",
             "compiler": {
-              "LLVM version": "23.1.5",
+              "release": "1.100.1",
               "commit-hash": "20ddd01716a87c0fcf06ae4752d85a4abc15bcdf",
-              "release": "1.100.1"
+              "LLVM version": "23.1.5"
             },
-            "linker": null,
             "rustflags": [
               "-C",
               "link-arg=/STACK:8388608"
             ],
-            "target": "x86_64-pc-windows-msvc"
+            "linker": null,
+            "artifact": {
+              "package": "gui",
+              "kind": "bin",
+              "name": "amiga-studio",
+              "cargo_profile": "release",
+              "features": [
+                "fps-benchmark"
+              ]
+            },
+            "lto": "off"
           }
         }
       },
@@ -143,17 +148,18 @@
       "evidence": [
         {
           "case_id": "MX-FPS-02",
-          "report": ".agent/tmp/review-repairs-93a921e/fresh-pgo-2gjq04ca/performance.json",
-          "sha256": "7a2dd428fe4d1c1c23df09fe715870bed99e82351eadb48ca30f146f4f3b1011",
-          "profile_sha256": "7dd314a373d0b8d52f820b244aac153e6685b7adb5ebdbd3a00e8f8f72bebade"
+          "report": ".agent/tmp/release-build-modes/calibration-evidence/performance.json",
+          "sha256": "c134887eb69d1da1fb9ea3b4d40d6fc339a5385d1b6c2730a26f95c46af3f8c9",
+          "profile_sha256": null,
+          "artifact_sha256": "9675e6bc332793e413586c4998d46da1ddfe57910745e538108779eef5e2d869"
         }
       ]
     },
     "MX-FPS-03": {
       "approved": true,
-      "approval": "The engineer approved these peak FPS observations from the fresh PGO comparison on 2026-12-17.",
+      "approval": "On 2026-12-17, the engineer approved the peak FPS from the ordinary build calibration.",
       "unit": "fields/s",
-      "fps": 92.99442033477992,
+      "fps": 94.92690628216273,
       "tolerance": 0.05,
       "inputs": {
         "platform": "browser",
@@ -189,7 +195,7 @@
         },
         "browser": {
           "engine": "Chromium",
-          "version": "158.0.8127.108",
+          "version": "159.0.8154.59",
           "playwright": "1.65.3",
           "headless": true,
           "window_size": [
@@ -224,6 +230,41 @@
             "horizon_ns": 24000000000,
             "minimum_window_ns": 1000000000,
             "unit": "fields/s"
+          },
+          "lto": "off",
+          "pgo": {
+            "mode": "off",
+            "settings": {
+              "target": "x86_64-pc-windows-msvc",
+              "compiler": {
+                "release": "1.100.1",
+                "commit-hash": "20ddd01716a87c0fcf06ae4752d85a4abc15bcdf",
+                "LLVM version": "23.1.5"
+              },
+              "rustflags": [
+                "-C",
+                "link-arg=/STACK:8388608"
+              ],
+              "linker": null,
+              "artifact": {
+                "package": "machine_loop",
+                "kind": "example",
+                "name": "mixed_load_fps",
+                "cargo_profile": "release",
+                "features": []
+              },
+              "lto": "off"
+            }
+          }
+        },
+        "lto": "off",
+        "pgo": {
+          "mode": "off",
+          "settings": {
+            "compiler": "rustc 1.102.0-nightly (d25cb0721 2026-12-06)\nbinary: rustc\ncommit-hash: d25cb07212941b71917f49611ea55e2472ac2f40\ncommit-date: 2026-12-06\nrelease: 1.102.0-nightly\nLLVM version: 23.1.7",
+            "target": "wasm32-unknown-unknown",
+            "rustflags": "-C target-feature=+atomics,+bulk-memory,+mutable-globals -C link-arg=--shared-memory -C link-arg=--max-memory=4294967296 -C link-arg=--import-memory -C link-arg=--export=__wasm_init_tls -C link-arg=--export=__tls_size -C link-arg=--export=__tls_align -C link-arg=--export=__tls_base",
+            "build_std": "std,panic_abort"
           }
         }
       },
@@ -231,16 +272,26 @@
       "evidence": [
         {
           "case_id": "MX-FPS-03",
-          "report": ".agent/tmp/review-repairs-93a921e/fresh-pgo-2gjq04ca/performance.json",
-          "sha256": "7a2dd428fe4d1c1c23df09fe715870bed99e82351eadb48ca30f146f4f3b1011"
+          "report": ".agent/tmp/release-build-modes/calibration-evidence/performance.json",
+          "sha256": "c134887eb69d1da1fb9ea3b4d40d6fc339a5385d1b6c2730a26f95c46af3f8c9",
+          "profile_sha256": null,
+          "artifact_sha256": {
+            ".amiga-web-build": "e1ea11da09231842b5669020c1e8de67e15ce21b93a7cbaa0f73e94e4f9c56ea",
+            ".trunk-lock": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+            "index.html": "e2f40b2d5d4266d7597bcf74d51a3d320d4448be563942b1e4737c96fc0f8e5e",
+            "machine_loop.js": "7958edd94a9456e54c52fc485cd624db35ccb848c8c24a96f4dbb734385d5e1d",
+            "machine_loop_bg.wasm": "ba1fcac723b3393f875f7aa48b2fdb8f2e12cc651f1ab4d35ebe9b57428514b6",
+            "mixed_load_fps_worker.js": "fb981177bd2bd2e1755e1ad0debc9e37ddb78a692ff969c4bb14d6dda79b690e"
+          },
+          "native_support_sha256": "a6faa1ac936f769197d2ab80a0add699762303e1e243ce9e2fe47bff98584c42"
         }
       ]
     },
     "MX-FPS-04": {
       "approved": true,
-      "approval": "The engineer approved these peak FPS observations from the fresh PGO comparison on 2026-12-17.",
+      "approval": "On 2026-12-17, the engineer approved the peak FPS from the focused repeat of the ordinary build calibration.",
       "unit": "fields/s",
-      "fps": 88.70903436727534,
+      "fps": 85.58406146129809,
       "tolerance": 0.05,
       "inputs": {
         "platform": "browser",
@@ -267,8 +318,8 @@
           "boot_mode": "package-start-df0",
           "adf_sha256": "72c8d07904ed11bc64f5dd87a2759794df35dc67878cc012db16859ceb2b9591",
           "rom_sha256": "ee05862d8102a08436ac4056da7d549db31625c7d47b24dfb7b3c9a5c113ca53",
-          "df0": "benchmark-df0",
           "game_id": "mx-fps-04",
+          "df0": "benchmark-df0",
           "storage": "indexeddb"
         },
         "sampling": {
@@ -283,7 +334,7 @@
         },
         "browser": {
           "engine": "Chromium",
-          "version": "158.0.8127.108",
+          "version": "159.0.8154.59",
           "playwright": "1.65.3",
           "headless": false,
           "window_size": [
@@ -291,6 +342,16 @@
             1000
           ],
           "normal_background_throttling": true
+        },
+        "lto": "off",
+        "pgo": {
+          "mode": "off",
+          "settings": {
+            "compiler": "rustc 1.102.0-nightly (d25cb0721 2026-12-06)\nbinary: rustc\ncommit-hash: d25cb07212941b71917f49611ea55e2472ac2f40\ncommit-date: 2026-12-06\nrelease: 1.102.0-nightly\nLLVM version: 23.1.7",
+            "target": "wasm32-unknown-unknown",
+            "rustflags": "-C target-feature=+atomics,+bulk-memory,+mutable-globals -C link-arg=--shared-memory -C link-arg=--max-memory=4294967296 -C link-arg=--import-memory -C link-arg=--export=__wasm_init_tls -C link-arg=--export=__tls_size -C link-arg=--export=__tls_align -C link-arg=--export=__tls_base",
+            "build_std": "std,panic_abort"
+          }
         }
       },
       "runtime": {
@@ -304,8 +365,20 @@
       "evidence": [
         {
           "case_id": "MX-FPS-04",
-          "report": ".agent/tmp/review-repairs-93a921e/fresh-pgo-2gjq04ca/performance.json",
-          "sha256": "7a2dd428fe4d1c1c23df09fe715870bed99e82351eadb48ca30f146f4f3b1011"
+          "report": ".agent/tmp/release-build-modes/mx-fps-04-repeat/performance/run-x8o4tcne/performance.json",
+          "sha256": "65a0fd1da1824fb80f789cef5c6979841bcca8542f8a7a51deffced827cc1991",
+          "profile_sha256": null,
+          "artifact_sha256": {
+            ".amiga-web-build": "af8f1086611040667124525ef640482c60f097380d5ebad915411951fda0e280",
+            ".trunk-lock": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+            "index.html": "4af80276993707bd812350f565f65c65190a74c0e8c24a8e61efd52d65a79770",
+            "index.js": "337b491d1721a279da9bdbef131ca6435ec7809d1576c40f8522b71017366918",
+            "index.wasm": "9dc2d2a5f17dbbbcbf0c146fc31ded57ad8b389eb37a83d21fc7d119d14ca0ec",
+            "machine_worker.js": "8050cdc89e8364cb10ac8bb84b0409e33e2cc310726675bf3d930440ae25d593",
+            "main.js": "63abf02710c5566589d209360c6fc8387af0628c73301f84e698bde6c6881482",
+            "snippets/exchange-1c20f135ccc0e46a/host_bridge.js": "d9f0ad41ecab9ea00af4c90d236abfd66fff34a8eaa0f397ea1eff2057f70750",
+            "snippets/gui-458892a867b8c12f/disk_storage.js": "93af73ecd77fd1da145e5fe85e470671420b98f4feb645df42a1185a2701b29f"
+          }
         }
       ]
     }

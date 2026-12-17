@@ -429,10 +429,10 @@ python tools/verify/verify.py bench components compare RUN_DIRECTORY
 ```
 
 Standalone measurement and commit verification use the same peak time per
-verified unit. The component reference supplies the approved Windows MSVC
-readings and acceptance bands. The verifier checks the workload, setup,
-execution conditions, counts, units, protocol and ordinary bench settings
-with LTO and PGO off. The report identifies the executable and its build.
+verified unit. The component reference records the calibrated ordinary bench
+readings and their acceptance bands. The verifier checks the workload, setup,
+execution conditions, counts, units, protocol and ordinary bench settings.
+The report identifies the executable and its build.
 [Component performance reference](../../benchmarks/component_performance_reference.json)
 
 ## CPU benchmark entry point
@@ -629,9 +629,11 @@ media and writes no reports. The commit profile runs these phases in order.
    it. Later independent cases still run after a failure or an unverified result.
    Either result fails the profile. A user interruption stops measurement.
 
-Release measurements use ordinary build settings with LTO and PGO off. The
-two FPS reference files contain the approved native and browser rates. Focused
-acceptance and the commit batch use the same FPS and component reference files.
+Ordinary FPS and component benchmark builds require LTO, PGO and incremental
+compilation to be off. Focused acceptance and the commit batch use the same
+FPS and component reference files. The tracked readings come from the
+ordinary build calibration. A passing comparison requires valid measurements
+with compatible inputs and results within the approved bands.
 [FPS reference settings](../../tests/fps/README.md#read-the-peak-fps-report)
 
 The completed commit report lists the IDs of valid native measurements that

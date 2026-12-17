@@ -11,7 +11,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from tools.native_pgo import cargo_artifact, prepare_native_build
 from tools.repository import REPO_ROOT
 
-from performance_evidence import sha256
+from performance_evidence import benchmark_cargo_environment, incremental_override_present, sha256
 
 
 CPU_TARGET = ("cpu_tests", "bench_instructions")
@@ -85,7 +85,8 @@ def build_target(package, target, *, training=None):
     ]
     if training is not None:
         return training.build(package, "bench", target, "bench", (), arguments)
-    build = prepare_native_build(REPO_ROOT, package=package, kind="bench", name=target, cargo_profile="bench")
+    build = prepare_native_build(REPO_ROOT, package=package, kind="bench", name=target, cargo_profile="bench",
+                                 environment=benchmark_cargo_environment())
     output = checked_output([*arguments, "--target", build.target], env=build.environment)
     artifact = cargo_artifact(output, build.settings)
     binary = (REPO_ROOT / artifact["executable"]).resolve()
@@ -97,7 +98,7 @@ def build_overrides_present():
         "RUSTC", "RUSTFLAGS", "CARGO_ENCODED_RUSTFLAGS",
         "CARGO_BUILD_RUSTC", "CARGO_BUILD_RUSTFLAGS", "CARGO_BUILD_TARGET",
     }
-    return any(
+    return incremental_override_present() or any(
         name in settings or name.startswith("CARGO_PROFILE_")
         or (name.startswith("CARGO_TARGET_") and name.endswith(("_RUSTFLAGS", "_LINKER", "_RUNNER")))
         for name, value in os.environ.items() if value

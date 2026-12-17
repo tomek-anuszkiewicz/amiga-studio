@@ -1,6 +1,7 @@
 """Check the native floppy engine build and sample command."""
 
 import json
+import os
 from pathlib import Path
 import subprocess
 import unittest
@@ -26,14 +27,17 @@ class FloppyNativeEngineTests(unittest.TestCase):
         identity = {"pgo": {"mode": "off", "profile_sha256": None}}
         pgo = Mock(target="fixture-target", settings={"artifact": {"cargo_profile": "release",
             "name": "floppy_fps", "kind": "example", "features": [],
-        }}, environment={"CARGO_ENCODED_RUSTFLAGS": "-C\x1ffixture-stack", "CARGO_PROFILE_RELEASE_LTO": "off"})
+        }}, environment={"CARGO_INCREMENTAL": "0", "CARGO_ENCODED_RUSTFLAGS": "-C\x1ffixture-stack",
+                         "CARGO_PROFILE_RELEASE_LTO": "off"})
         pgo.artifact_identity.return_value = identity
-        with (patch.object(execution, "prepare_native_build", return_value=pgo) as select,
+        with (patch.dict(os.environ, {"CARGO_INCREMENTAL": "1"}, clear=True),
+              patch.object(execution, "prepare_native_build", return_value=pgo) as select,
               patch.object(execution.subprocess, "run", return_value=build) as run):
             result = engine.build_example()
 
         select.assert_called_once_with(execution.REPO_ROOT, package="machine_loop", kind="example",
-                                       name="floppy_fps", cargo_profile="release", features=())
+                                       name="floppy_fps", cargo_profile="release", features=(),
+                                       environment={"CARGO_INCREMENTAL": "0"})
         run.assert_called_once_with(
             ["cargo", "build", "--locked", "--release", "-p", "machine_loop",
              "--example", "floppy_fps", "--message-format=json", "--target", "fixture-target"],

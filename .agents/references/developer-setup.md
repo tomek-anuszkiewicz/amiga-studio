@@ -34,10 +34,11 @@ the installation.
 ## 1. Build & Run
 
 Use Python 3.11 or later and install Rust through [Rustup](https://rustup.rs).
-The Windows MSVC release needs the compiler and target qualified for the
-stored profile. The shared-memory browser build uses Nightly with `rust-src`,
-the Wasm target and Trunk. Both frontends run without the documentation
-database services. [Native application prerequisites](../../docs/developers.md#native-application)
+The ordinary native release uses the Windows MSVC toolchain with link-time
+optimization and profile-guided optimization off. The shared-memory browser
+build uses Nightly with `rust-src`, the Wasm target and Trunk. Both frontends
+run without the documentation database services.
+[Native application prerequisites](../../docs/developers.md#native-application)
 
 Install Nextest 0.9.123 or later for ordinary Rust verification and coverage.
 

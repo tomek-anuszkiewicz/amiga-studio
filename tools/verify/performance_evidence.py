@@ -11,6 +11,15 @@ from tools.repository import REPO_ROOT, git
 from tools.verify.execution import VERIFIER_LOG_PATH
 
 
+def benchmark_cargo_environment():
+    return {**os.environ, "CARGO_INCREMENTAL": "0"}
+
+
+def incremental_override_present():
+    return any(os.environ.get(name, "").lower() in ("1", "true")
+               for name in ("CARGO_INCREMENTAL", "CARGO_BUILD_INCREMENTAL"))
+
+
 def valid_digest(value):
     return isinstance(value, str) and re.fullmatch(r"[a-f0-9]{64}", value) is not None
 

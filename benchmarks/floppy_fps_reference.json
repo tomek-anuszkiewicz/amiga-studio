@@ -1,13 +1,13 @@
 {
   "schema": 1,
-  "id": "performance-2026-12-17-fps-r1",
+  "id": "performance-2026-12-17-ordinary-r1",
   "status": "approved",
   "cases": {
     "FL-FPS-01": {
       "approved": true,
-      "approval": "The engineer approved these peak FPS observations from the fresh PGO comparison on 2026-12-17.",
+      "approval": "On 2026-12-17, the engineer approved the peak FPS from the ordinary build calibration.",
       "unit": "fields/s",
-      "fps": 177.89260623361676,
+      "fps": 130.85974452581723,
       "tolerance": 0.05,
       "inputs": {
         "platform": "native",
@@ -36,27 +36,29 @@
           "minimum_window_ns": 1000000000,
           "unit": "fields/s"
         },
+        "lto": "off",
         "pgo": {
-          "mode": "profile-use",
+          "mode": "off",
           "settings": {
-            "artifact": {
-              "cargo_profile": "release",
-              "features": [],
-              "kind": "example",
-              "name": "floppy_fps",
-              "package": "machine_loop"
-            },
+            "target": "x86_64-pc-windows-msvc",
             "compiler": {
-              "LLVM version": "23.1.5",
+              "release": "1.100.1",
               "commit-hash": "20ddd01716a87c0fcf06ae4752d85a4abc15bcdf",
-              "release": "1.100.1"
+              "LLVM version": "23.1.5"
             },
-            "linker": null,
             "rustflags": [
               "-C",
               "link-arg=/STACK:8388608"
             ],
-            "target": "x86_64-pc-windows-msvc"
+            "linker": null,
+            "artifact": {
+              "package": "machine_loop",
+              "kind": "example",
+              "name": "floppy_fps",
+              "cargo_profile": "release",
+              "features": []
+            },
+            "lto": "off"
           }
         }
       },
@@ -64,17 +66,18 @@
       "evidence": [
         {
           "case_id": "FL-FPS-01",
-          "report": ".agent/tmp/review-repairs-93a921e/fresh-pgo-2gjq04ca/performance.json",
-          "sha256": "7a2dd428fe4d1c1c23df09fe715870bed99e82351eadb48ca30f146f4f3b1011",
-          "profile_sha256": "7dd314a373d0b8d52f820b244aac153e6685b7adb5ebdbd3a00e8f8f72bebade"
+          "report": ".agent/tmp/release-build-modes/calibration-evidence/performance.json",
+          "sha256": "c134887eb69d1da1fb9ea3b4d40d6fc339a5385d1b6c2730a26f95c46af3f8c9",
+          "profile_sha256": null,
+          "artifact_sha256": "1600cf89e59c426cd40a18dcc59e6dc23dfa53497737cbeb10e9b84d203d7ba4"
         }
       ]
     },
     "FL-FPS-02": {
       "approved": true,
-      "approval": "The engineer approved these peak FPS observations from the fresh PGO comparison on 2026-12-17.",
+      "approval": "On 2026-12-17, the engineer approved the peak FPS from the ordinary build calibration.",
       "unit": "fields/s",
-      "fps": 171.86573848509545,
+      "fps": 116.45838697967363,
       "tolerance": 0.05,
       "inputs": {
         "platform": "native",
@@ -107,29 +110,31 @@
           "minimum_window_ns": 1000000000,
           "unit": "fields/s"
         },
+        "lto": "off",
         "pgo": {
-          "mode": "profile-use",
+          "mode": "off",
           "settings": {
-            "artifact": {
-              "cargo_profile": "release",
-              "features": [
-                "fps-benchmark"
-              ],
-              "kind": "bin",
-              "name": "amiga-studio",
-              "package": "gui"
-            },
+            "target": "x86_64-pc-windows-msvc",
             "compiler": {
-              "LLVM version": "23.1.5",
+              "release": "1.100.1",
               "commit-hash": "20ddd01716a87c0fcf06ae4752d85a4abc15bcdf",
-              "release": "1.100.1"
+              "LLVM version": "23.1.5"
             },
-            "linker": null,
             "rustflags": [
               "-C",
               "link-arg=/STACK:8388608"
             ],
-            "target": "x86_64-pc-windows-msvc"
+            "linker": null,
+            "artifact": {
+              "package": "gui",
+              "kind": "bin",
+              "name": "amiga-studio",
+              "cargo_profile": "release",
+              "features": [
+                "fps-benchmark"
+              ]
+            },
+            "lto": "off"
           }
         }
       },
@@ -143,17 +148,18 @@
       "evidence": [
         {
           "case_id": "FL-FPS-02",
-          "report": ".agent/tmp/review-repairs-93a921e/fresh-pgo-2gjq04ca/performance.json",
-          "sha256": "7a2dd428fe4d1c1c23df09fe715870bed99e82351eadb48ca30f146f4f3b1011",
-          "profile_sha256": "7dd314a373d0b8d52f820b244aac153e6685b7adb5ebdbd3a00e8f8f72bebade"
+          "report": ".agent/tmp/release-build-modes/calibration-evidence/performance.json",
+          "sha256": "c134887eb69d1da1fb9ea3b4d40d6fc339a5385d1b6c2730a26f95c46af3f8c9",
+          "profile_sha256": null,
+          "artifact_sha256": "9675e6bc332793e413586c4998d46da1ddfe57910745e538108779eef5e2d869"
         }
       ]
     },
     "FL-FPS-03": {
       "approved": true,
-      "approval": "The engineer approved these peak FPS observations from the fresh PGO comparison on 2026-12-17.",
+      "approval": "On 2026-12-17, the engineer approved the peak FPS from the ordinary build calibration.",
       "unit": "fields/s",
-      "fps": 110.0802792667265,
+      "fps": 107.55204572953647,
       "tolerance": 0.05,
       "inputs": {
         "platform": "browser",
@@ -189,7 +195,7 @@
         },
         "browser": {
           "engine": "Chromium",
-          "version": "158.0.8127.108",
+          "version": "159.0.8154.59",
           "playwright": "1.65.3",
           "headless": true,
           "window_size": [
@@ -197,22 +203,41 @@
             1000
           ],
           "normal_background_throttling": true
+        },
+        "lto": "off",
+        "pgo": {
+          "mode": "off",
+          "settings": {
+            "compiler": "rustc 1.102.0-nightly (d25cb0721 2026-12-06)\nbinary: rustc\ncommit-hash: d25cb07212941b71917f49611ea55e2472ac2f40\ncommit-date: 2026-12-06\nrelease: 1.102.0-nightly\nLLVM version: 23.1.7",
+            "target": "wasm32-unknown-unknown",
+            "rustflags": "-C target-feature=+atomics,+bulk-memory,+mutable-globals -C link-arg=--shared-memory -C link-arg=--max-memory=4294967296 -C link-arg=--import-memory -C link-arg=--export=__wasm_init_tls -C link-arg=--export=__tls_size -C link-arg=--export=__tls_align -C link-arg=--export=__tls_base",
+            "build_std": "std,panic_abort"
+          }
         }
       },
       "runtime": {},
       "evidence": [
         {
           "case_id": "FL-FPS-03",
-          "report": ".agent/tmp/review-repairs-93a921e/fresh-pgo-2gjq04ca/performance.json",
-          "sha256": "7a2dd428fe4d1c1c23df09fe715870bed99e82351eadb48ca30f146f4f3b1011"
+          "report": ".agent/tmp/release-build-modes/calibration-evidence/performance.json",
+          "sha256": "c134887eb69d1da1fb9ea3b4d40d6fc339a5385d1b6c2730a26f95c46af3f8c9",
+          "profile_sha256": null,
+          "artifact_sha256": {
+            ".amiga-web-build": "b9d52096e1f14e58107bc16d6d5250ca3f93a277e69947c89903c2288ba80a60",
+            ".trunk-lock": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+            "floppy_worker.js": "ecd59363121817f466b9aa32402d44cc752f3b032fc955729a75059e9dda0053",
+            "index.html": "3d53e7bce7434d6d2c08518392a8798aac5459cf81183531f091cb43a3fe939d",
+            "machine_loop.js": "0d0f47bb23fc526f8c5cb28d1956c5b1731d6ef84ff79bac8593eaa039fc7588",
+            "machine_loop_bg.wasm": "83055230e73ef2906e6f451858773819c175eb9ea9a9b27a1f3b9487b8ce4408"
+          }
         }
       ]
     },
     "FL-FPS-04": {
       "approved": true,
-      "approval": "The engineer approved these peak FPS observations from the fresh PGO comparison on 2026-12-17.",
+      "approval": "On 2026-12-17, the engineer approved the peak FPS from the ordinary build calibration.",
       "unit": "fields/s",
-      "fps": 105.66767516161671,
+      "fps": 103.76963141825148,
       "tolerance": 0.05,
       "inputs": {
         "platform": "browser",
@@ -255,7 +280,7 @@
         },
         "browser": {
           "engine": "Chromium",
-          "version": "158.0.8127.108",
+          "version": "159.0.8154.59",
           "playwright": "1.65.3",
           "headless": false,
           "window_size": [
@@ -268,6 +293,16 @@
             "height": 800
           },
           "device_scale_factor": 1
+        },
+        "lto": "off",
+        "pgo": {
+          "mode": "off",
+          "settings": {
+            "compiler": "rustc 1.102.0-nightly (d25cb0721 2026-12-06)\nbinary: rustc\ncommit-hash: d25cb07212941b71917f49611ea55e2472ac2f40\ncommit-date: 2026-12-06\nrelease: 1.102.0-nightly\nLLVM version: 23.1.7",
+            "target": "wasm32-unknown-unknown",
+            "rustflags": "-C target-feature=+atomics,+bulk-memory,+mutable-globals -C link-arg=--shared-memory -C link-arg=--max-memory=4294967296 -C link-arg=--import-memory -C link-arg=--export=__wasm_init_tls -C link-arg=--export=__tls_size -C link-arg=--export=__tls_align -C link-arg=--export=__tls_base",
+            "build_std": "std,panic_abort"
+          }
         }
       },
       "runtime": {
@@ -281,16 +316,28 @@
       "evidence": [
         {
           "case_id": "FL-FPS-04",
-          "report": ".agent/tmp/review-repairs-93a921e/fresh-pgo-2gjq04ca/performance.json",
-          "sha256": "7a2dd428fe4d1c1c23df09fe715870bed99e82351eadb48ca30f146f4f3b1011"
+          "report": ".agent/tmp/release-build-modes/calibration-evidence/performance.json",
+          "sha256": "c134887eb69d1da1fb9ea3b4d40d6fc339a5385d1b6c2730a26f95c46af3f8c9",
+          "profile_sha256": null,
+          "artifact_sha256": {
+            ".amiga-web-build": "5f632b4694bb1dc02d279a9cc3569bfed23d7d2d5a7b7e1a60fdb54c1dbce696",
+            ".trunk-lock": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+            "index.html": "4af80276993707bd812350f565f65c65190a74c0e8c24a8e61efd52d65a79770",
+            "index.js": "337b491d1721a279da9bdbef131ca6435ec7809d1576c40f8522b71017366918",
+            "index.wasm": "cd2dc5717b5c65b3d285037f6f38c593bab70c34825fb0a3e8f547951c98bbf8",
+            "machine_worker.js": "8050cdc89e8364cb10ac8bb84b0409e33e2cc310726675bf3d930440ae25d593",
+            "main.js": "63abf02710c5566589d209360c6fc8387af0628c73301f84e698bde6c6881482",
+            "snippets/exchange-1c20f135ccc0e46a/host_bridge.js": "d9f0ad41ecab9ea00af4c90d236abfd66fff34a8eaa0f397ea1eff2057f70750",
+            "snippets/gui-458892a867b8c12f/disk_storage.js": "93af73ecd77fd1da145e5fe85e470671420b98f4feb645df42a1185a2701b29f"
+          }
         }
       ]
     },
     "FL-FPS-05": {
       "approved": true,
-      "approval": "The engineer approved these peak FPS observations from the fresh PGO comparison on 2026-12-17.",
+      "approval": "On 2026-12-17, the engineer approved the peak FPS from the ordinary build calibration.",
       "unit": "fields/s",
-      "fps": 184.12789663039976,
+      "fps": 132.06360302276707,
       "tolerance": 0.05,
       "inputs": {
         "platform": "native",
@@ -319,27 +366,29 @@
           "minimum_window_ns": 1000000000,
           "unit": "fields/s"
         },
+        "lto": "off",
         "pgo": {
-          "mode": "profile-use",
+          "mode": "off",
           "settings": {
-            "artifact": {
-              "cargo_profile": "release",
-              "features": [],
-              "kind": "example",
-              "name": "floppy_fps",
-              "package": "machine_loop"
-            },
+            "target": "x86_64-pc-windows-msvc",
             "compiler": {
-              "LLVM version": "23.1.5",
+              "release": "1.100.1",
               "commit-hash": "20ddd01716a87c0fcf06ae4752d85a4abc15bcdf",
-              "release": "1.100.1"
+              "LLVM version": "23.1.5"
             },
-            "linker": null,
             "rustflags": [
               "-C",
               "link-arg=/STACK:8388608"
             ],
-            "target": "x86_64-pc-windows-msvc"
+            "linker": null,
+            "artifact": {
+              "package": "machine_loop",
+              "kind": "example",
+              "name": "floppy_fps",
+              "cargo_profile": "release",
+              "features": []
+            },
+            "lto": "off"
           }
         }
       },
@@ -347,17 +396,18 @@
       "evidence": [
         {
           "case_id": "FL-FPS-05",
-          "report": ".agent/tmp/review-repairs-93a921e/fresh-pgo-2gjq04ca/performance.json",
-          "sha256": "7a2dd428fe4d1c1c23df09fe715870bed99e82351eadb48ca30f146f4f3b1011",
-          "profile_sha256": "7dd314a373d0b8d52f820b244aac153e6685b7adb5ebdbd3a00e8f8f72bebade"
+          "report": ".agent/tmp/release-build-modes/calibration-evidence/performance.json",
+          "sha256": "c134887eb69d1da1fb9ea3b4d40d6fc339a5385d1b6c2730a26f95c46af3f8c9",
+          "profile_sha256": null,
+          "artifact_sha256": "1600cf89e59c426cd40a18dcc59e6dc23dfa53497737cbeb10e9b84d203d7ba4"
         }
       ]
     },
     "FL-FPS-06": {
       "approved": true,
-      "approval": "The engineer approved these peak FPS observations from the fresh PGO comparison on 2026-12-17.",
+      "approval": "On 2026-12-17, the engineer approved the peak FPS from the ordinary build calibration.",
       "unit": "fields/s",
-      "fps": 177.2449012716027,
+      "fps": 117.78432512226861,
       "tolerance": 0.05,
       "inputs": {
         "platform": "native",
@@ -390,29 +440,31 @@
           "minimum_window_ns": 1000000000,
           "unit": "fields/s"
         },
+        "lto": "off",
         "pgo": {
-          "mode": "profile-use",
+          "mode": "off",
           "settings": {
-            "artifact": {
-              "cargo_profile": "release",
-              "features": [
-                "fps-benchmark"
-              ],
-              "kind": "bin",
-              "name": "amiga-studio",
-              "package": "gui"
-            },
+            "target": "x86_64-pc-windows-msvc",
             "compiler": {
-              "LLVM version": "23.1.5",
+              "release": "1.100.1",
               "commit-hash": "20ddd01716a87c0fcf06ae4752d85a4abc15bcdf",
-              "release": "1.100.1"
+              "LLVM version": "23.1.5"
             },
-            "linker": null,
             "rustflags": [
               "-C",
               "link-arg=/STACK:8388608"
             ],
-            "target": "x86_64-pc-windows-msvc"
+            "linker": null,
+            "artifact": {
+              "package": "gui",
+              "kind": "bin",
+              "name": "amiga-studio",
+              "cargo_profile": "release",
+              "features": [
+                "fps-benchmark"
+              ]
+            },
+            "lto": "off"
           }
         }
       },
@@ -426,17 +478,18 @@
       "evidence": [
         {
           "case_id": "FL-FPS-06",
-          "report": ".agent/tmp/review-repairs-93a921e/fresh-pgo-2gjq04ca/performance.json",
-          "sha256": "7a2dd428fe4d1c1c23df09fe715870bed99e82351eadb48ca30f146f4f3b1011",
-          "profile_sha256": "7dd314a373d0b8d52f820b244aac153e6685b7adb5ebdbd3a00e8f8f72bebade"
+          "report": ".agent/tmp/release-build-modes/calibration-evidence/performance.json",
+          "sha256": "c134887eb69d1da1fb9ea3b4d40d6fc339a5385d1b6c2730a26f95c46af3f8c9",
+          "profile_sha256": null,
+          "artifact_sha256": "9675e6bc332793e413586c4998d46da1ddfe57910745e538108779eef5e2d869"
         }
       ]
     },
     "FL-FPS-07": {
       "approved": true,
-      "approval": "The engineer approved these peak FPS observations from the fresh PGO comparison on 2026-12-17.",
+      "approval": "On 2026-12-17, the engineer approved the peak FPS from the ordinary build calibration.",
       "unit": "fields/s",
-      "fps": 110.68565274620079,
+      "fps": 108.15852666256524,
       "tolerance": 0.05,
       "inputs": {
         "platform": "browser",
@@ -472,7 +525,7 @@
         },
         "browser": {
           "engine": "Chromium",
-          "version": "158.0.8127.108",
+          "version": "159.0.8154.59",
           "playwright": "1.65.3",
           "headless": true,
           "window_size": [
@@ -480,22 +533,41 @@
             1000
           ],
           "normal_background_throttling": true
+        },
+        "lto": "off",
+        "pgo": {
+          "mode": "off",
+          "settings": {
+            "compiler": "rustc 1.102.0-nightly (d25cb0721 2026-12-06)\nbinary: rustc\ncommit-hash: d25cb07212941b71917f49611ea55e2472ac2f40\ncommit-date: 2026-12-06\nrelease: 1.102.0-nightly\nLLVM version: 23.1.7",
+            "target": "wasm32-unknown-unknown",
+            "rustflags": "-C target-feature=+atomics,+bulk-memory,+mutable-globals -C link-arg=--shared-memory -C link-arg=--max-memory=4294967296 -C link-arg=--import-memory -C link-arg=--export=__wasm_init_tls -C link-arg=--export=__tls_size -C link-arg=--export=__tls_align -C link-arg=--export=__tls_base",
+            "build_std": "std,panic_abort"
+          }
         }
       },
       "runtime": {},
       "evidence": [
         {
           "case_id": "FL-FPS-07",
-          "report": ".agent/tmp/review-repairs-93a921e/fresh-pgo-2gjq04ca/performance.json",
-          "sha256": "7a2dd428fe4d1c1c23df09fe715870bed99e82351eadb48ca30f146f4f3b1011"
+          "report": ".agent/tmp/release-build-modes/calibration-evidence/performance.json",
+          "sha256": "c134887eb69d1da1fb9ea3b4d40d6fc339a5385d1b6c2730a26f95c46af3f8c9",
+          "profile_sha256": null,
+          "artifact_sha256": {
+            ".amiga-web-build": "b9d52096e1f14e58107bc16d6d5250ca3f93a277e69947c89903c2288ba80a60",
+            ".trunk-lock": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+            "floppy_worker.js": "ecd59363121817f466b9aa32402d44cc752f3b032fc955729a75059e9dda0053",
+            "index.html": "3d53e7bce7434d6d2c08518392a8798aac5459cf81183531f091cb43a3fe939d",
+            "machine_loop.js": "0d0f47bb23fc526f8c5cb28d1956c5b1731d6ef84ff79bac8593eaa039fc7588",
+            "machine_loop_bg.wasm": "83055230e73ef2906e6f451858773819c175eb9ea9a9b27a1f3b9487b8ce4408"
+          }
         }
       ]
     },
     "FL-FPS-08": {
       "approved": true,
-      "approval": "The engineer approved these peak FPS observations from the fresh PGO comparison on 2026-12-17.",
+      "approval": "On 2026-12-17, the engineer approved the peak FPS from the ordinary build calibration.",
       "unit": "fields/s",
-      "fps": 109.43368070236527,
+      "fps": 106.27784206318069,
       "tolerance": 0.05,
       "inputs": {
         "platform": "browser",
@@ -538,7 +610,7 @@
         },
         "browser": {
           "engine": "Chromium",
-          "version": "158.0.8127.108",
+          "version": "159.0.8154.59",
           "playwright": "1.65.3",
           "headless": false,
           "window_size": [
@@ -551,6 +623,16 @@
             "height": 800
           },
           "device_scale_factor": 1
+        },
+        "lto": "off",
+        "pgo": {
+          "mode": "off",
+          "settings": {
+            "compiler": "rustc 1.102.0-nightly (d25cb0721 2026-12-06)\nbinary: rustc\ncommit-hash: d25cb07212941b71917f49611ea55e2472ac2f40\ncommit-date: 2026-12-06\nrelease: 1.102.0-nightly\nLLVM version: 23.1.7",
+            "target": "wasm32-unknown-unknown",
+            "rustflags": "-C target-feature=+atomics,+bulk-memory,+mutable-globals -C link-arg=--shared-memory -C link-arg=--max-memory=4294967296 -C link-arg=--import-memory -C link-arg=--export=__wasm_init_tls -C link-arg=--export=__tls_size -C link-arg=--export=__tls_align -C link-arg=--export=__tls_base",
+            "build_std": "std,panic_abort"
+          }
         }
       },
       "runtime": {
@@ -564,16 +646,28 @@
       "evidence": [
         {
           "case_id": "FL-FPS-08",
-          "report": ".agent/tmp/review-repairs-93a921e/fresh-pgo-2gjq04ca/performance.json",
-          "sha256": "7a2dd428fe4d1c1c23df09fe715870bed99e82351eadb48ca30f146f4f3b1011"
+          "report": ".agent/tmp/release-build-modes/calibration-evidence/performance.json",
+          "sha256": "c134887eb69d1da1fb9ea3b4d40d6fc339a5385d1b6c2730a26f95c46af3f8c9",
+          "profile_sha256": null,
+          "artifact_sha256": {
+            ".amiga-web-build": "4662d114b210de3f60ebebfb0be754f018b5d143f470ecb31406e51a6d1ac53b",
+            ".trunk-lock": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+            "index.html": "4af80276993707bd812350f565f65c65190a74c0e8c24a8e61efd52d65a79770",
+            "index.js": "337b491d1721a279da9bdbef131ca6435ec7809d1576c40f8522b71017366918",
+            "index.wasm": "987ebd5f6a3477282e60258209698d81f8cb477c4da84521d0c6c0a3ca6a0b70",
+            "machine_worker.js": "8050cdc89e8364cb10ac8bb84b0409e33e2cc310726675bf3d930440ae25d593",
+            "main.js": "63abf02710c5566589d209360c6fc8387af0628c73301f84e698bde6c6881482",
+            "snippets/exchange-1c20f135ccc0e46a/host_bridge.js": "d9f0ad41ecab9ea00af4c90d236abfd66fff34a8eaa0f397ea1eff2057f70750",
+            "snippets/gui-458892a867b8c12f/disk_storage.js": "93af73ecd77fd1da145e5fe85e470671420b98f4feb645df42a1185a2701b29f"
+          }
         }
       ]
     },
     "FL-FPS-09": {
       "approved": true,
-      "approval": "The engineer approved these peak FPS observations from the fresh PGO comparison on 2026-12-17.",
+      "approval": "On 2026-12-17, the engineer approved the peak FPS from the ordinary build calibration.",
       "unit": "fields/s",
-      "fps": 283.60893164415586,
+      "fps": 196.58426359934012,
       "tolerance": 0.05,
       "inputs": {
         "platform": "native",
@@ -602,27 +696,29 @@
           "minimum_window_ns": 1000000000,
           "unit": "fields/s"
         },
+        "lto": "off",
         "pgo": {
-          "mode": "profile-use",
+          "mode": "off",
           "settings": {
-            "artifact": {
-              "cargo_profile": "release",
-              "features": [],
-              "kind": "example",
-              "name": "floppy_fps",
-              "package": "machine_loop"
-            },
+            "target": "x86_64-pc-windows-msvc",
             "compiler": {
-              "LLVM version": "23.1.5",
+              "release": "1.100.1",
               "commit-hash": "20ddd01716a87c0fcf06ae4752d85a4abc15bcdf",
-              "release": "1.100.1"
+              "LLVM version": "23.1.5"
             },
-            "linker": null,
             "rustflags": [
               "-C",
               "link-arg=/STACK:8388608"
             ],
-            "target": "x86_64-pc-windows-msvc"
+            "linker": null,
+            "artifact": {
+              "package": "machine_loop",
+              "kind": "example",
+              "name": "floppy_fps",
+              "cargo_profile": "release",
+              "features": []
+            },
+            "lto": "off"
           }
         }
       },
@@ -630,17 +726,18 @@
       "evidence": [
         {
           "case_id": "FL-FPS-09",
-          "report": ".agent/tmp/review-repairs-93a921e/fresh-pgo-2gjq04ca/performance.json",
-          "sha256": "7a2dd428fe4d1c1c23df09fe715870bed99e82351eadb48ca30f146f4f3b1011",
-          "profile_sha256": "7dd314a373d0b8d52f820b244aac153e6685b7adb5ebdbd3a00e8f8f72bebade"
+          "report": ".agent/tmp/release-build-modes/calibration-evidence/performance.json",
+          "sha256": "c134887eb69d1da1fb9ea3b4d40d6fc339a5385d1b6c2730a26f95c46af3f8c9",
+          "profile_sha256": null,
+          "artifact_sha256": "1600cf89e59c426cd40a18dcc59e6dc23dfa53497737cbeb10e9b84d203d7ba4"
         }
       ]
     },
     "FL-FPS-10": {
       "approved": true,
-      "approval": "The engineer approved these peak FPS observations from the fresh PGO comparison on 2026-12-17.",
+      "approval": "On 2026-12-17, the engineer approved the peak FPS from the ordinary build calibration.",
       "unit": "fields/s",
-      "fps": 176.8143449378153,
+      "fps": 167.16251579586273,
       "tolerance": 0.05,
       "inputs": {
         "platform": "browser",
@@ -676,7 +773,7 @@
         },
         "browser": {
           "engine": "Chromium",
-          "version": "158.0.8127.108",
+          "version": "159.0.8154.59",
           "playwright": "1.65.3",
           "headless": true,
           "window_size": [
@@ -684,22 +781,41 @@
             1000
           ],
           "normal_background_throttling": true
+        },
+        "lto": "off",
+        "pgo": {
+          "mode": "off",
+          "settings": {
+            "compiler": "rustc 1.102.0-nightly (d25cb0721 2026-12-06)\nbinary: rustc\ncommit-hash: d25cb07212941b71917f49611ea55e2472ac2f40\ncommit-date: 2026-12-06\nrelease: 1.102.0-nightly\nLLVM version: 23.1.7",
+            "target": "wasm32-unknown-unknown",
+            "rustflags": "-C target-feature=+atomics,+bulk-memory,+mutable-globals -C link-arg=--shared-memory -C link-arg=--max-memory=4294967296 -C link-arg=--import-memory -C link-arg=--export=__wasm_init_tls -C link-arg=--export=__tls_size -C link-arg=--export=__tls_align -C link-arg=--export=__tls_base",
+            "build_std": "std,panic_abort"
+          }
         }
       },
       "runtime": {},
       "evidence": [
         {
           "case_id": "FL-FPS-10",
-          "report": ".agent/tmp/review-repairs-93a921e/fresh-pgo-2gjq04ca/performance.json",
-          "sha256": "7a2dd428fe4d1c1c23df09fe715870bed99e82351eadb48ca30f146f4f3b1011"
+          "report": ".agent/tmp/release-build-modes/calibration-evidence/performance.json",
+          "sha256": "c134887eb69d1da1fb9ea3b4d40d6fc339a5385d1b6c2730a26f95c46af3f8c9",
+          "profile_sha256": null,
+          "artifact_sha256": {
+            ".amiga-web-build": "b9d52096e1f14e58107bc16d6d5250ca3f93a277e69947c89903c2288ba80a60",
+            ".trunk-lock": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+            "floppy_worker.js": "ecd59363121817f466b9aa32402d44cc752f3b032fc955729a75059e9dda0053",
+            "index.html": "3d53e7bce7434d6d2c08518392a8798aac5459cf81183531f091cb43a3fe939d",
+            "machine_loop.js": "0d0f47bb23fc526f8c5cb28d1956c5b1731d6ef84ff79bac8593eaa039fc7588",
+            "machine_loop_bg.wasm": "83055230e73ef2906e6f451858773819c175eb9ea9a9b27a1f3b9487b8ce4408"
+          }
         }
       ]
     },
     "FL-FPS-11": {
       "approved": true,
-      "approval": "The engineer approved these peak FPS observations from the fresh PGO comparison on 2026-12-17.",
+      "approval": "On 2026-12-17, the engineer approved the peak FPS from the ordinary build calibration.",
       "unit": "fields/s",
-      "fps": 247.8482672907646,
+      "fps": 167.35914834914146,
       "tolerance": 0.05,
       "inputs": {
         "platform": "native",
@@ -728,27 +844,29 @@
           "minimum_window_ns": 1000000000,
           "unit": "fields/s"
         },
+        "lto": "off",
         "pgo": {
-          "mode": "profile-use",
+          "mode": "off",
           "settings": {
-            "artifact": {
-              "cargo_profile": "release",
-              "features": [],
-              "kind": "example",
-              "name": "floppy_fps",
-              "package": "machine_loop"
-            },
+            "target": "x86_64-pc-windows-msvc",
             "compiler": {
-              "LLVM version": "23.1.5",
+              "release": "1.100.1",
               "commit-hash": "20ddd01716a87c0fcf06ae4752d85a4abc15bcdf",
-              "release": "1.100.1"
+              "LLVM version": "23.1.5"
             },
-            "linker": null,
             "rustflags": [
               "-C",
               "link-arg=/STACK:8388608"
             ],
-            "target": "x86_64-pc-windows-msvc"
+            "linker": null,
+            "artifact": {
+              "package": "machine_loop",
+              "kind": "example",
+              "name": "floppy_fps",
+              "cargo_profile": "release",
+              "features": []
+            },
+            "lto": "off"
           }
         }
       },
@@ -756,17 +874,18 @@
       "evidence": [
         {
           "case_id": "FL-FPS-11",
-          "report": ".agent/tmp/review-repairs-93a921e/fresh-pgo-2gjq04ca/performance.json",
-          "sha256": "7a2dd428fe4d1c1c23df09fe715870bed99e82351eadb48ca30f146f4f3b1011",
-          "profile_sha256": "7dd314a373d0b8d52f820b244aac153e6685b7adb5ebdbd3a00e8f8f72bebade"
+          "report": ".agent/tmp/release-build-modes/calibration-evidence/performance.json",
+          "sha256": "c134887eb69d1da1fb9ea3b4d40d6fc339a5385d1b6c2730a26f95c46af3f8c9",
+          "profile_sha256": null,
+          "artifact_sha256": "1600cf89e59c426cd40a18dcc59e6dc23dfa53497737cbeb10e9b84d203d7ba4"
         }
       ]
     },
     "FL-FPS-12": {
       "approved": true,
-      "approval": "The engineer approved these peak FPS observations from the fresh PGO comparison on 2026-12-17.",
+      "approval": "On 2026-12-17, the engineer approved the peak FPS from the ordinary build calibration.",
       "unit": "fields/s",
-      "fps": 142.72525388626894,
+      "fps": 139.92583930516827,
       "tolerance": 0.05,
       "inputs": {
         "platform": "browser",
@@ -802,7 +921,7 @@
         },
         "browser": {
           "engine": "Chromium",
-          "version": "158.0.8127.108",
+          "version": "159.0.8154.59",
           "playwright": "1.65.3",
           "headless": true,
           "window_size": [
@@ -810,22 +929,41 @@
             1000
           ],
           "normal_background_throttling": true
+        },
+        "lto": "off",
+        "pgo": {
+          "mode": "off",
+          "settings": {
+            "compiler": "rustc 1.102.0-nightly (d25cb0721 2026-12-06)\nbinary: rustc\ncommit-hash: d25cb07212941b71917f49611ea55e2472ac2f40\ncommit-date: 2026-12-06\nrelease: 1.102.0-nightly\nLLVM version: 23.1.7",
+            "target": "wasm32-unknown-unknown",
+            "rustflags": "-C target-feature=+atomics,+bulk-memory,+mutable-globals -C link-arg=--shared-memory -C link-arg=--max-memory=4294967296 -C link-arg=--import-memory -C link-arg=--export=__wasm_init_tls -C link-arg=--export=__tls_size -C link-arg=--export=__tls_align -C link-arg=--export=__tls_base",
+            "build_std": "std,panic_abort"
+          }
         }
       },
       "runtime": {},
       "evidence": [
         {
           "case_id": "FL-FPS-12",
-          "report": ".agent/tmp/review-repairs-93a921e/fresh-pgo-2gjq04ca/performance.json",
-          "sha256": "7a2dd428fe4d1c1c23df09fe715870bed99e82351eadb48ca30f146f4f3b1011"
+          "report": ".agent/tmp/release-build-modes/calibration-evidence/performance.json",
+          "sha256": "c134887eb69d1da1fb9ea3b4d40d6fc339a5385d1b6c2730a26f95c46af3f8c9",
+          "profile_sha256": null,
+          "artifact_sha256": {
+            ".amiga-web-build": "b9d52096e1f14e58107bc16d6d5250ca3f93a277e69947c89903c2288ba80a60",
+            ".trunk-lock": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+            "floppy_worker.js": "ecd59363121817f466b9aa32402d44cc752f3b032fc955729a75059e9dda0053",
+            "index.html": "3d53e7bce7434d6d2c08518392a8798aac5459cf81183531f091cb43a3fe939d",
+            "machine_loop.js": "0d0f47bb23fc526f8c5cb28d1956c5b1731d6ef84ff79bac8593eaa039fc7588",
+            "machine_loop_bg.wasm": "83055230e73ef2906e6f451858773819c175eb9ea9a9b27a1f3b9487b8ce4408"
+          }
         }
       ]
     },
     "FL-FPS-13": {
       "approved": true,
-      "approval": "The engineer approved these peak FPS observations from the fresh PGO comparison on 2026-12-17.",
+      "approval": "On 2026-12-17, the engineer approved the peak FPS from the ordinary build calibration.",
       "unit": "fields/s",
-      "fps": 278.11872519547313,
+      "fps": 195.7621294365217,
       "tolerance": 0.05,
       "inputs": {
         "platform": "native",
@@ -854,27 +992,29 @@
           "minimum_window_ns": 1000000000,
           "unit": "fields/s"
         },
+        "lto": "off",
         "pgo": {
-          "mode": "profile-use",
+          "mode": "off",
           "settings": {
-            "artifact": {
-              "cargo_profile": "release",
-              "features": [],
-              "kind": "example",
-              "name": "floppy_fps",
-              "package": "machine_loop"
-            },
+            "target": "x86_64-pc-windows-msvc",
             "compiler": {
-              "LLVM version": "23.1.5",
+              "release": "1.100.1",
               "commit-hash": "20ddd01716a87c0fcf06ae4752d85a4abc15bcdf",
-              "release": "1.100.1"
+              "LLVM version": "23.1.5"
             },
-            "linker": null,
             "rustflags": [
               "-C",
               "link-arg=/STACK:8388608"
             ],
-            "target": "x86_64-pc-windows-msvc"
+            "linker": null,
+            "artifact": {
+              "package": "machine_loop",
+              "kind": "example",
+              "name": "floppy_fps",
+              "cargo_profile": "release",
+              "features": []
+            },
+            "lto": "off"
           }
         }
       },
@@ -882,17 +1022,18 @@
       "evidence": [
         {
           "case_id": "FL-FPS-13",
-          "report": ".agent/tmp/review-repairs-93a921e/fresh-pgo-2gjq04ca/performance.json",
-          "sha256": "7a2dd428fe4d1c1c23df09fe715870bed99e82351eadb48ca30f146f4f3b1011",
-          "profile_sha256": "7dd314a373d0b8d52f820b244aac153e6685b7adb5ebdbd3a00e8f8f72bebade"
+          "report": ".agent/tmp/release-build-modes/calibration-evidence/performance.json",
+          "sha256": "c134887eb69d1da1fb9ea3b4d40d6fc339a5385d1b6c2730a26f95c46af3f8c9",
+          "profile_sha256": null,
+          "artifact_sha256": "1600cf89e59c426cd40a18dcc59e6dc23dfa53497737cbeb10e9b84d203d7ba4"
         }
       ]
     },
     "FL-FPS-14": {
       "approved": true,
-      "approval": "The engineer approved these peak FPS observations from the fresh PGO comparison on 2026-12-17.",
+      "approval": "On 2026-12-17, the engineer approved the peak FPS from the ordinary build calibration.",
       "unit": "fields/s",
-      "fps": 172.38029284721426,
+      "fps": 168.129927624543,
       "tolerance": 0.05,
       "inputs": {
         "platform": "browser",
@@ -928,7 +1069,7 @@
         },
         "browser": {
           "engine": "Chromium",
-          "version": "158.0.8127.108",
+          "version": "159.0.8154.59",
           "playwright": "1.65.3",
           "headless": true,
           "window_size": [
@@ -936,14 +1077,33 @@
             1000
           ],
           "normal_background_throttling": true
+        },
+        "lto": "off",
+        "pgo": {
+          "mode": "off",
+          "settings": {
+            "compiler": "rustc 1.102.0-nightly (d25cb0721 2026-12-06)\nbinary: rustc\ncommit-hash: d25cb07212941b71917f49611ea55e2472ac2f40\ncommit-date: 2026-12-06\nrelease: 1.102.0-nightly\nLLVM version: 23.1.7",
+            "target": "wasm32-unknown-unknown",
+            "rustflags": "-C target-feature=+atomics,+bulk-memory,+mutable-globals -C link-arg=--shared-memory -C link-arg=--max-memory=4294967296 -C link-arg=--import-memory -C link-arg=--export=__wasm_init_tls -C link-arg=--export=__tls_size -C link-arg=--export=__tls_align -C link-arg=--export=__tls_base",
+            "build_std": "std,panic_abort"
+          }
         }
       },
       "runtime": {},
       "evidence": [
         {
           "case_id": "FL-FPS-14",
-          "report": ".agent/tmp/review-repairs-93a921e/fresh-pgo-2gjq04ca/performance.json",
-          "sha256": "7a2dd428fe4d1c1c23df09fe715870bed99e82351eadb48ca30f146f4f3b1011"
+          "report": ".agent/tmp/release-build-modes/calibration-evidence/performance.json",
+          "sha256": "c134887eb69d1da1fb9ea3b4d40d6fc339a5385d1b6c2730a26f95c46af3f8c9",
+          "profile_sha256": null,
+          "artifact_sha256": {
+            ".amiga-web-build": "b9d52096e1f14e58107bc16d6d5250ca3f93a277e69947c89903c2288ba80a60",
+            ".trunk-lock": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+            "floppy_worker.js": "ecd59363121817f466b9aa32402d44cc752f3b032fc955729a75059e9dda0053",
+            "index.html": "3d53e7bce7434d6d2c08518392a8798aac5459cf81183531f091cb43a3fe939d",
+            "machine_loop.js": "0d0f47bb23fc526f8c5cb28d1956c5b1731d6ef84ff79bac8593eaa039fc7588",
+            "machine_loop_bg.wasm": "83055230e73ef2906e6f451858773819c175eb9ea9a9b27a1f3b9487b8ce4408"
+          }
         }
       ]
     }

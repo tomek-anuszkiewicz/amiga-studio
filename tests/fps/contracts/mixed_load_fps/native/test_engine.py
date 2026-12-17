@@ -17,11 +17,13 @@ class FpsBuildTests(unittest.TestCase):
         with (
             patch.dict(os.environ, {"RUSTFLAGS": "fixture-local-flags"}, clear=True),
             patch.object(engine, "prepare_native_build",
-                         return_value=Mock(target="fixture-target", environment={})),
+                         return_value=Mock(target="fixture-target", environment={})) as prepare,
             patch.object(engine.subprocess, "run", return_value=build),
             redirect_stderr(output),
         ):
             self.assertEqual(engine.run([], archive), 23)
 
+        self.assertEqual(prepare.call_args.kwargs["environment"],
+                         {"RUSTFLAGS": "fixture-local-flags", "CARGO_INCREMENTAL": "0"})
         self.assertEqual(output.getvalue(), "FPS build exited 23 with local release overrides.\n")
         archive.attachment.assert_not_called()

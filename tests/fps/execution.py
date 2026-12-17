@@ -16,7 +16,7 @@ from kickstarts.kickstart_copy import KICKSTART_PATH, read_kickstart
 from tools.native_pgo import cargo_artifact, cargo_messages, prepare_native_build
 from tools.repository import REPO_ROOT
 from tools.web import local_web_build_overrides
-from performance_evidence import sha256
+from performance_evidence import benchmark_cargo_environment, incremental_override_present, sha256
 from worker_processes import run_windows_job
 
 TEMP_ROOT = REPO_ROOT / ".agent/tmp/fps"
@@ -87,12 +87,14 @@ def build_native(package, kind, name, features=(), *, training=None):
         executable, _, identity = training.build(package, kind, name, "release", features, arguments)
         return executable, identity
     build = prepare_native_build(REPO_ROOT, package=package, kind=kind, name=name, cargo_profile="release",
-                                 features=features)
+                                 features=features, environment=benchmark_cargo_environment())
     output = command([*arguments, "--target", build.target], env=build.environment, build_wasm=False)
     return native_artifact(output, build)
 
 
 def local_build_overrides(wasm=False):
+    if incremental_override_present():
+        return True
     if wasm:
         return local_web_build_overrides(os.environ)
     overrides = {"CARGO_BUILD_TARGET", "CARGO_ENCODED_RUSTFLAGS", "CARGO_BUILD_RUSTFLAGS", "RUSTFLAGS",
@@ -308,7 +310,7 @@ def web_build(dist, target, *, root=REPO_ROOT, execute=command, timeout=BUILD_TI
 
 
 def run_web_build(root, arguments, execute, timeout):
-    env = os.environ.copy()
+    env = benchmark_cargo_environment()
     for name in tuple(env):
         if name.startswith("TRUNK_"):
             del env[name]

@@ -28,14 +28,19 @@ class FpsBuildTests(unittest.TestCase):
             wasm = execution.build_settings(wasm=True)
             floppy_wasm = floppy_fps.wasm_build_settings()
 
-            for name, changes_native, changes_wasm in (
-                ("CARGO_BUILD_TARGET", True, True),
-                ("CARGO_ENCODED_RUSTFLAGS", True, True),
-                ("CARGO_PROFILE_RELEASE_LTO", True, True),
-                ("CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUSTFLAGS", False, True),
-                ("RUSTFLAGS", True, False),
+            for name, value, changes_native, changes_wasm in (
+                ("CARGO_BUILD_TARGET", "fixture-local-target", True, True),
+                ("CARGO_ENCODED_RUSTFLAGS", "fixture-local-flags", True, True),
+                ("CARGO_PROFILE_RELEASE_LTO", "fat", True, True),
+                ("CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUSTFLAGS", "fixture-local-flags", False, True),
+                ("RUSTFLAGS", "fixture-local-flags", True, False),
+                ("CARGO_INCREMENTAL", "1", True, True),
+                ("CARGO_BUILD_INCREMENTAL", "1", True, True),
+                ("CARGO_BUILD_INCREMENTAL", "true", True, True),
+                ("CARGO_INCREMENTAL", "0", False, False),
+                ("CARGO_BUILD_INCREMENTAL", "false", False, False),
             ):
-                with self.subTest(name=name), patch.dict(os.environ, {name: "fixture-local-override"}):
+                with self.subTest(name=name, value=value), patch.dict(os.environ, {name: value}):
                     self.assertEqual(execution.build_settings(),
                                      {**native, "local_overrides": True} if changes_native else native)
                     self.assertEqual(execution.build_settings(wasm=True),

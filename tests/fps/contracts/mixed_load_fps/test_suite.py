@@ -1,6 +1,8 @@
 """Check Mixed Load FPS compatibility, boot requirements and runtime evidence."""
 
 from copy import deepcopy
+from functools import partial
+import os
 from pathlib import Path
 import sys
 import tempfile
@@ -10,7 +12,10 @@ from unittest.mock import patch
 
 from kickstarts.rom_checksum_fixture import ALTERED_ROM, MATCHING_ROM, write_manifest
 
-from contracts.fixtures import SOURCE, browser_build_artifact, case, mixed_game, native_build_artifact, prepared_with, write_browser_build
+from contracts.fixtures import (
+    SOURCE, browser_build_artifact, case, mixed_engine, mixed_game, native_build_artifact, prepared_with,
+    write_browser_build,
+)
 from fps import execution, field_trace, observations, peak, reference, selection
 from fps.mixed_load_fps import suite
 
@@ -196,12 +201,15 @@ class MixedLoadFpsTests(unittest.TestCase):
         root = Path(self.enterContext(tempfile.TemporaryDirectory()))
         target = execution.WEB_MIXED_LOAD_FPS
         dist = root / target.module
+        module_name = f"{target.module}_bg.wasm"
+        module = b"\0asm\x01\0\0\0"
 
-        def build(args, *, env, **options):
+        def build(dist, args, *, env, **options):
             self.assertEqual(args, [sys.executable, str(root / "tools/web.py"), "build", "--engine-config",
                                     str(dist.with_suffix(".toml")), "--engine-example", "mixed_load_fps_wasm",
                                     "--output", str(dist)])
             self.assertNotIn("TRUNK_BUILD_FEATURES", env)
+            self.assertEqual(env["CARGO_INCREMENTAL"], "0")
             self.assertTrue(options["windows_process_tree"])
             self.assertTrue(options["build_wasm"])
             config = tomllib.loads(Path(args[4]).read_text(encoding="utf-8"))
@@ -209,15 +217,45 @@ class MixedLoadFpsTests(unittest.TestCase):
             self.assertIs(config["build"]["filehash"], False)
             self.assertIs(config["build"]["inject_scripts"], False)
             dist.mkdir()
-            (dist / f"{target.module}_bg.wasm").write_bytes(b"compiled sample")
+            (dist / module_name).write_bytes(module)
             (dist / "index.html").write_bytes(b"fixture launcher")
             write_browser_build(dist)
 
-        digest = execution.web_build(dist, target, root=root, execute=build)
-        self.assertEqual(digest, execution.sha256(dist / f"{target.module}_bg.wasm"))
+        web_build = execution.web_build
+        with patch.dict(os.environ, {"CARGO_INCREMENTAL": "1"}, clear=True):
+            digest = web_build(dist, target, root=root, execute=partial(build, dist))
+        self.assertEqual(digest, execution.sha256(dist / module_name))
         self.assertEqual(peak.artifact_identity(dist)["files"], {
             file.name: execution.sha256(file) for file in dist.iterdir()
         })
+
+        def stale_build(output, target):
+            digest = web_build(output, target, root=root, execute=partial(build, output))
+            # A custom section named x changes the digest while preserving a valid Wasm module.
+            (output / module_name).write_bytes(module + b"\0\x02\x01x")
+            return digest
+
+        executable = root / "native-engine"
+        executable.write_bytes(b"fixture executable")
+        with (patch.object(peak, "source_identity", return_value=SOURCE),
+              patch.object(execution, "build_settings", return_value={"profile": "release"}),
+              patch.object(peak.floppy, "wasm_build_settings", return_value={"profile": "release"}),
+              patch.object(peak, "browser_preflight", return_value={"version": "fixture-browser"}),
+              patch.object(execution, "web_build", side_effect=stale_build),
+              patch.object(peak.mixed_native_engine, "build_example", return_value=native_build_artifact(executable)),
+              patch.object(peak.mixed_native_engine, "measure", return_value=mixed_engine()) as native_timer,
+              patch.object(peak.Prepared, "browser_measurement") as browser_timer):
+            prepared = peak.prepare(root / "run", (peak.MIXED_BROWSER, peak.MIXED_NATIVE), calibration=True)
+            affected = prepared.run_case(peak.MIXED_BROWSER)
+            self.assertEqual(affected["verdict"], "unverified")
+            self.assertEqual(affected["reason"], "The browser Wasm files do not match their build record.")
+            self.assertIsNone(affected["raw"])
+            native_timer.assert_not_called()
+            browser_timer.assert_not_called()
+            independent = prepared.run_case(peak.MIXED_NATIVE)
+        native_timer.assert_called_once_with(executable, env=None)
+        self.assertEqual(independent["verdict"], "measured", independent["reason"])
+        self.assertEqual(independent["peak"]["fps"], 100)
 
     def test_verified_candidate_inputs_detect_mutation_before_timing(self):
         root = Path(self.enterContext(tempfile.TemporaryDirectory()))

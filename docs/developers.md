@@ -41,12 +41,13 @@ optimize the Studio executable. The run command opens the executable produced
 by that invocation.
 
 Install the LLVM tools for the selected Rust toolchain with
-`rustup component add llvm-tools-preview`. Use the pinned
-`m68k-asm` v2.11.0 and place an authorized Kickstart 1.3 ROM at
-`tests/kickstarts/kickstart-1.3.rom`. The trainer verifies the ROM against the
-fixture manifest, prepares the benchmark guest programs and disk fixtures,
-and opens Native Game on an interactive desktop. Keep the desktop available
-to the trainer until its Game workloads finish.
+`rustup component add llvm-tools-preview`. From the repository root, run
+`./tools/bootstrap/bootstrap.ps1 -Assembler` to install the pinned
+`m68k-asm` v2.11.0 where the CPU benchmark looks for it. Place an authorized
+Kickstart 1.3 ROM at `tests/kickstarts/kickstart-1.3.rom`. The trainer verifies
+the ROM against the fixture manifest, prepares the benchmark guest programs
+and disk fixtures, and opens Native Game on an interactive desktop. Keep the
+desktop available to the trainer until its Game workloads finish.
 [Assembler manifest](../tools/bootstrap/assembler-manifest.json) ·
 [Kickstart manifest](../tests/kickstarts/manifest.json) ·
 [FPS prerequisites](../tests/fps/README.md#prepare-the-host)

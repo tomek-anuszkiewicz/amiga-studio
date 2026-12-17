@@ -6,7 +6,7 @@ category: "Design"
 subsystem: "testing"
 status: "active"
 created: 2026-09-14
-updated: 2026-12-14
+updated: 2026-12-17
 related: ["[General Architecture.md](../General%20Architecture.md)", "[CPU SingleStepTests.md](CPU%20SingleStepTests.md)", "[CPU Instruction Benchmarking.md](../Performance/CPU%20Instruction%20Benchmarking.md)", "[Machine Loop.md](../Machine%20Loop.md)", "[Platform Quirks and Invariants Catalog.md](../Platform%20Quirks%20and%20Invariants%20Catalog.md)"]
 tracked_paths:
   - ".config/nextest.toml"
@@ -64,8 +64,9 @@ handoff. It reports success after both phases pass.
 
 Link-time optimization (LTO) and profile-guided optimization (PGO) are off
 for ordinary Native and Browser applications and for the builds used in
-testing and performance verification. Performance benchmarks use Cargo's
-ordinary release or bench profile. The Browser observation build also keeps
+testing and performance verification. The ordinary Native FPS, Browser FPS
+and component benchmarks use Cargo's release or bench profile with incremental
+compilation off. The Browser observation build also keeps
 LTO and PGO off. The silicon verification profile retains its runtime checks.
 Ordinary applications and benchmarks retain the Chip RAM DMA checks.
 
@@ -107,10 +108,10 @@ comparison requires an approved reference with compatible workloads, units,
 protocol and execution settings. Component reports can record the benchmark
 source fingerprint as evidence. Eligibility for reference comparison follows
 the workload checks and does not require the source fingerprint to match.
-The FPS and component reference files hold the approved ordinary measurements.
-Focused acceptance and the complete verifier use the same files. Build
-records identify effective LTO and PGO settings for each artifact. Local build
-overrides or missing build evidence leave timing unverified. A change to the
+Focused acceptance and the complete verifier use the same FPS and component
+reference files. The tracked readings come from the ordinary build calibration.
+Build records identify effective LTO and PGO settings for each artifact. Local
+build overrides or missing build evidence leave timing unverified. A change to the
 Native Engine executable used by Browser Mixed Load Engine requires a fresh
 guest-state comparison.
 

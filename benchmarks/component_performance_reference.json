@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "id": "performance-2026-12-14-r1",
+  "id": "performance-2026-12-17-ordinary-r1",
   "status": "approved",
   "protocol": {
     "name": "component-peak-v1",
@@ -60,39 +60,42 @@
           "overflow_checks": false,
           "test": true
         },
+        "lto": "off",
         "pgo": {
-          "mode": "profile-use",
+          "mode": "off",
           "settings": {
-            "artifact": {
-              "cargo_profile": "bench",
-              "features": [],
-              "kind": "bench",
-              "name": "bench_instructions",
-              "package": "cpu_tests"
-            },
+            "target": "x86_64-pc-windows-msvc",
             "compiler": {
-              "LLVM version": "23.1.5",
+              "release": "1.100.1",
               "commit-hash": "20ddd01716a87c0fcf06ae4752d85a4abc15bcdf",
-              "release": "1.100.1"
+              "LLVM version": "23.1.5"
             },
-            "linker": null,
             "rustflags": [
               "-C",
               "link-arg=/STACK:8388608"
             ],
-            "target": "x86_64-pc-windows-msvc"
+            "linker": null,
+            "artifact": {
+              "package": "cpu_tests",
+              "kind": "bench",
+              "name": "bench_instructions",
+              "cargo_profile": "bench",
+              "features": []
+            },
+            "lto": "off"
           }
         }
       },
-      "reference_ns": 277342.7083333333,
+      "reference_ns": 185443.09623430963,
       "lower_percent": -10,
       "upper_percent": 10,
       "evidence": [
         {
           "case_id": "cpu/rle_roundtrip",
-          "report": ".agent/tmp/native-release-pgo/direct-calibration/performance/run-cyqya90d/performance.json",
-          "sha256": "e6a770a59d23a7f89f0d8676ff4114e10d40a44039a808fdeeb034f91ee3d94a",
-          "profile_sha256": "11279564f36aa14a9eb5b13b7785724d6d6960397da82e6f198dac794b22e69f"
+          "report": ".agent/tmp/release-build-modes/calibration-evidence/performance.json",
+          "sha256": "c134887eb69d1da1fb9ea3b4d40d6fc339a5385d1b6c2730a26f95c46af3f8c9",
+          "profile_sha256": null,
+          "artifact_sha256": "44e18f0582de7d2e0a3083a5f8f61abd67ac58f918afc778b018e0998e983432"
         }
       ]
     },
@@ -101,7 +104,7 @@
         "case_id": "BLT-01",
         "fixture": {
           "id": "blitter-held-a-8x128-v1",
-          "source_sha256": "4a697e5fd786195dc657809765c032cc6aa8779b86dae672602b97d5f339b8cb"
+          "source_sha256": "1e7022aa0a1218f703ea33fdd078ef1b4910fff48c47a87037c1581729fcea32"
         },
         "unit": "destination_word",
         "expected_per_batch": {
@@ -126,39 +129,42 @@
           "overflow_checks": false,
           "test": true
         },
+        "lto": "off",
         "pgo": {
-          "mode": "profile-use",
+          "mode": "off",
           "settings": {
-            "artifact": {
-              "cargo_profile": "bench",
-              "features": [],
-              "kind": "bench",
-              "name": "bench_agnus",
-              "package": "agnus"
-            },
+            "target": "x86_64-pc-windows-msvc",
             "compiler": {
-              "LLVM version": "23.1.5",
+              "release": "1.100.1",
               "commit-hash": "20ddd01716a87c0fcf06ae4752d85a4abc15bcdf",
-              "release": "1.100.1"
+              "LLVM version": "23.1.5"
             },
-            "linker": null,
             "rustflags": [
               "-C",
               "link-arg=/STACK:8388608"
             ],
-            "target": "x86_64-pc-windows-msvc"
+            "linker": null,
+            "artifact": {
+              "package": "agnus",
+              "kind": "bench",
+              "name": "bench_agnus",
+              "cargo_profile": "bench",
+              "features": []
+            },
+            "lto": "off"
           }
         }
       },
-      "reference_ns": 13.820610095230474,
+      "reference_ns": 14.812564120499907,
       "lower_percent": -5,
       "upper_percent": 5,
       "evidence": [
         {
           "case_id": "BLT-01",
-          "report": ".agent/tmp/native-release-pgo/direct-calibration/performance/run-cyqya90d/performance.json",
-          "sha256": "e6a770a59d23a7f89f0d8676ff4114e10d40a44039a808fdeeb034f91ee3d94a",
-          "profile_sha256": "11279564f36aa14a9eb5b13b7785724d6d6960397da82e6f198dac794b22e69f"
+          "report": ".agent/tmp/release-build-modes/calibration-evidence/performance.json",
+          "sha256": "c134887eb69d1da1fb9ea3b4d40d6fc339a5385d1b6c2730a26f95c46af3f8c9",
+          "profile_sha256": null,
+          "artifact_sha256": "bef5b33753d39c5f8e423bcac522acec4cfd87027d1047783e35e7b3e36fe304"
         }
       ]
     },
@@ -167,7 +173,7 @@
         "case_id": "BLT-02",
         "fixture": {
           "id": "blitter-xor-8x128-v2",
-          "source_sha256": "4a697e5fd786195dc657809765c032cc6aa8779b86dae672602b97d5f339b8cb"
+          "source_sha256": "1e7022aa0a1218f703ea33fdd078ef1b4910fff48c47a87037c1581729fcea32"
         },
         "unit": "destination_word",
         "expected_per_batch": {
@@ -192,39 +198,42 @@
           "overflow_checks": false,
           "test": true
         },
+        "lto": "off",
         "pgo": {
-          "mode": "profile-use",
+          "mode": "off",
           "settings": {
-            "artifact": {
-              "cargo_profile": "bench",
-              "features": [],
-              "kind": "bench",
-              "name": "bench_agnus",
-              "package": "agnus"
-            },
+            "target": "x86_64-pc-windows-msvc",
             "compiler": {
-              "LLVM version": "23.1.5",
+              "release": "1.100.1",
               "commit-hash": "20ddd01716a87c0fcf06ae4752d85a4abc15bcdf",
-              "release": "1.100.1"
+              "LLVM version": "23.1.5"
             },
-            "linker": null,
             "rustflags": [
               "-C",
               "link-arg=/STACK:8388608"
             ],
-            "target": "x86_64-pc-windows-msvc"
+            "linker": null,
+            "artifact": {
+              "package": "agnus",
+              "kind": "bench",
+              "name": "bench_agnus",
+              "cargo_profile": "bench",
+              "features": []
+            },
+            "lto": "off"
           }
         }
       },
-      "reference_ns": 18.37163243815738,
+      "reference_ns": 19.43871664816642,
       "lower_percent": -5,
       "upper_percent": 5,
       "evidence": [
         {
           "case_id": "BLT-02",
-          "report": ".agent/tmp/native-release-pgo/direct-calibration/performance/run-cyqya90d/performance.json",
-          "sha256": "e6a770a59d23a7f89f0d8676ff4114e10d40a44039a808fdeeb034f91ee3d94a",
-          "profile_sha256": "11279564f36aa14a9eb5b13b7785724d6d6960397da82e6f198dac794b22e69f"
+          "report": ".agent/tmp/release-build-modes/calibration-evidence/performance.json",
+          "sha256": "c134887eb69d1da1fb9ea3b4d40d6fc339a5385d1b6c2730a26f95c46af3f8c9",
+          "profile_sha256": null,
+          "artifact_sha256": "bef5b33753d39c5f8e423bcac522acec4cfd87027d1047783e35e7b3e36fe304"
         }
       ]
     },
@@ -233,7 +242,7 @@
         "case_id": "BLT-03",
         "fixture": {
           "id": "blitter-masked-copy-8x128-v2",
-          "source_sha256": "4a697e5fd786195dc657809765c032cc6aa8779b86dae672602b97d5f339b8cb"
+          "source_sha256": "1e7022aa0a1218f703ea33fdd078ef1b4910fff48c47a87037c1581729fcea32"
         },
         "unit": "destination_word",
         "expected_per_batch": {
@@ -258,39 +267,42 @@
           "overflow_checks": false,
           "test": true
         },
+        "lto": "off",
         "pgo": {
-          "mode": "profile-use",
+          "mode": "off",
           "settings": {
-            "artifact": {
-              "cargo_profile": "bench",
-              "features": [],
-              "kind": "bench",
-              "name": "bench_agnus",
-              "package": "agnus"
-            },
+            "target": "x86_64-pc-windows-msvc",
             "compiler": {
-              "LLVM version": "23.1.5",
+              "release": "1.100.1",
               "commit-hash": "20ddd01716a87c0fcf06ae4752d85a4abc15bcdf",
-              "release": "1.100.1"
+              "LLVM version": "23.1.5"
             },
-            "linker": null,
             "rustflags": [
               "-C",
               "link-arg=/STACK:8388608"
             ],
-            "target": "x86_64-pc-windows-msvc"
+            "linker": null,
+            "artifact": {
+              "package": "agnus",
+              "kind": "bench",
+              "name": "bench_agnus",
+              "cargo_profile": "bench",
+              "features": []
+            },
+            "lto": "off"
           }
         }
       },
-      "reference_ns": 23.65987973579262,
+      "reference_ns": 24.748069002702422,
       "lower_percent": -5,
       "upper_percent": 5,
       "evidence": [
         {
           "case_id": "BLT-03",
-          "report": ".agent/tmp/native-release-pgo/direct-calibration/performance/run-cyqya90d/performance.json",
-          "sha256": "e6a770a59d23a7f89f0d8676ff4114e10d40a44039a808fdeeb034f91ee3d94a",
-          "profile_sha256": "11279564f36aa14a9eb5b13b7785724d6d6960397da82e6f198dac794b22e69f"
+          "report": ".agent/tmp/release-build-modes/calibration-evidence/performance.json",
+          "sha256": "c134887eb69d1da1fb9ea3b4d40d6fc339a5385d1b6c2730a26f95c46af3f8c9",
+          "profile_sha256": null,
+          "artifact_sha256": "bef5b33753d39c5f8e423bcac522acec4cfd87027d1047783e35e7b3e36fe304"
         }
       ]
     },
@@ -299,7 +311,7 @@
         "case_id": "BLT-04-inclusive",
         "fixture": {
           "id": "blitter-edge-fill-8x128-inclusive-v1",
-          "source_sha256": "4a697e5fd786195dc657809765c032cc6aa8779b86dae672602b97d5f339b8cb"
+          "source_sha256": "1e7022aa0a1218f703ea33fdd078ef1b4910fff48c47a87037c1581729fcea32"
         },
         "unit": "destination_word",
         "expected_per_batch": {
@@ -324,39 +336,42 @@
           "overflow_checks": false,
           "test": true
         },
+        "lto": "off",
         "pgo": {
-          "mode": "profile-use",
+          "mode": "off",
           "settings": {
-            "artifact": {
-              "cargo_profile": "bench",
-              "features": [],
-              "kind": "bench",
-              "name": "bench_agnus",
-              "package": "agnus"
-            },
+            "target": "x86_64-pc-windows-msvc",
             "compiler": {
-              "LLVM version": "23.1.5",
+              "release": "1.100.1",
               "commit-hash": "20ddd01716a87c0fcf06ae4752d85a4abc15bcdf",
-              "release": "1.100.1"
+              "LLVM version": "23.1.5"
             },
-            "linker": null,
             "rustflags": [
               "-C",
               "link-arg=/STACK:8388608"
             ],
-            "target": "x86_64-pc-windows-msvc"
+            "linker": null,
+            "artifact": {
+              "package": "agnus",
+              "kind": "bench",
+              "name": "bench_agnus",
+              "cargo_profile": "bench",
+              "features": []
+            },
+            "lto": "off"
           }
         }
       },
-      "reference_ns": 27.752930588803647,
+      "reference_ns": 28.057050371503497,
       "lower_percent": -5,
       "upper_percent": 5,
       "evidence": [
         {
           "case_id": "BLT-04-inclusive",
-          "report": ".agent/tmp/native-release-pgo/direct-calibration/performance/run-cyqya90d/performance.json",
-          "sha256": "e6a770a59d23a7f89f0d8676ff4114e10d40a44039a808fdeeb034f91ee3d94a",
-          "profile_sha256": "11279564f36aa14a9eb5b13b7785724d6d6960397da82e6f198dac794b22e69f"
+          "report": ".agent/tmp/release-build-modes/calibration-evidence/performance.json",
+          "sha256": "c134887eb69d1da1fb9ea3b4d40d6fc339a5385d1b6c2730a26f95c46af3f8c9",
+          "profile_sha256": null,
+          "artifact_sha256": "bef5b33753d39c5f8e423bcac522acec4cfd87027d1047783e35e7b3e36fe304"
         }
       ]
     },
@@ -365,7 +380,7 @@
         "case_id": "BLT-04-exclusive",
         "fixture": {
           "id": "blitter-edge-fill-8x128-exclusive-v1",
-          "source_sha256": "4a697e5fd786195dc657809765c032cc6aa8779b86dae672602b97d5f339b8cb"
+          "source_sha256": "1e7022aa0a1218f703ea33fdd078ef1b4910fff48c47a87037c1581729fcea32"
         },
         "unit": "destination_word",
         "expected_per_batch": {
@@ -390,39 +405,42 @@
           "overflow_checks": false,
           "test": true
         },
+        "lto": "off",
         "pgo": {
-          "mode": "profile-use",
+          "mode": "off",
           "settings": {
-            "artifact": {
-              "cargo_profile": "bench",
-              "features": [],
-              "kind": "bench",
-              "name": "bench_agnus",
-              "package": "agnus"
-            },
+            "target": "x86_64-pc-windows-msvc",
             "compiler": {
-              "LLVM version": "23.1.5",
+              "release": "1.100.1",
               "commit-hash": "20ddd01716a87c0fcf06ae4752d85a4abc15bcdf",
-              "release": "1.100.1"
+              "LLVM version": "23.1.5"
             },
-            "linker": null,
             "rustflags": [
               "-C",
               "link-arg=/STACK:8388608"
             ],
-            "target": "x86_64-pc-windows-msvc"
+            "linker": null,
+            "artifact": {
+              "package": "agnus",
+              "kind": "bench",
+              "name": "bench_agnus",
+              "cargo_profile": "bench",
+              "features": []
+            },
+            "lto": "off"
           }
         }
       },
-      "reference_ns": 25.97348305885529,
+      "reference_ns": 26.441634690694734,
       "lower_percent": -5,
       "upper_percent": 5,
       "evidence": [
         {
           "case_id": "BLT-04-exclusive",
-          "report": ".agent/tmp/native-release-pgo/direct-calibration/performance/run-cyqya90d/performance.json",
-          "sha256": "e6a770a59d23a7f89f0d8676ff4114e10d40a44039a808fdeeb034f91ee3d94a",
-          "profile_sha256": "11279564f36aa14a9eb5b13b7785724d6d6960397da82e6f198dac794b22e69f"
+          "report": ".agent/tmp/release-build-modes/calibration-evidence/performance.json",
+          "sha256": "c134887eb69d1da1fb9ea3b4d40d6fc339a5385d1b6c2730a26f95c46af3f8c9",
+          "profile_sha256": null,
+          "artifact_sha256": "bef5b33753d39c5f8e423bcac522acec4cfd87027d1047783e35e7b3e36fe304"
         }
       ]
     },
@@ -431,7 +449,7 @@
         "case_id": "BLT-05",
         "fixture": {
           "id": "blitter-xor-fill-8x128-v1",
-          "source_sha256": "4a697e5fd786195dc657809765c032cc6aa8779b86dae672602b97d5f339b8cb"
+          "source_sha256": "1e7022aa0a1218f703ea33fdd078ef1b4910fff48c47a87037c1581729fcea32"
         },
         "unit": "destination_word",
         "expected_per_batch": {
@@ -456,39 +474,42 @@
           "overflow_checks": false,
           "test": true
         },
+        "lto": "off",
         "pgo": {
-          "mode": "profile-use",
+          "mode": "off",
           "settings": {
-            "artifact": {
-              "cargo_profile": "bench",
-              "features": [],
-              "kind": "bench",
-              "name": "bench_agnus",
-              "package": "agnus"
-            },
+            "target": "x86_64-pc-windows-msvc",
             "compiler": {
-              "LLVM version": "23.1.5",
+              "release": "1.100.1",
               "commit-hash": "20ddd01716a87c0fcf06ae4752d85a4abc15bcdf",
-              "release": "1.100.1"
+              "LLVM version": "23.1.5"
             },
-            "linker": null,
             "rustflags": [
               "-C",
               "link-arg=/STACK:8388608"
             ],
-            "target": "x86_64-pc-windows-msvc"
+            "linker": null,
+            "artifact": {
+              "package": "agnus",
+              "kind": "bench",
+              "name": "bench_agnus",
+              "cargo_profile": "bench",
+              "features": []
+            },
+            "lto": "off"
           }
         }
       },
-      "reference_ns": 29.811155641233768,
+      "reference_ns": 29.44921393638324,
       "lower_percent": -5,
       "upper_percent": 5,
       "evidence": [
         {
           "case_id": "BLT-05",
-          "report": ".agent/tmp/native-release-pgo/direct-calibration/performance/run-cyqya90d/performance.json",
-          "sha256": "e6a770a59d23a7f89f0d8676ff4114e10d40a44039a808fdeeb034f91ee3d94a",
-          "profile_sha256": "11279564f36aa14a9eb5b13b7785724d6d6960397da82e6f198dac794b22e69f"
+          "report": ".agent/tmp/release-build-modes/calibration-evidence/performance.json",
+          "sha256": "c134887eb69d1da1fb9ea3b4d40d6fc339a5385d1b6c2730a26f95c46af3f8c9",
+          "profile_sha256": null,
+          "artifact_sha256": "bef5b33753d39c5f8e423bcac522acec4cfd87027d1047783e35e7b3e36fe304"
         }
       ]
     },
@@ -497,7 +518,7 @@
         "case_id": "BLT-06",
         "fixture": {
           "id": "blitter-masked-fill-8x128-v1",
-          "source_sha256": "4a697e5fd786195dc657809765c032cc6aa8779b86dae672602b97d5f339b8cb"
+          "source_sha256": "1e7022aa0a1218f703ea33fdd078ef1b4910fff48c47a87037c1581729fcea32"
         },
         "unit": "destination_word",
         "expected_per_batch": {
@@ -522,39 +543,42 @@
           "overflow_checks": false,
           "test": true
         },
+        "lto": "off",
         "pgo": {
-          "mode": "profile-use",
+          "mode": "off",
           "settings": {
-            "artifact": {
-              "cargo_profile": "bench",
-              "features": [],
-              "kind": "bench",
-              "name": "bench_agnus",
-              "package": "agnus"
-            },
+            "target": "x86_64-pc-windows-msvc",
             "compiler": {
-              "LLVM version": "23.1.5",
+              "release": "1.100.1",
               "commit-hash": "20ddd01716a87c0fcf06ae4752d85a4abc15bcdf",
-              "release": "1.100.1"
+              "LLVM version": "23.1.5"
             },
-            "linker": null,
             "rustflags": [
               "-C",
               "link-arg=/STACK:8388608"
             ],
-            "target": "x86_64-pc-windows-msvc"
+            "linker": null,
+            "artifact": {
+              "package": "agnus",
+              "kind": "bench",
+              "name": "bench_agnus",
+              "cargo_profile": "bench",
+              "features": []
+            },
+            "lto": "off"
           }
         }
       },
-      "reference_ns": 36.41164366636253,
+      "reference_ns": 35.982229172923866,
       "lower_percent": -5,
       "upper_percent": 5,
       "evidence": [
         {
           "case_id": "BLT-06",
-          "report": ".agent/tmp/native-release-pgo/direct-calibration/performance/run-cyqya90d/performance.json",
-          "sha256": "e6a770a59d23a7f89f0d8676ff4114e10d40a44039a808fdeeb034f91ee3d94a",
-          "profile_sha256": "11279564f36aa14a9eb5b13b7785724d6d6960397da82e6f198dac794b22e69f"
+          "report": ".agent/tmp/release-build-modes/calibration-evidence/performance.json",
+          "sha256": "c134887eb69d1da1fb9ea3b4d40d6fc339a5385d1b6c2730a26f95c46af3f8c9",
+          "profile_sha256": null,
+          "artifact_sha256": "bef5b33753d39c5f8e423bcac522acec4cfd87027d1047783e35e7b3e36fe304"
         }
       ]
     },
@@ -563,7 +587,7 @@
         "case_id": "BLT-07-down-right",
         "fixture": {
           "id": "blitter-line-down-right-449-v1",
-          "source_sha256": "4a697e5fd786195dc657809765c032cc6aa8779b86dae672602b97d5f339b8cb"
+          "source_sha256": "1e7022aa0a1218f703ea33fdd078ef1b4910fff48c47a87037c1581729fcea32"
         },
         "unit": "line_pixel",
         "expected_per_batch": {
@@ -588,39 +612,42 @@
           "overflow_checks": false,
           "test": true
         },
+        "lto": "off",
         "pgo": {
-          "mode": "profile-use",
+          "mode": "off",
           "settings": {
-            "artifact": {
-              "cargo_profile": "bench",
-              "features": [],
-              "kind": "bench",
-              "name": "bench_agnus",
-              "package": "agnus"
-            },
+            "target": "x86_64-pc-windows-msvc",
             "compiler": {
-              "LLVM version": "23.1.5",
+              "release": "1.100.1",
               "commit-hash": "20ddd01716a87c0fcf06ae4752d85a4abc15bcdf",
-              "release": "1.100.1"
+              "LLVM version": "23.1.5"
             },
-            "linker": null,
             "rustflags": [
               "-C",
               "link-arg=/STACK:8388608"
             ],
-            "target": "x86_64-pc-windows-msvc"
+            "linker": null,
+            "artifact": {
+              "package": "agnus",
+              "kind": "bench",
+              "name": "bench_agnus",
+              "cargo_profile": "bench",
+              "features": []
+            },
+            "lto": "off"
           }
         }
       },
-      "reference_ns": 14.773814667460448,
+      "reference_ns": 16.5596583707494,
       "lower_percent": -5,
       "upper_percent": 5,
       "evidence": [
         {
           "case_id": "BLT-07-down-right",
-          "report": ".agent/tmp/native-release-pgo/direct-calibration/performance/run-cyqya90d/performance.json",
-          "sha256": "e6a770a59d23a7f89f0d8676ff4114e10d40a44039a808fdeeb034f91ee3d94a",
-          "profile_sha256": "11279564f36aa14a9eb5b13b7785724d6d6960397da82e6f198dac794b22e69f"
+          "report": ".agent/tmp/release-build-modes/calibration-evidence/performance.json",
+          "sha256": "c134887eb69d1da1fb9ea3b4d40d6fc339a5385d1b6c2730a26f95c46af3f8c9",
+          "profile_sha256": null,
+          "artifact_sha256": "bef5b33753d39c5f8e423bcac522acec4cfd87027d1047783e35e7b3e36fe304"
         }
       ]
     },
@@ -629,7 +656,7 @@
         "case_id": "BLT-07-up-left",
         "fixture": {
           "id": "blitter-line-up-left-449-v1",
-          "source_sha256": "4a697e5fd786195dc657809765c032cc6aa8779b86dae672602b97d5f339b8cb"
+          "source_sha256": "1e7022aa0a1218f703ea33fdd078ef1b4910fff48c47a87037c1581729fcea32"
         },
         "unit": "line_pixel",
         "expected_per_batch": {
@@ -654,39 +681,42 @@
           "overflow_checks": false,
           "test": true
         },
+        "lto": "off",
         "pgo": {
-          "mode": "profile-use",
+          "mode": "off",
           "settings": {
-            "artifact": {
-              "cargo_profile": "bench",
-              "features": [],
-              "kind": "bench",
-              "name": "bench_agnus",
-              "package": "agnus"
-            },
+            "target": "x86_64-pc-windows-msvc",
             "compiler": {
-              "LLVM version": "23.1.5",
+              "release": "1.100.1",
               "commit-hash": "20ddd01716a87c0fcf06ae4752d85a4abc15bcdf",
-              "release": "1.100.1"
+              "LLVM version": "23.1.5"
             },
-            "linker": null,
             "rustflags": [
               "-C",
               "link-arg=/STACK:8388608"
             ],
-            "target": "x86_64-pc-windows-msvc"
+            "linker": null,
+            "artifact": {
+              "package": "agnus",
+              "kind": "bench",
+              "name": "bench_agnus",
+              "cargo_profile": "bench",
+              "features": []
+            },
+            "lto": "off"
           }
         }
       },
-      "reference_ns": 14.582401350247423,
+      "reference_ns": 16.369905174277324,
       "lower_percent": -5,
       "upper_percent": 5,
       "evidence": [
         {
           "case_id": "BLT-07-up-left",
-          "report": ".agent/tmp/native-release-pgo/direct-calibration/performance/run-cyqya90d/performance.json",
-          "sha256": "e6a770a59d23a7f89f0d8676ff4114e10d40a44039a808fdeeb034f91ee3d94a",
-          "profile_sha256": "11279564f36aa14a9eb5b13b7785724d6d6960397da82e6f198dac794b22e69f"
+          "report": ".agent/tmp/release-build-modes/calibration-evidence/performance.json",
+          "sha256": "c134887eb69d1da1fb9ea3b4d40d6fc339a5385d1b6c2730a26f95c46af3f8c9",
+          "profile_sha256": null,
+          "artifact_sha256": "bef5b33753d39c5f8e423bcac522acec4cfd87027d1047783e35e7b3e36fe304"
         }
       ]
     },
@@ -695,7 +725,7 @@
         "case_id": "COP-01",
         "fixture": {
           "id": "copper-palette-moves-512-v1",
-          "source_sha256": "4a697e5fd786195dc657809765c032cc6aa8779b86dae672602b97d5f339b8cb"
+          "source_sha256": "1e7022aa0a1218f703ea33fdd078ef1b4910fff48c47a87037c1581729fcea32"
         },
         "unit": "move",
         "expected_per_batch": {
@@ -720,39 +750,42 @@
           "overflow_checks": false,
           "test": true
         },
+        "lto": "off",
         "pgo": {
-          "mode": "profile-use",
+          "mode": "off",
           "settings": {
-            "artifact": {
-              "cargo_profile": "bench",
-              "features": [],
-              "kind": "bench",
-              "name": "bench_agnus",
-              "package": "agnus"
-            },
+            "target": "x86_64-pc-windows-msvc",
             "compiler": {
-              "LLVM version": "23.1.5",
+              "release": "1.100.1",
               "commit-hash": "20ddd01716a87c0fcf06ae4752d85a4abc15bcdf",
-              "release": "1.100.1"
+              "LLVM version": "23.1.5"
             },
-            "linker": null,
             "rustflags": [
               "-C",
               "link-arg=/STACK:8388608"
             ],
-            "target": "x86_64-pc-windows-msvc"
+            "linker": null,
+            "artifact": {
+              "package": "agnus",
+              "kind": "bench",
+              "name": "bench_agnus",
+              "cargo_profile": "bench",
+              "features": []
+            },
+            "lto": "off"
           }
         }
       },
-      "reference_ns": 5.772154363596317,
+      "reference_ns": 4.870815215709334,
       "lower_percent": -5,
       "upper_percent": 5,
       "evidence": [
         {
           "case_id": "COP-01",
-          "report": ".agent/tmp/native-release-pgo/direct-calibration/performance/run-cyqya90d/performance.json",
-          "sha256": "e6a770a59d23a7f89f0d8676ff4114e10d40a44039a808fdeeb034f91ee3d94a",
-          "profile_sha256": "11279564f36aa14a9eb5b13b7785724d6d6960397da82e6f198dac794b22e69f"
+          "report": ".agent/tmp/release-build-modes/calibration-evidence/performance.json",
+          "sha256": "c134887eb69d1da1fb9ea3b4d40d6fc339a5385d1b6c2730a26f95c46af3f8c9",
+          "profile_sha256": null,
+          "artifact_sha256": "bef5b33753d39c5f8e423bcac522acec4cfd87027d1047783e35e7b3e36fe304"
         }
       ]
     },
@@ -770,7 +803,7 @@
         },
         "fixture": {
           "id": "copper-masked-wait-skip-hires-contention-v1",
-          "source_sha256": "b8035d8d410dd15d7c6e5fcf841cdf9e758de204b3cfdf373a3b74945076fedd"
+          "source_sha256": "620294e58fd39bf69f65f43e5fe37c3b150ece3326f335ee4c46946079b55e9c"
         },
         "unit": "list"
       },
@@ -788,39 +821,42 @@
           "overflow_checks": false,
           "test": true
         },
+        "lto": "off",
         "pgo": {
-          "mode": "profile-use",
+          "mode": "off",
           "settings": {
-            "artifact": {
-              "cargo_profile": "bench",
-              "features": [],
-              "kind": "bench",
-              "name": "bench_components",
-              "package": "machine_loop"
-            },
+            "target": "x86_64-pc-windows-msvc",
             "compiler": {
-              "LLVM version": "23.1.5",
+              "release": "1.100.1",
               "commit-hash": "20ddd01716a87c0fcf06ae4752d85a4abc15bcdf",
-              "release": "1.100.1"
+              "LLVM version": "23.1.5"
             },
-            "linker": null,
             "rustflags": [
               "-C",
               "link-arg=/STACK:8388608"
             ],
-            "target": "x86_64-pc-windows-msvc"
+            "linker": null,
+            "artifact": {
+              "package": "machine_loop",
+              "kind": "bench",
+              "name": "bench_components",
+              "cargo_profile": "bench",
+              "features": []
+            },
+            "lto": "off"
           }
         }
       },
-      "reference_ns": 400.1105431939322,
+      "reference_ns": 487.14507626881255,
       "lower_percent": -5,
       "upper_percent": 5,
       "evidence": [
         {
           "case_id": "COP-02",
-          "report": ".agent/tmp/native-release-pgo/direct-calibration/performance/run-cyqya90d/performance.json",
-          "sha256": "e6a770a59d23a7f89f0d8676ff4114e10d40a44039a808fdeeb034f91ee3d94a",
-          "profile_sha256": "11279564f36aa14a9eb5b13b7785724d6d6960397da82e6f198dac794b22e69f"
+          "report": ".agent/tmp/release-build-modes/calibration-evidence/performance.json",
+          "sha256": "c134887eb69d1da1fb9ea3b4d40d6fc339a5385d1b6c2730a26f95c46af3f8c9",
+          "profile_sha256": null,
+          "artifact_sha256": "f6c26e23232551ccb6269320d55984ca16c17b1477ca52f312b73a70b9ee0066"
         }
       ]
     },
@@ -858,7 +894,7 @@
         },
         "fixture": {
           "id": "scheduler-pal-light-line-v1",
-          "source_sha256": "b8035d8d410dd15d7c6e5fcf841cdf9e758de204b3cfdf373a3b74945076fedd"
+          "source_sha256": "620294e58fd39bf69f65f43e5fe37c3b150ece3326f335ee4c46946079b55e9c"
         },
         "unit": "cck"
       },
@@ -876,39 +912,42 @@
           "overflow_checks": false,
           "test": true
         },
+        "lto": "off",
         "pgo": {
-          "mode": "profile-use",
+          "mode": "off",
           "settings": {
-            "artifact": {
-              "cargo_profile": "bench",
-              "features": [],
-              "kind": "bench",
-              "name": "bench_components",
-              "package": "machine_loop"
-            },
+            "target": "x86_64-pc-windows-msvc",
             "compiler": {
-              "LLVM version": "23.1.5",
+              "release": "1.100.1",
               "commit-hash": "20ddd01716a87c0fcf06ae4752d85a4abc15bcdf",
-              "release": "1.100.1"
+              "LLVM version": "23.1.5"
             },
-            "linker": null,
             "rustflags": [
               "-C",
               "link-arg=/STACK:8388608"
             ],
-            "target": "x86_64-pc-windows-msvc"
+            "linker": null,
+            "artifact": {
+              "package": "machine_loop",
+              "kind": "bench",
+              "name": "bench_components",
+              "cargo_profile": "bench",
+              "features": []
+            },
+            "lto": "off"
           }
         }
       },
-      "reference_ns": 2.949937185223122,
+      "reference_ns": 2.92808970862209,
       "lower_percent": -5,
       "upper_percent": 5,
       "evidence": [
         {
           "case_id": "AGN-01-light",
-          "report": ".agent/tmp/native-release-pgo/direct-calibration/performance/run-cyqya90d/performance.json",
-          "sha256": "e6a770a59d23a7f89f0d8676ff4114e10d40a44039a808fdeeb034f91ee3d94a",
-          "profile_sha256": "11279564f36aa14a9eb5b13b7785724d6d6960397da82e6f198dac794b22e69f"
+          "report": ".agent/tmp/release-build-modes/calibration-evidence/performance.json",
+          "sha256": "c134887eb69d1da1fb9ea3b4d40d6fc339a5385d1b6c2730a26f95c46af3f8c9",
+          "profile_sha256": null,
+          "artifact_sha256": "f6c26e23232551ccb6269320d55984ca16c17b1477ca52f312b73a70b9ee0066"
         }
       ]
     },
@@ -946,7 +985,7 @@
         },
         "fixture": {
           "id": "scheduler-pal-contended-line-v1",
-          "source_sha256": "b8035d8d410dd15d7c6e5fcf841cdf9e758de204b3cfdf373a3b74945076fedd"
+          "source_sha256": "620294e58fd39bf69f65f43e5fe37c3b150ece3326f335ee4c46946079b55e9c"
         },
         "unit": "cck"
       },
@@ -964,39 +1003,42 @@
           "overflow_checks": false,
           "test": true
         },
+        "lto": "off",
         "pgo": {
-          "mode": "profile-use",
+          "mode": "off",
           "settings": {
-            "artifact": {
-              "cargo_profile": "bench",
-              "features": [],
-              "kind": "bench",
-              "name": "bench_components",
-              "package": "machine_loop"
-            },
+            "target": "x86_64-pc-windows-msvc",
             "compiler": {
-              "LLVM version": "23.1.5",
+              "release": "1.100.1",
               "commit-hash": "20ddd01716a87c0fcf06ae4752d85a4abc15bcdf",
-              "release": "1.100.1"
+              "LLVM version": "23.1.5"
             },
-            "linker": null,
             "rustflags": [
               "-C",
               "link-arg=/STACK:8388608"
             ],
-            "target": "x86_64-pc-windows-msvc"
+            "linker": null,
+            "artifact": {
+              "package": "machine_loop",
+              "kind": "bench",
+              "name": "bench_components",
+              "cargo_profile": "bench",
+              "features": []
+            },
+            "lto": "off"
           }
         }
       },
-      "reference_ns": 5.120546906192096,
+      "reference_ns": 4.8894077711783765,
       "lower_percent": -5,
       "upper_percent": 5,
       "evidence": [
         {
           "case_id": "AGN-01-contended",
-          "report": ".agent/tmp/native-release-pgo/direct-calibration/performance/run-cyqya90d/performance.json",
-          "sha256": "e6a770a59d23a7f89f0d8676ff4114e10d40a44039a808fdeeb034f91ee3d94a",
-          "profile_sha256": "11279564f36aa14a9eb5b13b7785724d6d6960397da82e6f198dac794b22e69f"
+          "report": ".agent/tmp/release-build-modes/calibration-evidence/performance.json",
+          "sha256": "c134887eb69d1da1fb9ea3b4d40d6fc339a5385d1b6c2730a26f95c46af3f8c9",
+          "profile_sha256": null,
+          "artifact_sha256": "f6c26e23232551ccb6269320d55984ca16c17b1477ca52f312b73a70b9ee0066"
         }
       ]
     },
@@ -1011,7 +1053,7 @@
         },
         "fixture": {
           "id": "kickstart-lores-two-plane-rows-v1",
-          "source_sha256": "b8035d8d410dd15d7c6e5fcf841cdf9e758de204b3cfdf373a3b74945076fedd"
+          "source_sha256": "620294e58fd39bf69f65f43e5fe37c3b150ece3326f335ee4c46946079b55e9c"
         },
         "unit": "two_plane_row"
       },
@@ -1029,39 +1071,42 @@
           "overflow_checks": false,
           "test": true
         },
+        "lto": "off",
         "pgo": {
-          "mode": "profile-use",
+          "mode": "off",
           "settings": {
-            "artifact": {
-              "cargo_profile": "bench",
-              "features": [],
-              "kind": "bench",
-              "name": "bench_components",
-              "package": "machine_loop"
-            },
+            "target": "x86_64-pc-windows-msvc",
             "compiler": {
-              "LLVM version": "23.1.5",
+              "release": "1.100.1",
               "commit-hash": "20ddd01716a87c0fcf06ae4752d85a4abc15bcdf",
-              "release": "1.100.1"
+              "LLVM version": "23.1.5"
             },
-            "linker": null,
             "rustflags": [
               "-C",
               "link-arg=/STACK:8388608"
             ],
-            "target": "x86_64-pc-windows-msvc"
+            "linker": null,
+            "artifact": {
+              "package": "machine_loop",
+              "kind": "bench",
+              "name": "bench_components",
+              "cargo_profile": "bench",
+              "features": []
+            },
+            "lto": "off"
           }
         }
       },
-      "reference_ns": 2272.538511040502,
+      "reference_ns": 2913.4276664778286,
       "lower_percent": -5,
       "upper_percent": 5,
       "evidence": [
         {
           "case_id": "AGN-02-lores",
-          "report": ".agent/tmp/native-release-pgo/direct-calibration/performance/run-cyqya90d/performance.json",
-          "sha256": "e6a770a59d23a7f89f0d8676ff4114e10d40a44039a808fdeeb034f91ee3d94a",
-          "profile_sha256": "11279564f36aa14a9eb5b13b7785724d6d6960397da82e6f198dac794b22e69f"
+          "report": ".agent/tmp/release-build-modes/calibration-evidence/performance.json",
+          "sha256": "c134887eb69d1da1fb9ea3b4d40d6fc339a5385d1b6c2730a26f95c46af3f8c9",
+          "profile_sha256": null,
+          "artifact_sha256": "f6c26e23232551ccb6269320d55984ca16c17b1477ca52f312b73a70b9ee0066"
         }
       ]
     },
@@ -1076,7 +1121,7 @@
         },
         "fixture": {
           "id": "workbench-hires-two-plane-rows-v1",
-          "source_sha256": "b8035d8d410dd15d7c6e5fcf841cdf9e758de204b3cfdf373a3b74945076fedd"
+          "source_sha256": "620294e58fd39bf69f65f43e5fe37c3b150ece3326f335ee4c46946079b55e9c"
         },
         "unit": "two_plane_row"
       },
@@ -1094,39 +1139,42 @@
           "overflow_checks": false,
           "test": true
         },
+        "lto": "off",
         "pgo": {
-          "mode": "profile-use",
+          "mode": "off",
           "settings": {
-            "artifact": {
-              "cargo_profile": "bench",
-              "features": [],
-              "kind": "bench",
-              "name": "bench_components",
-              "package": "machine_loop"
-            },
+            "target": "x86_64-pc-windows-msvc",
             "compiler": {
-              "LLVM version": "23.1.5",
+              "release": "1.100.1",
               "commit-hash": "20ddd01716a87c0fcf06ae4752d85a4abc15bcdf",
-              "release": "1.100.1"
+              "LLVM version": "23.1.5"
             },
-            "linker": null,
             "rustflags": [
               "-C",
               "link-arg=/STACK:8388608"
             ],
-            "target": "x86_64-pc-windows-msvc"
+            "linker": null,
+            "artifact": {
+              "package": "machine_loop",
+              "kind": "bench",
+              "name": "bench_components",
+              "cargo_profile": "bench",
+              "features": []
+            },
+            "lto": "off"
           }
         }
       },
-      "reference_ns": 2358.160131268933,
+      "reference_ns": 3052.0828807299586,
       "lower_percent": -5,
       "upper_percent": 5,
       "evidence": [
         {
           "case_id": "AGN-02-hires",
-          "report": ".agent/tmp/native-release-pgo/direct-calibration/performance/run-cyqya90d/performance.json",
-          "sha256": "e6a770a59d23a7f89f0d8676ff4114e10d40a44039a808fdeeb034f91ee3d94a",
-          "profile_sha256": "11279564f36aa14a9eb5b13b7785724d6d6960397da82e6f198dac794b22e69f"
+          "report": ".agent/tmp/release-build-modes/calibration-evidence/performance.json",
+          "sha256": "c134887eb69d1da1fb9ea3b4d40d6fc339a5385d1b6c2730a26f95c46af3f8c9",
+          "profile_sha256": null,
+          "artifact_sha256": "f6c26e23232551ccb6269320d55984ca16c17b1477ca52f312b73a70b9ee0066"
         }
       ]
     },
@@ -1142,7 +1190,7 @@
         },
         "fixture": {
           "id": "pal-eight-sprite-streams-with-bitplane-denial-v1",
-          "source_sha256": "b8035d8d410dd15d7c6e5fcf841cdf9e758de204b3cfdf373a3b74945076fedd"
+          "source_sha256": "620294e58fd39bf69f65f43e5fe37c3b150ece3326f335ee4c46946079b55e9c"
         },
         "unit": "cck"
       },
@@ -1160,39 +1208,42 @@
           "overflow_checks": false,
           "test": true
         },
+        "lto": "off",
         "pgo": {
-          "mode": "profile-use",
+          "mode": "off",
           "settings": {
-            "artifact": {
-              "cargo_profile": "bench",
-              "features": [],
-              "kind": "bench",
-              "name": "bench_components",
-              "package": "machine_loop"
-            },
+            "target": "x86_64-pc-windows-msvc",
             "compiler": {
-              "LLVM version": "23.1.5",
+              "release": "1.100.1",
               "commit-hash": "20ddd01716a87c0fcf06ae4752d85a4abc15bcdf",
-              "release": "1.100.1"
+              "LLVM version": "23.1.5"
             },
-            "linker": null,
             "rustflags": [
               "-C",
               "link-arg=/STACK:8388608"
             ],
-            "target": "x86_64-pc-windows-msvc"
+            "linker": null,
+            "artifact": {
+              "package": "machine_loop",
+              "kind": "bench",
+              "name": "bench_components",
+              "cargo_profile": "bench",
+              "features": []
+            },
+            "lto": "off"
           }
         }
       },
-      "reference_ns": 9.556889993925061,
+      "reference_ns": 12.73995765911534,
       "lower_percent": -5,
       "upper_percent": 5,
       "evidence": [
         {
           "case_id": "AGN-03",
-          "report": ".agent/tmp/native-release-pgo/direct-calibration/performance/run-cyqya90d/performance.json",
-          "sha256": "e6a770a59d23a7f89f0d8676ff4114e10d40a44039a808fdeeb034f91ee3d94a",
-          "profile_sha256": "11279564f36aa14a9eb5b13b7785724d6d6960397da82e6f198dac794b22e69f"
+          "report": ".agent/tmp/release-build-modes/calibration-evidence/performance.json",
+          "sha256": "c134887eb69d1da1fb9ea3b4d40d6fc339a5385d1b6c2730a26f95c46af3f8c9",
+          "profile_sha256": null,
+          "artifact_sha256": "f6c26e23232551ccb6269320d55984ca16c17b1477ca52f312b73a70b9ee0066"
         }
       ]
     },
@@ -1207,7 +1258,7 @@
         },
         "fixture": {
           "id": "beam-pal-two-interlaced-fields-v1",
-          "source_sha256": "b8035d8d410dd15d7c6e5fcf841cdf9e758de204b3cfdf373a3b74945076fedd"
+          "source_sha256": "620294e58fd39bf69f65f43e5fe37c3b150ece3326f335ee4c46946079b55e9c"
         },
         "unit": "cck"
       },
@@ -1225,39 +1276,42 @@
           "overflow_checks": false,
           "test": true
         },
+        "lto": "off",
         "pgo": {
-          "mode": "profile-use",
+          "mode": "off",
           "settings": {
-            "artifact": {
-              "cargo_profile": "bench",
-              "features": [],
-              "kind": "bench",
-              "name": "bench_components",
-              "package": "machine_loop"
-            },
+            "target": "x86_64-pc-windows-msvc",
             "compiler": {
-              "LLVM version": "23.1.5",
+              "release": "1.100.1",
               "commit-hash": "20ddd01716a87c0fcf06ae4752d85a4abc15bcdf",
-              "release": "1.100.1"
+              "LLVM version": "23.1.5"
             },
-            "linker": null,
             "rustflags": [
               "-C",
               "link-arg=/STACK:8388608"
             ],
-            "target": "x86_64-pc-windows-msvc"
+            "linker": null,
+            "artifact": {
+              "package": "machine_loop",
+              "kind": "bench",
+              "name": "bench_components",
+              "cargo_profile": "bench",
+              "features": []
+            },
+            "lto": "off"
           }
         }
       },
-      "reference_ns": 7.6903479983840874,
+      "reference_ns": 10.3281180925883,
       "lower_percent": -5,
       "upper_percent": 5,
       "evidence": [
         {
           "case_id": "AGN-04-pal",
-          "report": ".agent/tmp/native-release-pgo/direct-calibration/performance/run-cyqya90d/performance.json",
-          "sha256": "e6a770a59d23a7f89f0d8676ff4114e10d40a44039a808fdeeb034f91ee3d94a",
-          "profile_sha256": "11279564f36aa14a9eb5b13b7785724d6d6960397da82e6f198dac794b22e69f"
+          "report": ".agent/tmp/release-build-modes/calibration-evidence/performance.json",
+          "sha256": "c134887eb69d1da1fb9ea3b4d40d6fc339a5385d1b6c2730a26f95c46af3f8c9",
+          "profile_sha256": null,
+          "artifact_sha256": "f6c26e23232551ccb6269320d55984ca16c17b1477ca52f312b73a70b9ee0066"
         }
       ]
     },
@@ -1272,7 +1326,7 @@
         },
         "fixture": {
           "id": "beam-ntsc-two-interlaced-fields-v1",
-          "source_sha256": "b8035d8d410dd15d7c6e5fcf841cdf9e758de204b3cfdf373a3b74945076fedd"
+          "source_sha256": "620294e58fd39bf69f65f43e5fe37c3b150ece3326f335ee4c46946079b55e9c"
         },
         "unit": "cck"
       },
@@ -1290,39 +1344,42 @@
           "overflow_checks": false,
           "test": true
         },
+        "lto": "off",
         "pgo": {
-          "mode": "profile-use",
+          "mode": "off",
           "settings": {
-            "artifact": {
-              "cargo_profile": "bench",
-              "features": [],
-              "kind": "bench",
-              "name": "bench_components",
-              "package": "machine_loop"
-            },
+            "target": "x86_64-pc-windows-msvc",
             "compiler": {
-              "LLVM version": "23.1.5",
+              "release": "1.100.1",
               "commit-hash": "20ddd01716a87c0fcf06ae4752d85a4abc15bcdf",
-              "release": "1.100.1"
+              "LLVM version": "23.1.5"
             },
-            "linker": null,
             "rustflags": [
               "-C",
               "link-arg=/STACK:8388608"
             ],
-            "target": "x86_64-pc-windows-msvc"
+            "linker": null,
+            "artifact": {
+              "package": "machine_loop",
+              "kind": "bench",
+              "name": "bench_components",
+              "cargo_profile": "bench",
+              "features": []
+            },
+            "lto": "off"
           }
         }
       },
-      "reference_ns": 7.743313614274874,
+      "reference_ns": 10.284460410419014,
       "lower_percent": -5,
       "upper_percent": 5,
       "evidence": [
         {
           "case_id": "AGN-04-ntsc",
-          "report": ".agent/tmp/native-release-pgo/direct-calibration/performance/run-cyqya90d/performance.json",
-          "sha256": "e6a770a59d23a7f89f0d8676ff4114e10d40a44039a808fdeeb034f91ee3d94a",
-          "profile_sha256": "11279564f36aa14a9eb5b13b7785724d6d6960397da82e6f198dac794b22e69f"
+          "report": ".agent/tmp/release-build-modes/calibration-evidence/performance.json",
+          "sha256": "c134887eb69d1da1fb9ea3b4d40d6fc339a5385d1b6c2730a26f95c46af3f8c9",
+          "profile_sha256": null,
+          "artifact_sha256": "f6c26e23232551ccb6269320d55984ca16c17b1477ca52f312b73a70b9ee0066"
         }
       ]
     },
@@ -1336,7 +1393,7 @@
         },
         "fixture": {
           "id": "machine-pal-four-audio-restarts-v1",
-          "source_sha256": "b8035d8d410dd15d7c6e5fcf841cdf9e758de204b3cfdf373a3b74945076fedd"
+          "source_sha256": "620294e58fd39bf69f65f43e5fe37c3b150ece3326f335ee4c46946079b55e9c"
         },
         "unit": "audio_word"
       },
@@ -1354,39 +1411,42 @@
           "overflow_checks": false,
           "test": true
         },
+        "lto": "off",
         "pgo": {
-          "mode": "profile-use",
+          "mode": "off",
           "settings": {
-            "artifact": {
-              "cargo_profile": "bench",
-              "features": [],
-              "kind": "bench",
-              "name": "bench_components",
-              "package": "machine_loop"
-            },
+            "target": "x86_64-pc-windows-msvc",
             "compiler": {
-              "LLVM version": "23.1.5",
+              "release": "1.100.1",
               "commit-hash": "20ddd01716a87c0fcf06ae4752d85a4abc15bcdf",
-              "release": "1.100.1"
+              "LLVM version": "23.1.5"
             },
-            "linker": null,
             "rustflags": [
               "-C",
               "link-arg=/STACK:8388608"
             ],
-            "target": "x86_64-pc-windows-msvc"
+            "linker": null,
+            "artifact": {
+              "package": "machine_loop",
+              "kind": "bench",
+              "name": "bench_components",
+              "cargo_profile": "bench",
+              "features": []
+            },
+            "lto": "off"
           }
         }
       },
-      "reference_ns": 2699.7149564050974,
+      "reference_ns": 3536.4741641337387,
       "lower_percent": -5,
       "upper_percent": 5,
       "evidence": [
         {
           "case_id": "AGN-05-audio",
-          "report": ".agent/tmp/native-release-pgo/direct-calibration/performance/run-cyqya90d/performance.json",
-          "sha256": "e6a770a59d23a7f89f0d8676ff4114e10d40a44039a808fdeeb034f91ee3d94a",
-          "profile_sha256": "11279564f36aa14a9eb5b13b7785724d6d6960397da82e6f198dac794b22e69f"
+          "report": ".agent/tmp/release-build-modes/calibration-evidence/performance.json",
+          "sha256": "c134887eb69d1da1fb9ea3b4d40d6fc339a5385d1b6c2730a26f95c46af3f8c9",
+          "profile_sha256": null,
+          "artifact_sha256": "f6c26e23232551ccb6269320d55984ca16c17b1477ca52f312b73a70b9ee0066"
         }
       ]
     },
@@ -1400,7 +1460,7 @@
         },
         "fixture": {
           "id": "machine-pal-disk-fifo-to-ram-and-empty-slot-v1",
-          "source_sha256": "b8035d8d410dd15d7c6e5fcf841cdf9e758de204b3cfdf373a3b74945076fedd"
+          "source_sha256": "620294e58fd39bf69f65f43e5fe37c3b150ece3326f335ee4c46946079b55e9c"
         },
         "unit": "disk_word"
       },
@@ -1418,39 +1478,42 @@
           "overflow_checks": false,
           "test": true
         },
+        "lto": "off",
         "pgo": {
-          "mode": "profile-use",
+          "mode": "off",
           "settings": {
-            "artifact": {
-              "cargo_profile": "bench",
-              "features": [],
-              "kind": "bench",
-              "name": "bench_components",
-              "package": "machine_loop"
-            },
+            "target": "x86_64-pc-windows-msvc",
             "compiler": {
-              "LLVM version": "23.1.5",
+              "release": "1.100.1",
               "commit-hash": "20ddd01716a87c0fcf06ae4752d85a4abc15bcdf",
-              "release": "1.100.1"
+              "LLVM version": "23.1.5"
             },
-            "linker": null,
             "rustflags": [
               "-C",
               "link-arg=/STACK:8388608"
             ],
-            "target": "x86_64-pc-windows-msvc"
+            "linker": null,
+            "artifact": {
+              "package": "machine_loop",
+              "kind": "bench",
+              "name": "bench_components",
+              "cargo_profile": "bench",
+              "features": []
+            },
+            "lto": "off"
           }
         }
       },
-      "reference_ns": 389.7826086956522,
+      "reference_ns": 418.3663833805477,
       "lower_percent": -5,
       "upper_percent": 5,
       "evidence": [
         {
           "case_id": "AGN-05-disk-read",
-          "report": ".agent/tmp/native-release-pgo/direct-calibration/performance/run-cyqya90d/performance.json",
-          "sha256": "e6a770a59d23a7f89f0d8676ff4114e10d40a44039a808fdeeb034f91ee3d94a",
-          "profile_sha256": "11279564f36aa14a9eb5b13b7785724d6d6960397da82e6f198dac794b22e69f"
+          "report": ".agent/tmp/release-build-modes/calibration-evidence/performance.json",
+          "sha256": "c134887eb69d1da1fb9ea3b4d40d6fc339a5385d1b6c2730a26f95c46af3f8c9",
+          "profile_sha256": null,
+          "artifact_sha256": "f6c26e23232551ccb6269320d55984ca16c17b1477ca52f312b73a70b9ee0066"
         }
       ]
     },
@@ -1464,7 +1527,7 @@
         },
         "fixture": {
           "id": "machine-pal-ram-to-disk-fifo-v1",
-          "source_sha256": "b8035d8d410dd15d7c6e5fcf841cdf9e758de204b3cfdf373a3b74945076fedd"
+          "source_sha256": "620294e58fd39bf69f65f43e5fe37c3b150ece3326f335ee4c46946079b55e9c"
         },
         "unit": "disk_word"
       },
@@ -1482,39 +1545,42 @@
           "overflow_checks": false,
           "test": true
         },
+        "lto": "off",
         "pgo": {
-          "mode": "profile-use",
+          "mode": "off",
           "settings": {
-            "artifact": {
-              "cargo_profile": "bench",
-              "features": [],
-              "kind": "bench",
-              "name": "bench_components",
-              "package": "machine_loop"
-            },
+            "target": "x86_64-pc-windows-msvc",
             "compiler": {
-              "LLVM version": "23.1.5",
+              "release": "1.100.1",
               "commit-hash": "20ddd01716a87c0fcf06ae4752d85a4abc15bcdf",
-              "release": "1.100.1"
+              "LLVM version": "23.1.5"
             },
-            "linker": null,
             "rustflags": [
               "-C",
               "link-arg=/STACK:8388608"
             ],
-            "target": "x86_64-pc-windows-msvc"
+            "linker": null,
+            "artifact": {
+              "package": "machine_loop",
+              "kind": "bench",
+              "name": "bench_components",
+              "cargo_profile": "bench",
+              "features": []
+            },
+            "lto": "off"
           }
         }
       },
-      "reference_ns": 401.64203612479474,
+      "reference_ns": 459.86301369863014,
       "lower_percent": -5,
       "upper_percent": 5,
       "evidence": [
         {
           "case_id": "AGN-05-disk-write",
-          "report": ".agent/tmp/native-release-pgo/direct-calibration/performance/run-cyqya90d/performance.json",
-          "sha256": "e6a770a59d23a7f89f0d8676ff4114e10d40a44039a808fdeeb034f91ee3d94a",
-          "profile_sha256": "11279564f36aa14a9eb5b13b7785724d6d6960397da82e6f198dac794b22e69f"
+          "report": ".agent/tmp/release-build-modes/calibration-evidence/performance.json",
+          "sha256": "c134887eb69d1da1fb9ea3b4d40d6fc339a5385d1b6c2730a26f95c46af3f8c9",
+          "profile_sha256": null,
+          "artifact_sha256": "f6c26e23232551ccb6269320d55984ca16c17b1477ca52f312b73a70b9ee0066"
         }
       ]
     },
@@ -1532,7 +1598,7 @@
         },
         "fixture": {
           "id": "paula-audio-dma-pal-v1",
-          "source_sha256": "b8035d8d410dd15d7c6e5fcf841cdf9e758de204b3cfdf373a3b74945076fedd"
+          "source_sha256": "620294e58fd39bf69f65f43e5fe37c3b150ece3326f335ee4c46946079b55e9c"
         },
         "unit": "cck"
       },
@@ -1550,39 +1616,42 @@
           "overflow_checks": false,
           "test": true
         },
+        "lto": "off",
         "pgo": {
-          "mode": "profile-use",
+          "mode": "off",
           "settings": {
-            "artifact": {
-              "cargo_profile": "bench",
-              "features": [],
-              "kind": "bench",
-              "name": "bench_components",
-              "package": "machine_loop"
-            },
+            "target": "x86_64-pc-windows-msvc",
             "compiler": {
-              "LLVM version": "23.1.5",
+              "release": "1.100.1",
               "commit-hash": "20ddd01716a87c0fcf06ae4752d85a4abc15bcdf",
-              "release": "1.100.1"
+              "LLVM version": "23.1.5"
             },
-            "linker": null,
             "rustflags": [
               "-C",
               "link-arg=/STACK:8388608"
             ],
-            "target": "x86_64-pc-windows-msvc"
+            "linker": null,
+            "artifact": {
+              "package": "machine_loop",
+              "kind": "bench",
+              "name": "bench_components",
+              "cargo_profile": "bench",
+              "features": []
+            },
+            "lto": "off"
           }
         }
       },
-      "reference_ns": 5.35932511528911,
+      "reference_ns": 6.023708780294001,
       "lower_percent": -5,
       "upper_percent": 5,
       "evidence": [
         {
           "case_id": "PAU-01-active",
-          "report": ".agent/tmp/native-release-pgo/direct-calibration/performance/run-cyqya90d/performance.json",
-          "sha256": "e6a770a59d23a7f89f0d8676ff4114e10d40a44039a808fdeeb034f91ee3d94a",
-          "profile_sha256": "11279564f36aa14a9eb5b13b7785724d6d6960397da82e6f198dac794b22e69f"
+          "report": ".agent/tmp/release-build-modes/calibration-evidence/performance.json",
+          "sha256": "c134887eb69d1da1fb9ea3b4d40d6fc339a5385d1b6c2730a26f95c46af3f8c9",
+          "profile_sha256": null,
+          "artifact_sha256": "f6c26e23232551ccb6269320d55984ca16c17b1477ca52f312b73a70b9ee0066"
         }
       ]
     },
@@ -1600,7 +1669,7 @@
         },
         "fixture": {
           "id": "paula-audio-idle-pal-v1",
-          "source_sha256": "b8035d8d410dd15d7c6e5fcf841cdf9e758de204b3cfdf373a3b74945076fedd"
+          "source_sha256": "620294e58fd39bf69f65f43e5fe37c3b150ece3326f335ee4c46946079b55e9c"
         },
         "unit": "cck"
       },
@@ -1618,39 +1687,42 @@
           "overflow_checks": false,
           "test": true
         },
+        "lto": "off",
         "pgo": {
-          "mode": "profile-use",
+          "mode": "off",
           "settings": {
-            "artifact": {
-              "cargo_profile": "bench",
-              "features": [],
-              "kind": "bench",
-              "name": "bench_components",
-              "package": "machine_loop"
-            },
+            "target": "x86_64-pc-windows-msvc",
             "compiler": {
-              "LLVM version": "23.1.5",
+              "release": "1.100.1",
               "commit-hash": "20ddd01716a87c0fcf06ae4752d85a4abc15bcdf",
-              "release": "1.100.1"
+              "LLVM version": "23.1.5"
             },
-            "linker": null,
             "rustflags": [
               "-C",
               "link-arg=/STACK:8388608"
             ],
-            "target": "x86_64-pc-windows-msvc"
+            "linker": null,
+            "artifact": {
+              "package": "machine_loop",
+              "kind": "bench",
+              "name": "bench_components",
+              "cargo_profile": "bench",
+              "features": []
+            },
+            "lto": "off"
           }
         }
       },
-      "reference_ns": 3.314936227343925,
+      "reference_ns": 4.164589117157135,
       "lower_percent": -5,
       "upper_percent": 5,
       "evidence": [
         {
           "case_id": "PAU-01-quiet",
-          "report": ".agent/tmp/native-release-pgo/direct-calibration/performance/run-cyqya90d/performance.json",
-          "sha256": "e6a770a59d23a7f89f0d8676ff4114e10d40a44039a808fdeeb034f91ee3d94a",
-          "profile_sha256": "11279564f36aa14a9eb5b13b7785724d6d6960397da82e6f198dac794b22e69f"
+          "report": ".agent/tmp/release-build-modes/calibration-evidence/performance.json",
+          "sha256": "c134887eb69d1da1fb9ea3b4d40d6fc339a5385d1b6c2730a26f95c46af3f8c9",
+          "profile_sha256": null,
+          "artifact_sha256": "f6c26e23232551ccb6269320d55984ca16c17b1477ca52f312b73a70b9ee0066"
         }
       ]
     },
@@ -1665,7 +1737,7 @@
         },
         "fixture": {
           "id": "paula-pcm-pal-filter-off-v1",
-          "source_sha256": "b8035d8d410dd15d7c6e5fcf841cdf9e758de204b3cfdf373a3b74945076fedd"
+          "source_sha256": "620294e58fd39bf69f65f43e5fe37c3b150ece3326f335ee4c46946079b55e9c"
         },
         "unit": "stereo_pair"
       },
@@ -1683,39 +1755,42 @@
           "overflow_checks": false,
           "test": true
         },
+        "lto": "off",
         "pgo": {
-          "mode": "profile-use",
+          "mode": "off",
           "settings": {
-            "artifact": {
-              "cargo_profile": "bench",
-              "features": [],
-              "kind": "bench",
-              "name": "bench_components",
-              "package": "machine_loop"
-            },
+            "target": "x86_64-pc-windows-msvc",
             "compiler": {
-              "LLVM version": "23.1.5",
+              "release": "1.100.1",
               "commit-hash": "20ddd01716a87c0fcf06ae4752d85a4abc15bcdf",
-              "release": "1.100.1"
+              "LLVM version": "23.1.5"
             },
-            "linker": null,
             "rustflags": [
               "-C",
               "link-arg=/STACK:8388608"
             ],
-            "target": "x86_64-pc-windows-msvc"
+            "linker": null,
+            "artifact": {
+              "package": "machine_loop",
+              "kind": "bench",
+              "name": "bench_components",
+              "cargo_profile": "bench",
+              "features": []
+            },
+            "lto": "off"
           }
         }
       },
-      "reference_ns": 277.6083722712446,
+      "reference_ns": 299.47947963673545,
       "lower_percent": -5,
       "upper_percent": 5,
       "evidence": [
         {
           "case_id": "PAU-02-filter-off",
-          "report": ".agent/tmp/native-release-pgo/direct-calibration/performance/run-cyqya90d/performance.json",
-          "sha256": "e6a770a59d23a7f89f0d8676ff4114e10d40a44039a808fdeeb034f91ee3d94a",
-          "profile_sha256": "11279564f36aa14a9eb5b13b7785724d6d6960397da82e6f198dac794b22e69f"
+          "report": ".agent/tmp/release-build-modes/calibration-evidence/performance.json",
+          "sha256": "c134887eb69d1da1fb9ea3b4d40d6fc339a5385d1b6c2730a26f95c46af3f8c9",
+          "profile_sha256": null,
+          "artifact_sha256": "f6c26e23232551ccb6269320d55984ca16c17b1477ca52f312b73a70b9ee0066"
         }
       ]
     },
@@ -1730,7 +1805,7 @@
         },
         "fixture": {
           "id": "paula-pcm-pal-filter-on-v1",
-          "source_sha256": "b8035d8d410dd15d7c6e5fcf841cdf9e758de204b3cfdf373a3b74945076fedd"
+          "source_sha256": "620294e58fd39bf69f65f43e5fe37c3b150ece3326f335ee4c46946079b55e9c"
         },
         "unit": "stereo_pair"
       },
@@ -1748,39 +1823,42 @@
           "overflow_checks": false,
           "test": true
         },
+        "lto": "off",
         "pgo": {
-          "mode": "profile-use",
+          "mode": "off",
           "settings": {
-            "artifact": {
-              "cargo_profile": "bench",
-              "features": [],
-              "kind": "bench",
-              "name": "bench_components",
-              "package": "machine_loop"
-            },
+            "target": "x86_64-pc-windows-msvc",
             "compiler": {
-              "LLVM version": "23.1.5",
+              "release": "1.100.1",
               "commit-hash": "20ddd01716a87c0fcf06ae4752d85a4abc15bcdf",
-              "release": "1.100.1"
+              "LLVM version": "23.1.5"
             },
-            "linker": null,
             "rustflags": [
               "-C",
               "link-arg=/STACK:8388608"
             ],
-            "target": "x86_64-pc-windows-msvc"
+            "linker": null,
+            "artifact": {
+              "package": "machine_loop",
+              "kind": "bench",
+              "name": "bench_components",
+              "cargo_profile": "bench",
+              "features": []
+            },
+            "lto": "off"
           }
         }
       },
-      "reference_ns": 279.61680874881597,
+      "reference_ns": 298.95744992723354,
       "lower_percent": -5,
       "upper_percent": 5,
       "evidence": [
         {
           "case_id": "PAU-02-filter-on",
-          "report": ".agent/tmp/native-release-pgo/direct-calibration/performance/run-cyqya90d/performance.json",
-          "sha256": "e6a770a59d23a7f89f0d8676ff4114e10d40a44039a808fdeeb034f91ee3d94a",
-          "profile_sha256": "11279564f36aa14a9eb5b13b7785724d6d6960397da82e6f198dac794b22e69f"
+          "report": ".agent/tmp/release-build-modes/calibration-evidence/performance.json",
+          "sha256": "c134887eb69d1da1fb9ea3b4d40d6fc339a5385d1b6c2730a26f95c46af3f8c9",
+          "profile_sha256": null,
+          "artifact_sha256": "f6c26e23232551ccb6269320d55984ca16c17b1477ca52f312b73a70b9ee0066"
         }
       ]
     },
@@ -1796,7 +1874,7 @@
         },
         "fixture": {
           "id": "paula-disk-read-empty-fifo-fast-v1",
-          "source_sha256": "b8035d8d410dd15d7c6e5fcf841cdf9e758de204b3cfdf373a3b74945076fedd"
+          "source_sha256": "620294e58fd39bf69f65f43e5fe37c3b150ece3326f335ee4c46946079b55e9c"
         },
         "unit": "cck"
       },
@@ -1814,39 +1892,42 @@
           "overflow_checks": false,
           "test": true
         },
+        "lto": "off",
         "pgo": {
-          "mode": "profile-use",
+          "mode": "off",
           "settings": {
-            "artifact": {
-              "cargo_profile": "bench",
-              "features": [],
-              "kind": "bench",
-              "name": "bench_components",
-              "package": "machine_loop"
-            },
+            "target": "x86_64-pc-windows-msvc",
             "compiler": {
-              "LLVM version": "23.1.5",
+              "release": "1.100.1",
               "commit-hash": "20ddd01716a87c0fcf06ae4752d85a4abc15bcdf",
-              "release": "1.100.1"
+              "LLVM version": "23.1.5"
             },
-            "linker": null,
             "rustflags": [
               "-C",
               "link-arg=/STACK:8388608"
             ],
-            "target": "x86_64-pc-windows-msvc"
+            "linker": null,
+            "artifact": {
+              "package": "machine_loop",
+              "kind": "bench",
+              "name": "bench_components",
+              "cargo_profile": "bench",
+              "features": []
+            },
+            "lto": "off"
           }
         }
       },
-      "reference_ns": 8.08420139634067,
+      "reference_ns": 10.83170492112815,
       "lower_percent": -5,
       "upper_percent": 5,
       "evidence": [
         {
           "case_id": "PAU-03-read-empty",
-          "report": ".agent/tmp/native-release-pgo/direct-calibration/performance/run-cyqya90d/performance.json",
-          "sha256": "e6a770a59d23a7f89f0d8676ff4114e10d40a44039a808fdeeb034f91ee3d94a",
-          "profile_sha256": "11279564f36aa14a9eb5b13b7785724d6d6960397da82e6f198dac794b22e69f"
+          "report": ".agent/tmp/release-build-modes/calibration-evidence/performance.json",
+          "sha256": "c134887eb69d1da1fb9ea3b4d40d6fc339a5385d1b6c2730a26f95c46af3f8c9",
+          "profile_sha256": null,
+          "artifact_sha256": "f6c26e23232551ccb6269320d55984ca16c17b1477ca52f312b73a70b9ee0066"
         }
       ]
     },
@@ -1862,7 +1943,7 @@
         },
         "fixture": {
           "id": "paula-disk-read-queued-fifo-fast-v1",
-          "source_sha256": "b8035d8d410dd15d7c6e5fcf841cdf9e758de204b3cfdf373a3b74945076fedd"
+          "source_sha256": "620294e58fd39bf69f65f43e5fe37c3b150ece3326f335ee4c46946079b55e9c"
         },
         "unit": "cck"
       },
@@ -1880,39 +1961,42 @@
           "overflow_checks": false,
           "test": true
         },
+        "lto": "off",
         "pgo": {
-          "mode": "profile-use",
+          "mode": "off",
           "settings": {
-            "artifact": {
-              "cargo_profile": "bench",
-              "features": [],
-              "kind": "bench",
-              "name": "bench_components",
-              "package": "machine_loop"
-            },
+            "target": "x86_64-pc-windows-msvc",
             "compiler": {
-              "LLVM version": "23.1.5",
+              "release": "1.100.1",
               "commit-hash": "20ddd01716a87c0fcf06ae4752d85a4abc15bcdf",
-              "release": "1.100.1"
+              "LLVM version": "23.1.5"
             },
-            "linker": null,
             "rustflags": [
               "-C",
               "link-arg=/STACK:8388608"
             ],
-            "target": "x86_64-pc-windows-msvc"
+            "linker": null,
+            "artifact": {
+              "package": "machine_loop",
+              "kind": "bench",
+              "name": "bench_components",
+              "cargo_profile": "bench",
+              "features": []
+            },
+            "lto": "off"
           }
         }
       },
-      "reference_ns": 8.090864627526246,
+      "reference_ns": 10.765059412790349,
       "lower_percent": -5,
       "upper_percent": 5,
       "evidence": [
         {
           "case_id": "PAU-03-read-queued",
-          "report": ".agent/tmp/native-release-pgo/direct-calibration/performance/run-cyqya90d/performance.json",
-          "sha256": "e6a770a59d23a7f89f0d8676ff4114e10d40a44039a808fdeeb034f91ee3d94a",
-          "profile_sha256": "11279564f36aa14a9eb5b13b7785724d6d6960397da82e6f198dac794b22e69f"
+          "report": ".agent/tmp/release-build-modes/calibration-evidence/performance.json",
+          "sha256": "c134887eb69d1da1fb9ea3b4d40d6fc339a5385d1b6c2730a26f95c46af3f8c9",
+          "profile_sha256": null,
+          "artifact_sha256": "f6c26e23232551ccb6269320d55984ca16c17b1477ca52f312b73a70b9ee0066"
         }
       ]
     },
@@ -1928,7 +2012,7 @@
         },
         "fixture": {
           "id": "paula-disk-write-full-fifo-fast-v1",
-          "source_sha256": "b8035d8d410dd15d7c6e5fcf841cdf9e758de204b3cfdf373a3b74945076fedd"
+          "source_sha256": "620294e58fd39bf69f65f43e5fe37c3b150ece3326f335ee4c46946079b55e9c"
         },
         "unit": "cck"
       },
@@ -1946,39 +2030,42 @@
           "overflow_checks": false,
           "test": true
         },
+        "lto": "off",
         "pgo": {
-          "mode": "profile-use",
+          "mode": "off",
           "settings": {
-            "artifact": {
-              "cargo_profile": "bench",
-              "features": [],
-              "kind": "bench",
-              "name": "bench_components",
-              "package": "machine_loop"
-            },
+            "target": "x86_64-pc-windows-msvc",
             "compiler": {
-              "LLVM version": "23.1.5",
+              "release": "1.100.1",
               "commit-hash": "20ddd01716a87c0fcf06ae4752d85a4abc15bcdf",
-              "release": "1.100.1"
+              "LLVM version": "23.1.5"
             },
-            "linker": null,
             "rustflags": [
               "-C",
               "link-arg=/STACK:8388608"
             ],
-            "target": "x86_64-pc-windows-msvc"
+            "linker": null,
+            "artifact": {
+              "package": "machine_loop",
+              "kind": "bench",
+              "name": "bench_components",
+              "cargo_profile": "bench",
+              "features": []
+            },
+            "lto": "off"
           }
         }
       },
-      "reference_ns": 8.4049739753447,
+      "reference_ns": 10.301349598338161,
       "lower_percent": -5,
       "upper_percent": 5,
       "evidence": [
         {
           "case_id": "PAU-03-write",
-          "report": ".agent/tmp/native-release-pgo/direct-calibration/performance/run-cyqya90d/performance.json",
-          "sha256": "e6a770a59d23a7f89f0d8676ff4114e10d40a44039a808fdeeb034f91ee3d94a",
-          "profile_sha256": "11279564f36aa14a9eb5b13b7785724d6d6960397da82e6f198dac794b22e69f"
+          "report": ".agent/tmp/release-build-modes/calibration-evidence/performance.json",
+          "sha256": "c134887eb69d1da1fb9ea3b4d40d6fc339a5385d1b6c2730a26f95c46af3f8c9",
+          "profile_sha256": null,
+          "artifact_sha256": "f6c26e23232551ccb6269320d55984ca16c17b1477ca52f312b73a70b9ee0066"
         }
       ]
     },
@@ -1991,7 +2078,7 @@
         },
         "fixture": {
           "id": "paula-ipl-grouped-v1",
-          "source_sha256": "b8035d8d410dd15d7c6e5fcf841cdf9e758de204b3cfdf373a3b74945076fedd"
+          "source_sha256": "620294e58fd39bf69f65f43e5fe37c3b150ece3326f335ee4c46946079b55e9c"
         },
         "unit": "ipl_evaluation"
       },
@@ -2009,39 +2096,42 @@
           "overflow_checks": false,
           "test": true
         },
+        "lto": "off",
         "pgo": {
-          "mode": "profile-use",
+          "mode": "off",
           "settings": {
-            "artifact": {
-              "cargo_profile": "bench",
-              "features": [],
-              "kind": "bench",
-              "name": "bench_components",
-              "package": "machine_loop"
-            },
+            "target": "x86_64-pc-windows-msvc",
             "compiler": {
-              "LLVM version": "23.1.5",
+              "release": "1.100.1",
               "commit-hash": "20ddd01716a87c0fcf06ae4752d85a4abc15bcdf",
-              "release": "1.100.1"
+              "LLVM version": "23.1.5"
             },
-            "linker": null,
             "rustflags": [
               "-C",
               "link-arg=/STACK:8388608"
             ],
-            "target": "x86_64-pc-windows-msvc"
+            "linker": null,
+            "artifact": {
+              "package": "machine_loop",
+              "kind": "bench",
+              "name": "bench_components",
+              "cargo_profile": "bench",
+              "features": []
+            },
+            "lto": "off"
           }
         }
       },
-      "reference_ns": 0.4302768675748967,
+      "reference_ns": 0.3814977899682767,
       "lower_percent": -5,
       "upper_percent": 5,
       "evidence": [
         {
           "case_id": "PAU-04-stable",
-          "report": ".agent/tmp/native-release-pgo/direct-calibration/performance/run-cyqya90d/performance.json",
-          "sha256": "e6a770a59d23a7f89f0d8676ff4114e10d40a44039a808fdeeb034f91ee3d94a",
-          "profile_sha256": "11279564f36aa14a9eb5b13b7785724d6d6960397da82e6f198dac794b22e69f"
+          "report": ".agent/tmp/release-build-modes/calibration-evidence/performance.json",
+          "sha256": "c134887eb69d1da1fb9ea3b4d40d6fc339a5385d1b6c2730a26f95c46af3f8c9",
+          "profile_sha256": null,
+          "artifact_sha256": "f6c26e23232551ccb6269320d55984ca16c17b1477ca52f312b73a70b9ee0066"
         }
       ]
     },
@@ -2054,7 +2144,7 @@
         },
         "fixture": {
           "id": "paula-ipl-interleaved-v1",
-          "source_sha256": "b8035d8d410dd15d7c6e5fcf841cdf9e758de204b3cfdf373a3b74945076fedd"
+          "source_sha256": "620294e58fd39bf69f65f43e5fe37c3b150ece3326f335ee4c46946079b55e9c"
         },
         "unit": "ipl_evaluation"
       },
@@ -2072,39 +2162,42 @@
           "overflow_checks": false,
           "test": true
         },
+        "lto": "off",
         "pgo": {
-          "mode": "profile-use",
+          "mode": "off",
           "settings": {
-            "artifact": {
-              "cargo_profile": "bench",
-              "features": [],
-              "kind": "bench",
-              "name": "bench_components",
-              "package": "machine_loop"
-            },
+            "target": "x86_64-pc-windows-msvc",
             "compiler": {
-              "LLVM version": "23.1.5",
+              "release": "1.100.1",
               "commit-hash": "20ddd01716a87c0fcf06ae4752d85a4abc15bcdf",
-              "release": "1.100.1"
+              "LLVM version": "23.1.5"
             },
-            "linker": null,
             "rustflags": [
               "-C",
               "link-arg=/STACK:8388608"
             ],
-            "target": "x86_64-pc-windows-msvc"
+            "linker": null,
+            "artifact": {
+              "package": "machine_loop",
+              "kind": "bench",
+              "name": "bench_components",
+              "cargo_profile": "bench",
+              "features": []
+            },
+            "lto": "off"
           }
         }
       },
-      "reference_ns": 0.4234470256880575,
+      "reference_ns": 0.41232926636330763,
       "lower_percent": -5,
       "upper_percent": 5,
       "evidence": [
         {
           "case_id": "PAU-04-changing",
-          "report": ".agent/tmp/native-release-pgo/direct-calibration/performance/run-cyqya90d/performance.json",
-          "sha256": "e6a770a59d23a7f89f0d8676ff4114e10d40a44039a808fdeeb034f91ee3d94a",
-          "profile_sha256": "11279564f36aa14a9eb5b13b7785724d6d6960397da82e6f198dac794b22e69f"
+          "report": ".agent/tmp/release-build-modes/calibration-evidence/performance.json",
+          "sha256": "c134887eb69d1da1fb9ea3b4d40d6fc339a5385d1b6c2730a26f95c46af3f8c9",
+          "profile_sha256": null,
+          "artifact_sha256": "f6c26e23232551ccb6269320d55984ca16c17b1477ca52f312b73a70b9ee0066"
         }
       ]
     },
@@ -2120,7 +2213,7 @@
         },
         "fixture": {
           "id": "512 KiB Chip RAM, direct contiguous word writes and readback",
-          "source_sha256": "b8035d8d410dd15d7c6e5fcf841cdf9e758de204b3cfdf373a3b74945076fedd"
+          "source_sha256": "620294e58fd39bf69f65f43e5fe37c3b150ece3326f335ee4c46946079b55e9c"
         },
         "unit": "word_transfer"
       },
@@ -2138,39 +2231,42 @@
           "overflow_checks": false,
           "test": true
         },
+        "lto": "off",
         "pgo": {
-          "mode": "profile-use",
+          "mode": "off",
           "settings": {
-            "artifact": {
-              "cargo_profile": "bench",
-              "features": [],
-              "kind": "bench",
-              "name": "bench_components",
-              "package": "machine_loop"
-            },
+            "target": "x86_64-pc-windows-msvc",
             "compiler": {
-              "LLVM version": "23.1.5",
+              "release": "1.100.1",
               "commit-hash": "20ddd01716a87c0fcf06ae4752d85a4abc15bcdf",
-              "release": "1.100.1"
+              "LLVM version": "23.1.5"
             },
-            "linker": null,
             "rustflags": [
               "-C",
               "link-arg=/STACK:8388608"
             ],
-            "target": "x86_64-pc-windows-msvc"
+            "linker": null,
+            "artifact": {
+              "package": "machine_loop",
+              "kind": "bench",
+              "name": "bench_components",
+              "cargo_profile": "bench",
+              "features": []
+            },
+            "lto": "off"
           }
         }
       },
-      "reference_ns": 0.8311598392229329,
+      "reference_ns": 0.7416367847180337,
       "lower_percent": -5,
       "upper_percent": 5,
       "evidence": [
         {
           "case_id": "MEM-01-contiguous",
-          "report": ".agent/tmp/native-release-pgo/direct-calibration/performance/run-cyqya90d/performance.json",
-          "sha256": "e6a770a59d23a7f89f0d8676ff4114e10d40a44039a808fdeeb034f91ee3d94a",
-          "profile_sha256": "11279564f36aa14a9eb5b13b7785724d6d6960397da82e6f198dac794b22e69f"
+          "report": ".agent/tmp/release-build-modes/calibration-evidence/performance.json",
+          "sha256": "c134887eb69d1da1fb9ea3b4d40d6fc339a5385d1b6c2730a26f95c46af3f8c9",
+          "profile_sha256": null,
+          "artifact_sha256": "f6c26e23232551ccb6269320d55984ca16c17b1477ca52f312b73a70b9ee0066"
         }
       ]
     },
@@ -2186,7 +2282,7 @@
         },
         "fixture": {
           "id": "512 KiB Chip RAM, direct word writes and readback at a 62-byte stride",
-          "source_sha256": "b8035d8d410dd15d7c6e5fcf841cdf9e758de204b3cfdf373a3b74945076fedd"
+          "source_sha256": "620294e58fd39bf69f65f43e5fe37c3b150ece3326f335ee4c46946079b55e9c"
         },
         "unit": "word_transfer"
       },
@@ -2204,39 +2300,42 @@
           "overflow_checks": false,
           "test": true
         },
+        "lto": "off",
         "pgo": {
-          "mode": "profile-use",
+          "mode": "off",
           "settings": {
-            "artifact": {
-              "cargo_profile": "bench",
-              "features": [],
-              "kind": "bench",
-              "name": "bench_components",
-              "package": "machine_loop"
-            },
+            "target": "x86_64-pc-windows-msvc",
             "compiler": {
-              "LLVM version": "23.1.5",
+              "release": "1.100.1",
               "commit-hash": "20ddd01716a87c0fcf06ae4752d85a4abc15bcdf",
-              "release": "1.100.1"
+              "LLVM version": "23.1.5"
             },
-            "linker": null,
             "rustflags": [
               "-C",
               "link-arg=/STACK:8388608"
             ],
-            "target": "x86_64-pc-windows-msvc"
+            "linker": null,
+            "artifact": {
+              "package": "machine_loop",
+              "kind": "bench",
+              "name": "bench_components",
+              "cargo_profile": "bench",
+              "features": []
+            },
+            "lto": "off"
           }
         }
       },
-      "reference_ns": 1.595328334040535,
+      "reference_ns": 1.3848996629901962,
       "lower_percent": -5,
       "upper_percent": 5,
       "evidence": [
         {
           "case_id": "MEM-01-stride",
-          "report": ".agent/tmp/native-release-pgo/direct-calibration/performance/run-cyqya90d/performance.json",
-          "sha256": "e6a770a59d23a7f89f0d8676ff4114e10d40a44039a808fdeeb034f91ee3d94a",
-          "profile_sha256": "11279564f36aa14a9eb5b13b7785724d6d6960397da82e6f198dac794b22e69f"
+          "report": ".agent/tmp/release-build-modes/calibration-evidence/performance.json",
+          "sha256": "c134887eb69d1da1fb9ea3b4d40d6fc339a5385d1b6c2730a26f95c46af3f8c9",
+          "profile_sha256": null,
+          "artifact_sha256": "f6c26e23232551ccb6269320d55984ca16c17b1477ca52f312b73a70b9ee0066"
         }
       ]
     },
@@ -2253,7 +2352,7 @@
         },
         "fixture": {
           "id": "CPU bus, Chip RAM bank $01, words and both byte lanes, ready on every attempt",
-          "source_sha256": "b8035d8d410dd15d7c6e5fcf841cdf9e758de204b3cfdf373a3b74945076fedd"
+          "source_sha256": "620294e58fd39bf69f65f43e5fe37c3b150ece3326f335ee4c46946079b55e9c"
         },
         "unit": "completed_transfer"
       },
@@ -2271,39 +2370,42 @@
           "overflow_checks": false,
           "test": true
         },
+        "lto": "off",
         "pgo": {
-          "mode": "profile-use",
+          "mode": "off",
           "settings": {
-            "artifact": {
-              "cargo_profile": "bench",
-              "features": [],
-              "kind": "bench",
-              "name": "bench_components",
-              "package": "machine_loop"
-            },
+            "target": "x86_64-pc-windows-msvc",
             "compiler": {
-              "LLVM version": "23.1.5",
+              "release": "1.100.1",
               "commit-hash": "20ddd01716a87c0fcf06ae4752d85a4abc15bcdf",
-              "release": "1.100.1"
+              "LLVM version": "23.1.5"
             },
-            "linker": null,
             "rustflags": [
               "-C",
               "link-arg=/STACK:8388608"
             ],
-            "target": "x86_64-pc-windows-msvc"
+            "linker": null,
+            "artifact": {
+              "package": "machine_loop",
+              "kind": "bench",
+              "name": "bench_components",
+              "cargo_profile": "bench",
+              "features": []
+            },
+            "lto": "off"
           }
         }
       },
-      "reference_ns": 3.473147078017167,
+      "reference_ns": 4.554478281463682,
       "lower_percent": -5,
       "upper_percent": 5,
       "evidence": [
         {
           "case_id": "MEM-02-ready",
-          "report": ".agent/tmp/native-release-pgo/direct-calibration/performance/run-cyqya90d/performance.json",
-          "sha256": "e6a770a59d23a7f89f0d8676ff4114e10d40a44039a808fdeeb034f91ee3d94a",
-          "profile_sha256": "11279564f36aa14a9eb5b13b7785724d6d6960397da82e6f198dac794b22e69f"
+          "report": ".agent/tmp/release-build-modes/calibration-evidence/performance.json",
+          "sha256": "c134887eb69d1da1fb9ea3b4d40d6fc339a5385d1b6c2730a26f95c46af3f8c9",
+          "profile_sha256": null,
+          "artifact_sha256": "f6c26e23232551ccb6269320d55984ca16c17b1477ca52f312b73a70b9ee0066"
         }
       ]
     },
@@ -2320,7 +2422,7 @@
         },
         "fixture": {
           "id": "CPU bus, Chip RAM bank $01, words and both byte lanes, scripted waits and retries",
-          "source_sha256": "b8035d8d410dd15d7c6e5fcf841cdf9e758de204b3cfdf373a3b74945076fedd"
+          "source_sha256": "620294e58fd39bf69f65f43e5fe37c3b150ece3326f335ee4c46946079b55e9c"
         },
         "unit": "completed_transfer"
       },
@@ -2338,39 +2440,42 @@
           "overflow_checks": false,
           "test": true
         },
+        "lto": "off",
         "pgo": {
-          "mode": "profile-use",
+          "mode": "off",
           "settings": {
-            "artifact": {
-              "cargo_profile": "bench",
-              "features": [],
-              "kind": "bench",
-              "name": "bench_components",
-              "package": "machine_loop"
-            },
+            "target": "x86_64-pc-windows-msvc",
             "compiler": {
-              "LLVM version": "23.1.5",
+              "release": "1.100.1",
               "commit-hash": "20ddd01716a87c0fcf06ae4752d85a4abc15bcdf",
-              "release": "1.100.1"
+              "LLVM version": "23.1.5"
             },
-            "linker": null,
             "rustflags": [
               "-C",
               "link-arg=/STACK:8388608"
             ],
-            "target": "x86_64-pc-windows-msvc"
+            "linker": null,
+            "artifact": {
+              "package": "machine_loop",
+              "kind": "bench",
+              "name": "bench_components",
+              "cargo_profile": "bench",
+              "features": []
+            },
+            "lto": "off"
           }
         }
       },
-      "reference_ns": 7.54723873296432,
+      "reference_ns": 9.88779584193498,
       "lower_percent": -5,
       "upper_percent": 5,
       "evidence": [
         {
           "case_id": "MEM-02-contention",
-          "report": ".agent/tmp/native-release-pgo/direct-calibration/performance/run-cyqya90d/performance.json",
-          "sha256": "e6a770a59d23a7f89f0d8676ff4114e10d40a44039a808fdeeb034f91ee3d94a",
-          "profile_sha256": "11279564f36aa14a9eb5b13b7785724d6d6960397da82e6f198dac794b22e69f"
+          "report": ".agent/tmp/release-build-modes/calibration-evidence/performance.json",
+          "sha256": "c134887eb69d1da1fb9ea3b4d40d6fc339a5385d1b6c2730a26f95c46af3f8c9",
+          "profile_sha256": null,
+          "artifact_sha256": "f6c26e23232551ccb6269320d55984ca16c17b1477ca52f312b73a70b9ee0066"
         }
       ]
     },
@@ -2391,7 +2496,7 @@
         },
         "fixture": {
           "id": "one CIA with released inputs, loaded timers and Timer B interrupt enabled",
-          "source_sha256": "b8035d8d410dd15d7c6e5fcf841cdf9e758de204b3cfdf373a3b74945076fedd"
+          "source_sha256": "620294e58fd39bf69f65f43e5fe37c3b150ece3326f335ee4c46946079b55e9c"
         },
         "unit": "CCK"
       },
@@ -2409,39 +2514,42 @@
           "overflow_checks": false,
           "test": true
         },
+        "lto": "off",
         "pgo": {
-          "mode": "profile-use",
+          "mode": "off",
           "settings": {
-            "artifact": {
-              "cargo_profile": "bench",
-              "features": [],
-              "kind": "bench",
-              "name": "bench_components",
-              "package": "machine_loop"
-            },
+            "target": "x86_64-pc-windows-msvc",
             "compiler": {
-              "LLVM version": "23.1.5",
+              "release": "1.100.1",
               "commit-hash": "20ddd01716a87c0fcf06ae4752d85a4abc15bcdf",
-              "release": "1.100.1"
+              "LLVM version": "23.1.5"
             },
-            "linker": null,
             "rustflags": [
               "-C",
               "link-arg=/STACK:8388608"
             ],
-            "target": "x86_64-pc-windows-msvc"
+            "linker": null,
+            "artifact": {
+              "package": "machine_loop",
+              "kind": "bench",
+              "name": "bench_components",
+              "cargo_profile": "bench",
+              "features": []
+            },
+            "lto": "off"
           }
         }
       },
-      "reference_ns": 2.573727950178762,
+      "reference_ns": 3.13509504284052,
       "lower_percent": -5,
       "upper_percent": 5,
       "evidence": [
         {
           "case_id": "CIA-01-stopped",
-          "report": ".agent/tmp/native-release-pgo/direct-calibration/performance/run-cyqya90d/performance.json",
-          "sha256": "e6a770a59d23a7f89f0d8676ff4114e10d40a44039a808fdeeb034f91ee3d94a",
-          "profile_sha256": "11279564f36aa14a9eb5b13b7785724d6d6960397da82e6f198dac794b22e69f"
+          "report": ".agent/tmp/release-build-modes/calibration-evidence/performance.json",
+          "sha256": "c134887eb69d1da1fb9ea3b4d40d6fc339a5385d1b6c2730a26f95c46af3f8c9",
+          "profile_sha256": null,
+          "artifact_sha256": "f6c26e23232551ccb6269320d55984ca16c17b1477ca52f312b73a70b9ee0066"
         }
       ]
     },
@@ -2462,7 +2570,7 @@
         },
         "fixture": {
           "id": "one CIA with released inputs, loaded timers and Timer B interrupt enabled",
-          "source_sha256": "b8035d8d410dd15d7c6e5fcf841cdf9e758de204b3cfdf373a3b74945076fedd"
+          "source_sha256": "620294e58fd39bf69f65f43e5fe37c3b150ece3326f335ee4c46946079b55e9c"
         },
         "unit": "CCK"
       },
@@ -2480,39 +2588,42 @@
           "overflow_checks": false,
           "test": true
         },
+        "lto": "off",
         "pgo": {
-          "mode": "profile-use",
+          "mode": "off",
           "settings": {
-            "artifact": {
-              "cargo_profile": "bench",
-              "features": [],
-              "kind": "bench",
-              "name": "bench_components",
-              "package": "machine_loop"
-            },
+            "target": "x86_64-pc-windows-msvc",
             "compiler": {
-              "LLVM version": "23.1.5",
+              "release": "1.100.1",
               "commit-hash": "20ddd01716a87c0fcf06ae4752d85a4abc15bcdf",
-              "release": "1.100.1"
+              "LLVM version": "23.1.5"
             },
-            "linker": null,
             "rustflags": [
               "-C",
               "link-arg=/STACK:8388608"
             ],
-            "target": "x86_64-pc-windows-msvc"
+            "linker": null,
+            "artifact": {
+              "package": "machine_loop",
+              "kind": "bench",
+              "name": "bench_components",
+              "cargo_profile": "bench",
+              "features": []
+            },
+            "lto": "off"
           }
         }
       },
-      "reference_ns": 2.8034094527142006,
+      "reference_ns": 3.1404702650257454,
       "lower_percent": -5,
       "upper_percent": 5,
       "evidence": [
         {
           "case_id": "CIA-01-cascade",
-          "report": ".agent/tmp/native-release-pgo/direct-calibration/performance/run-cyqya90d/performance.json",
-          "sha256": "e6a770a59d23a7f89f0d8676ff4114e10d40a44039a808fdeeb034f91ee3d94a",
-          "profile_sha256": "11279564f36aa14a9eb5b13b7785724d6d6960397da82e6f198dac794b22e69f"
+          "report": ".agent/tmp/release-build-modes/calibration-evidence/performance.json",
+          "sha256": "c134887eb69d1da1fb9ea3b4d40d6fc339a5385d1b6c2730a26f95c46af3f8c9",
+          "profile_sha256": null,
+          "artifact_sha256": "f6c26e23232551ccb6269320d55984ca16c17b1477ca52f312b73a70b9ee0066"
         }
       ]
     },
@@ -2525,7 +2636,7 @@
         },
         "fixture": {
           "id": "mouse-reversal-and-joystick-v1",
-          "source_sha256": "b8035d8d410dd15d7c6e5fcf841cdf9e758de204b3cfdf373a3b74945076fedd"
+          "source_sha256": "620294e58fd39bf69f65f43e5fe37c3b150ece3326f335ee4c46946079b55e9c"
         },
         "unit": "CCK"
       },
@@ -2543,39 +2654,42 @@
           "overflow_checks": false,
           "test": true
         },
+        "lto": "off",
         "pgo": {
-          "mode": "profile-use",
+          "mode": "off",
           "settings": {
-            "artifact": {
-              "cargo_profile": "bench",
-              "features": [],
-              "kind": "bench",
-              "name": "bench_components",
-              "package": "machine_loop"
-            },
+            "target": "x86_64-pc-windows-msvc",
             "compiler": {
-              "LLVM version": "23.1.5",
+              "release": "1.100.1",
               "commit-hash": "20ddd01716a87c0fcf06ae4752d85a4abc15bcdf",
-              "release": "1.100.1"
+              "LLVM version": "23.1.5"
             },
-            "linker": null,
             "rustflags": [
               "-C",
               "link-arg=/STACK:8388608"
             ],
-            "target": "x86_64-pc-windows-msvc"
+            "linker": null,
+            "artifact": {
+              "package": "machine_loop",
+              "kind": "bench",
+              "name": "bench_components",
+              "cargo_profile": "bench",
+              "features": []
+            },
+            "lto": "off"
           }
         }
       },
-      "reference_ns": 1.9859002973113253,
+      "reference_ns": 2.117899243674125,
       "lower_percent": -5,
       "upper_percent": 5,
       "evidence": [
         {
           "case_id": "PORT-01-idle",
-          "report": ".agent/tmp/native-release-pgo/direct-calibration/performance/run-cyqya90d/performance.json",
-          "sha256": "e6a770a59d23a7f89f0d8676ff4114e10d40a44039a808fdeeb034f91ee3d94a",
-          "profile_sha256": "11279564f36aa14a9eb5b13b7785724d6d6960397da82e6f198dac794b22e69f"
+          "report": ".agent/tmp/release-build-modes/calibration-evidence/performance.json",
+          "sha256": "c134887eb69d1da1fb9ea3b4d40d6fc339a5385d1b6c2730a26f95c46af3f8c9",
+          "profile_sha256": null,
+          "artifact_sha256": "f6c26e23232551ccb6269320d55984ca16c17b1477ca52f312b73a70b9ee0066"
         }
       ]
     },
@@ -2588,7 +2702,7 @@
         },
         "fixture": {
           "id": "mouse-reversal-and-joystick-v1",
-          "source_sha256": "b8035d8d410dd15d7c6e5fcf841cdf9e758de204b3cfdf373a3b74945076fedd"
+          "source_sha256": "620294e58fd39bf69f65f43e5fe37c3b150ece3326f335ee4c46946079b55e9c"
         },
         "unit": "CCK"
       },
@@ -2606,39 +2720,42 @@
           "overflow_checks": false,
           "test": true
         },
+        "lto": "off",
         "pgo": {
-          "mode": "profile-use",
+          "mode": "off",
           "settings": {
-            "artifact": {
-              "cargo_profile": "bench",
-              "features": [],
-              "kind": "bench",
-              "name": "bench_components",
-              "package": "machine_loop"
-            },
+            "target": "x86_64-pc-windows-msvc",
             "compiler": {
-              "LLVM version": "23.1.5",
+              "release": "1.100.1",
               "commit-hash": "20ddd01716a87c0fcf06ae4752d85a4abc15bcdf",
-              "release": "1.100.1"
+              "LLVM version": "23.1.5"
             },
-            "linker": null,
             "rustflags": [
               "-C",
               "link-arg=/STACK:8388608"
             ],
-            "target": "x86_64-pc-windows-msvc"
+            "linker": null,
+            "artifact": {
+              "package": "machine_loop",
+              "kind": "bench",
+              "name": "bench_components",
+              "cargo_profile": "bench",
+              "features": []
+            },
+            "lto": "off"
           }
         }
       },
-      "reference_ns": 1.997501206242513,
+      "reference_ns": 2.137927121736304,
       "lower_percent": -5,
       "upper_percent": 5,
       "evidence": [
         {
           "case_id": "PORT-01-active",
-          "report": ".agent/tmp/native-release-pgo/direct-calibration/performance/run-cyqya90d/performance.json",
-          "sha256": "e6a770a59d23a7f89f0d8676ff4114e10d40a44039a808fdeeb034f91ee3d94a",
-          "profile_sha256": "11279564f36aa14a9eb5b13b7785724d6d6960397da82e6f198dac794b22e69f"
+          "report": ".agent/tmp/release-build-modes/calibration-evidence/performance.json",
+          "sha256": "c134887eb69d1da1fb9ea3b4d40d6fc339a5385d1b6c2730a26f95c46af3f8c9",
+          "profile_sha256": null,
+          "artifact_sha256": "f6c26e23232551ccb6269320d55984ca16c17b1477ca52f312b73a70b9ee0066"
         }
       ]
     },
@@ -2651,7 +2768,7 @@
         },
         "fixture": {
           "id": "idle-and-key-burst-v1",
-          "source_sha256": "b8035d8d410dd15d7c6e5fcf841cdf9e758de204b3cfdf373a3b74945076fedd"
+          "source_sha256": "620294e58fd39bf69f65f43e5fe37c3b150ece3326f335ee4c46946079b55e9c"
         },
         "unit": "CCK"
       },
@@ -2669,39 +2786,42 @@
           "overflow_checks": false,
           "test": true
         },
+        "lto": "off",
         "pgo": {
-          "mode": "profile-use",
+          "mode": "off",
           "settings": {
-            "artifact": {
-              "cargo_profile": "bench",
-              "features": [],
-              "kind": "bench",
-              "name": "bench_components",
-              "package": "machine_loop"
-            },
+            "target": "x86_64-pc-windows-msvc",
             "compiler": {
-              "LLVM version": "23.1.5",
+              "release": "1.100.1",
               "commit-hash": "20ddd01716a87c0fcf06ae4752d85a4abc15bcdf",
-              "release": "1.100.1"
+              "LLVM version": "23.1.5"
             },
-            "linker": null,
             "rustflags": [
               "-C",
               "link-arg=/STACK:8388608"
             ],
-            "target": "x86_64-pc-windows-msvc"
+            "linker": null,
+            "artifact": {
+              "package": "machine_loop",
+              "kind": "bench",
+              "name": "bench_components",
+              "cargo_profile": "bench",
+              "features": []
+            },
+            "lto": "off"
           }
         }
       },
-      "reference_ns": 0.8664407522800779,
+      "reference_ns": 1.0584924085354301,
       "lower_percent": -5,
       "upper_percent": 5,
       "evidence": [
         {
           "case_id": "KEY-01-idle",
-          "report": ".agent/tmp/native-release-pgo/direct-calibration/performance/run-cyqya90d/performance.json",
-          "sha256": "e6a770a59d23a7f89f0d8676ff4114e10d40a44039a808fdeeb034f91ee3d94a",
-          "profile_sha256": "11279564f36aa14a9eb5b13b7785724d6d6960397da82e6f198dac794b22e69f"
+          "report": ".agent/tmp/release-build-modes/calibration-evidence/performance.json",
+          "sha256": "c134887eb69d1da1fb9ea3b4d40d6fc339a5385d1b6c2730a26f95c46af3f8c9",
+          "profile_sha256": null,
+          "artifact_sha256": "f6c26e23232551ccb6269320d55984ca16c17b1477ca52f312b73a70b9ee0066"
         }
       ]
     },
@@ -2714,7 +2834,7 @@
         },
         "fixture": {
           "id": "idle-and-key-burst-v1",
-          "source_sha256": "b8035d8d410dd15d7c6e5fcf841cdf9e758de204b3cfdf373a3b74945076fedd"
+          "source_sha256": "620294e58fd39bf69f65f43e5fe37c3b150ece3326f335ee4c46946079b55e9c"
         },
         "unit": "CCK"
       },
@@ -2732,39 +2852,42 @@
           "overflow_checks": false,
           "test": true
         },
+        "lto": "off",
         "pgo": {
-          "mode": "profile-use",
+          "mode": "off",
           "settings": {
-            "artifact": {
-              "cargo_profile": "bench",
-              "features": [],
-              "kind": "bench",
-              "name": "bench_components",
-              "package": "machine_loop"
-            },
+            "target": "x86_64-pc-windows-msvc",
             "compiler": {
-              "LLVM version": "23.1.5",
+              "release": "1.100.1",
               "commit-hash": "20ddd01716a87c0fcf06ae4752d85a4abc15bcdf",
-              "release": "1.100.1"
+              "LLVM version": "23.1.5"
             },
-            "linker": null,
             "rustflags": [
               "-C",
               "link-arg=/STACK:8388608"
             ],
-            "target": "x86_64-pc-windows-msvc"
+            "linker": null,
+            "artifact": {
+              "package": "machine_loop",
+              "kind": "bench",
+              "name": "bench_components",
+              "cargo_profile": "bench",
+              "features": []
+            },
+            "lto": "off"
           }
         }
       },
-      "reference_ns": 1.0283339504190387,
+      "reference_ns": 1.129417789986813,
       "lower_percent": -5,
       "upper_percent": 5,
       "evidence": [
         {
           "case_id": "KEY-01-active",
-          "report": ".agent/tmp/native-release-pgo/direct-calibration/performance/run-cyqya90d/performance.json",
-          "sha256": "e6a770a59d23a7f89f0d8676ff4114e10d40a44039a808fdeeb034f91ee3d94a",
-          "profile_sha256": "11279564f36aa14a9eb5b13b7785724d6d6960397da82e6f198dac794b22e69f"
+          "report": ".agent/tmp/release-build-modes/calibration-evidence/performance.json",
+          "sha256": "c134887eb69d1da1fb9ea3b4d40d6fc339a5385d1b6c2730a26f95c46af3f8c9",
+          "profile_sha256": null,
+          "artifact_sha256": "f6c26e23232551ccb6269320d55984ca16c17b1477ca52f312b73a70b9ee0066"
         }
       ]
     },
@@ -2803,39 +2926,42 @@
           "overflow_checks": false,
           "test": true
         },
+        "lto": "off",
         "pgo": {
-          "mode": "profile-use",
+          "mode": "off",
           "settings": {
-            "artifact": {
-              "cargo_profile": "bench",
-              "features": [],
-              "kind": "bench",
-              "name": "bench_denise",
-              "package": "denise"
-            },
+            "target": "x86_64-pc-windows-msvc",
             "compiler": {
-              "LLVM version": "23.1.5",
+              "release": "1.100.1",
               "commit-hash": "20ddd01716a87c0fcf06ae4752d85a4abc15bcdf",
-              "release": "1.100.1"
+              "LLVM version": "23.1.5"
             },
-            "linker": null,
             "rustflags": [
               "-C",
               "link-arg=/STACK:8388608"
             ],
-            "target": "x86_64-pc-windows-msvc"
+            "linker": null,
+            "artifact": {
+              "package": "denise",
+              "kind": "bench",
+              "name": "bench_denise",
+              "cargo_profile": "bench",
+              "features": []
+            },
+            "lto": "off"
           }
         }
       },
-      "reference_ns": 3461.81640625,
+      "reference_ns": 4947.428977272727,
       "lower_percent": -5,
       "upper_percent": 5,
       "evidence": [
         {
           "case_id": "DEN-01-lores",
-          "report": ".agent/tmp/native-release-pgo/direct-calibration/performance/run-cyqya90d/performance.json",
-          "sha256": "e6a770a59d23a7f89f0d8676ff4114e10d40a44039a808fdeeb034f91ee3d94a",
-          "profile_sha256": "11279564f36aa14a9eb5b13b7785724d6d6960397da82e6f198dac794b22e69f"
+          "report": ".agent/tmp/release-build-modes/calibration-evidence/performance.json",
+          "sha256": "c134887eb69d1da1fb9ea3b4d40d6fc339a5385d1b6c2730a26f95c46af3f8c9",
+          "profile_sha256": null,
+          "artifact_sha256": "b09686f23747c74f82521b57c4429221a69aec47ebe2be7399826a8a040e38bf"
         }
       ]
     },
@@ -2874,39 +3000,42 @@
           "overflow_checks": false,
           "test": true
         },
+        "lto": "off",
         "pgo": {
-          "mode": "profile-use",
+          "mode": "off",
           "settings": {
-            "artifact": {
-              "cargo_profile": "bench",
-              "features": [],
-              "kind": "bench",
-              "name": "bench_denise",
-              "package": "denise"
-            },
+            "target": "x86_64-pc-windows-msvc",
             "compiler": {
-              "LLVM version": "23.1.5",
+              "release": "1.100.1",
               "commit-hash": "20ddd01716a87c0fcf06ae4752d85a4abc15bcdf",
-              "release": "1.100.1"
+              "LLVM version": "23.1.5"
             },
-            "linker": null,
             "rustflags": [
               "-C",
               "link-arg=/STACK:8388608"
             ],
-            "target": "x86_64-pc-windows-msvc"
+            "linker": null,
+            "artifact": {
+              "package": "denise",
+              "kind": "bench",
+              "name": "bench_denise",
+              "cargo_profile": "bench",
+              "features": []
+            },
+            "lto": "off"
           }
         }
       },
-      "reference_ns": 5124.853357605178,
+      "reference_ns": 6547.440273037542,
       "lower_percent": -5,
       "upper_percent": 5,
       "evidence": [
         {
           "case_id": "DEN-01-hires",
-          "report": ".agent/tmp/native-release-pgo/direct-calibration/performance/run-cyqya90d/performance.json",
-          "sha256": "e6a770a59d23a7f89f0d8676ff4114e10d40a44039a808fdeeb034f91ee3d94a",
-          "profile_sha256": "11279564f36aa14a9eb5b13b7785724d6d6960397da82e6f198dac794b22e69f"
+          "report": ".agent/tmp/release-build-modes/calibration-evidence/performance.json",
+          "sha256": "c134887eb69d1da1fb9ea3b4d40d6fc339a5385d1b6c2730a26f95c46af3f8c9",
+          "profile_sha256": null,
+          "artifact_sha256": "b09686f23747c74f82521b57c4429221a69aec47ebe2be7399826a8a040e38bf"
         }
       ]
     },
@@ -2945,39 +3074,42 @@
           "overflow_checks": false,
           "test": true
         },
+        "lto": "off",
         "pgo": {
-          "mode": "profile-use",
+          "mode": "off",
           "settings": {
-            "artifact": {
-              "cargo_profile": "bench",
-              "features": [],
-              "kind": "bench",
-              "name": "bench_denise",
-              "package": "denise"
-            },
+            "target": "x86_64-pc-windows-msvc",
             "compiler": {
-              "LLVM version": "23.1.5",
+              "release": "1.100.1",
               "commit-hash": "20ddd01716a87c0fcf06ae4752d85a4abc15bcdf",
-              "release": "1.100.1"
+              "LLVM version": "23.1.5"
             },
-            "linker": null,
             "rustflags": [
               "-C",
               "link-arg=/STACK:8388608"
             ],
-            "target": "x86_64-pc-windows-msvc"
+            "linker": null,
+            "artifact": {
+              "package": "denise",
+              "kind": "bench",
+              "name": "bench_denise",
+              "cargo_profile": "bench",
+              "features": []
+            },
+            "lto": "off"
           }
         }
       },
-      "reference_ns": 4082.699275362319,
+      "reference_ns": 5494.278169014085,
       "lower_percent": -5,
       "upper_percent": 5,
       "evidence": [
         {
           "case_id": "DEN-02-separated",
-          "report": ".agent/tmp/native-release-pgo/direct-calibration/performance/run-cyqya90d/performance.json",
-          "sha256": "e6a770a59d23a7f89f0d8676ff4114e10d40a44039a808fdeeb034f91ee3d94a",
-          "profile_sha256": "11279564f36aa14a9eb5b13b7785724d6d6960397da82e6f198dac794b22e69f"
+          "report": ".agent/tmp/release-build-modes/calibration-evidence/performance.json",
+          "sha256": "c134887eb69d1da1fb9ea3b4d40d6fc339a5385d1b6c2730a26f95c46af3f8c9",
+          "profile_sha256": null,
+          "artifact_sha256": "b09686f23747c74f82521b57c4429221a69aec47ebe2be7399826a8a040e38bf"
         }
       ]
     },
@@ -3016,39 +3148,42 @@
           "overflow_checks": false,
           "test": true
         },
+        "lto": "off",
         "pgo": {
-          "mode": "profile-use",
+          "mode": "off",
           "settings": {
-            "artifact": {
-              "cargo_profile": "bench",
-              "features": [],
-              "kind": "bench",
-              "name": "bench_denise",
-              "package": "denise"
-            },
+            "target": "x86_64-pc-windows-msvc",
             "compiler": {
-              "LLVM version": "23.1.5",
+              "release": "1.100.1",
               "commit-hash": "20ddd01716a87c0fcf06ae4752d85a4abc15bcdf",
-              "release": "1.100.1"
+              "LLVM version": "23.1.5"
             },
-            "linker": null,
             "rustflags": [
               "-C",
               "link-arg=/STACK:8388608"
             ],
-            "target": "x86_64-pc-windows-msvc"
+            "linker": null,
+            "artifact": {
+              "package": "denise",
+              "kind": "bench",
+              "name": "bench_denise",
+              "cargo_profile": "bench",
+              "features": []
+            },
+            "lto": "off"
           }
         }
       },
-      "reference_ns": 4106.364217836257,
+      "reference_ns": 5482.306654676259,
       "lower_percent": -5,
       "upper_percent": 5,
       "evidence": [
         {
           "case_id": "DEN-02-overlap",
-          "report": ".agent/tmp/native-release-pgo/direct-calibration/performance/run-cyqya90d/performance.json",
-          "sha256": "e6a770a59d23a7f89f0d8676ff4114e10d40a44039a808fdeeb034f91ee3d94a",
-          "profile_sha256": "11279564f36aa14a9eb5b13b7785724d6d6960397da82e6f198dac794b22e69f"
+          "report": ".agent/tmp/release-build-modes/calibration-evidence/performance.json",
+          "sha256": "c134887eb69d1da1fb9ea3b4d40d6fc339a5385d1b6c2730a26f95c46af3f8c9",
+          "profile_sha256": null,
+          "artifact_sha256": "b09686f23747c74f82521b57c4429221a69aec47ebe2be7399826a8a040e38bf"
         }
       ]
     },
@@ -3087,39 +3222,42 @@
           "overflow_checks": false,
           "test": true
         },
+        "lto": "off",
         "pgo": {
-          "mode": "profile-use",
+          "mode": "off",
           "settings": {
-            "artifact": {
-              "cargo_profile": "bench",
-              "features": [],
-              "kind": "bench",
-              "name": "bench_denise",
-              "package": "denise"
-            },
+            "target": "x86_64-pc-windows-msvc",
             "compiler": {
-              "LLVM version": "23.1.5",
+              "release": "1.100.1",
               "commit-hash": "20ddd01716a87c0fcf06ae4752d85a4abc15bcdf",
-              "release": "1.100.1"
+              "LLVM version": "23.1.5"
             },
-            "linker": null,
             "rustflags": [
               "-C",
               "link-arg=/STACK:8388608"
             ],
-            "target": "x86_64-pc-windows-msvc"
+            "linker": null,
+            "artifact": {
+              "package": "denise",
+              "kind": "bench",
+              "name": "bench_denise",
+              "cargo_profile": "bench",
+              "features": []
+            },
+            "lto": "off"
           }
         }
       },
-      "reference_ns": 3565.7451923076924,
+      "reference_ns": 5002.786276223776,
       "lower_percent": -5,
       "upper_percent": 5,
       "evidence": [
         {
           "case_id": "DEN-03-dual-playfield",
-          "report": ".agent/tmp/native-release-pgo/direct-calibration/performance/run-cyqya90d/performance.json",
-          "sha256": "e6a770a59d23a7f89f0d8676ff4114e10d40a44039a808fdeeb034f91ee3d94a",
-          "profile_sha256": "11279564f36aa14a9eb5b13b7785724d6d6960397da82e6f198dac794b22e69f"
+          "report": ".agent/tmp/release-build-modes/calibration-evidence/performance.json",
+          "sha256": "c134887eb69d1da1fb9ea3b4d40d6fc339a5385d1b6c2730a26f95c46af3f8c9",
+          "profile_sha256": null,
+          "artifact_sha256": "b09686f23747c74f82521b57c4429221a69aec47ebe2be7399826a8a040e38bf"
         }
       ]
     },
@@ -3158,39 +3296,42 @@
           "overflow_checks": false,
           "test": true
         },
+        "lto": "off",
         "pgo": {
-          "mode": "profile-use",
+          "mode": "off",
           "settings": {
-            "artifact": {
-              "cargo_profile": "bench",
-              "features": [],
-              "kind": "bench",
-              "name": "bench_denise",
-              "package": "denise"
-            },
+            "target": "x86_64-pc-windows-msvc",
             "compiler": {
-              "LLVM version": "23.1.5",
+              "release": "1.100.1",
               "commit-hash": "20ddd01716a87c0fcf06ae4752d85a4abc15bcdf",
-              "release": "1.100.1"
+              "LLVM version": "23.1.5"
             },
-            "linker": null,
             "rustflags": [
               "-C",
               "link-arg=/STACK:8388608"
             ],
-            "target": "x86_64-pc-windows-msvc"
+            "linker": null,
+            "artifact": {
+              "package": "denise",
+              "kind": "bench",
+              "name": "bench_denise",
+              "cargo_profile": "bench",
+              "features": []
+            },
+            "lto": "off"
           }
         }
       },
-      "reference_ns": 3605.554058908046,
+      "reference_ns": 5204.291596283784,
       "lower_percent": -5,
       "upper_percent": 5,
       "evidence": [
         {
           "case_id": "DEN-03-ham",
-          "report": ".agent/tmp/native-release-pgo/direct-calibration/performance/run-cyqya90d/performance.json",
-          "sha256": "e6a770a59d23a7f89f0d8676ff4114e10d40a44039a808fdeeb034f91ee3d94a",
-          "profile_sha256": "11279564f36aa14a9eb5b13b7785724d6d6960397da82e6f198dac794b22e69f"
+          "report": ".agent/tmp/release-build-modes/calibration-evidence/performance.json",
+          "sha256": "c134887eb69d1da1fb9ea3b4d40d6fc339a5385d1b6c2730a26f95c46af3f8c9",
+          "profile_sha256": null,
+          "artifact_sha256": "b09686f23747c74f82521b57c4429221a69aec47ebe2be7399826a8a040e38bf"
         }
       ]
     },
@@ -3229,39 +3370,42 @@
           "overflow_checks": false,
           "test": true
         },
+        "lto": "off",
         "pgo": {
-          "mode": "profile-use",
+          "mode": "off",
           "settings": {
-            "artifact": {
-              "cargo_profile": "bench",
-              "features": [],
-              "kind": "bench",
-              "name": "bench_denise",
-              "package": "denise"
-            },
+            "target": "x86_64-pc-windows-msvc",
             "compiler": {
-              "LLVM version": "23.1.5",
+              "release": "1.100.1",
               "commit-hash": "20ddd01716a87c0fcf06ae4752d85a4abc15bcdf",
-              "release": "1.100.1"
+              "LLVM version": "23.1.5"
             },
-            "linker": null,
             "rustflags": [
               "-C",
               "link-arg=/STACK:8388608"
             ],
-            "target": "x86_64-pc-windows-msvc"
+            "linker": null,
+            "artifact": {
+              "package": "denise",
+              "kind": "bench",
+              "name": "bench_denise",
+              "cargo_profile": "bench",
+              "features": []
+            },
+            "lto": "off"
           }
         }
       },
-      "reference_ns": 3583.8051994301995,
+      "reference_ns": 5092.172330097087,
       "lower_percent": -5,
       "upper_percent": 5,
       "evidence": [
         {
           "case_id": "DEN-03-ehb",
-          "report": ".agent/tmp/native-release-pgo/direct-calibration/performance/run-cyqya90d/performance.json",
-          "sha256": "e6a770a59d23a7f89f0d8676ff4114e10d40a44039a808fdeeb034f91ee3d94a",
-          "profile_sha256": "11279564f36aa14a9eb5b13b7785724d6d6960397da82e6f198dac794b22e69f"
+          "report": ".agent/tmp/release-build-modes/calibration-evidence/performance.json",
+          "sha256": "c134887eb69d1da1fb9ea3b4d40d6fc339a5385d1b6c2730a26f95c46af3f8c9",
+          "profile_sha256": null,
+          "artifact_sha256": "b09686f23747c74f82521b57c4429221a69aec47ebe2be7399826a8a040e38bf"
         }
       ]
     },
@@ -3300,39 +3444,42 @@
           "overflow_checks": false,
           "test": true
         },
+        "lto": "off",
         "pgo": {
-          "mode": "profile-use",
+          "mode": "off",
           "settings": {
-            "artifact": {
-              "cargo_profile": "bench",
-              "features": [],
-              "kind": "bench",
-              "name": "bench_denise",
-              "package": "denise"
-            },
+            "target": "x86_64-pc-windows-msvc",
             "compiler": {
-              "LLVM version": "23.1.5",
+              "release": "1.100.1",
               "commit-hash": "20ddd01716a87c0fcf06ae4752d85a4abc15bcdf",
-              "release": "1.100.1"
+              "LLVM version": "23.1.5"
             },
-            "linker": null,
             "rustflags": [
               "-C",
               "link-arg=/STACK:8388608"
             ],
-            "target": "x86_64-pc-windows-msvc"
+            "linker": null,
+            "artifact": {
+              "package": "denise",
+              "kind": "bench",
+              "name": "bench_denise",
+              "cargo_profile": "bench",
+              "features": []
+            },
+            "lto": "off"
           }
         }
       },
-      "reference_ns": 3381.965258855586,
+      "reference_ns": 3868.6478201634877,
       "lower_percent": -5,
       "upper_percent": 5,
       "evidence": [
         {
           "case_id": "DEN-03-blank",
-          "report": ".agent/tmp/native-release-pgo/direct-calibration/performance/run-cyqya90d/performance.json",
-          "sha256": "e6a770a59d23a7f89f0d8676ff4114e10d40a44039a808fdeeb034f91ee3d94a",
-          "profile_sha256": "11279564f36aa14a9eb5b13b7785724d6d6960397da82e6f198dac794b22e69f"
+          "report": ".agent/tmp/release-build-modes/calibration-evidence/performance.json",
+          "sha256": "c134887eb69d1da1fb9ea3b4d40d6fc339a5385d1b6c2730a26f95c46af3f8c9",
+          "profile_sha256": null,
+          "artifact_sha256": "b09686f23747c74f82521b57c4429221a69aec47ebe2be7399826a8a040e38bf"
         }
       ]
     },
@@ -3371,39 +3518,42 @@
           "overflow_checks": false,
           "test": true
         },
+        "lto": "off",
         "pgo": {
-          "mode": "profile-use",
+          "mode": "off",
           "settings": {
-            "artifact": {
-              "cargo_profile": "bench",
-              "features": [],
-              "kind": "bench",
-              "name": "bench_denise",
-              "package": "denise"
-            },
+            "target": "x86_64-pc-windows-msvc",
             "compiler": {
-              "LLVM version": "23.1.5",
+              "release": "1.100.1",
               "commit-hash": "20ddd01716a87c0fcf06ae4752d85a4abc15bcdf",
-              "release": "1.100.1"
+              "LLVM version": "23.1.5"
             },
-            "linker": null,
             "rustflags": [
               "-C",
               "link-arg=/STACK:8388608"
             ],
-            "target": "x86_64-pc-windows-msvc"
+            "linker": null,
+            "artifact": {
+              "package": "denise",
+              "kind": "bench",
+              "name": "bench_denise",
+              "cargo_profile": "bench",
+              "features": []
+            },
+            "lto": "off"
           }
         }
       },
-      "reference_ns": 4144.736578525641,
+      "reference_ns": 5528.289736421725,
       "lower_percent": -5,
       "upper_percent": 5,
       "evidence": [
         {
           "case_id": "DEN-04-separated",
-          "report": ".agent/tmp/native-release-pgo/direct-calibration/performance/run-cyqya90d/performance.json",
-          "sha256": "e6a770a59d23a7f89f0d8676ff4114e10d40a44039a808fdeeb034f91ee3d94a",
-          "profile_sha256": "11279564f36aa14a9eb5b13b7785724d6d6960397da82e6f198dac794b22e69f"
+          "report": ".agent/tmp/release-build-modes/calibration-evidence/performance.json",
+          "sha256": "c134887eb69d1da1fb9ea3b4d40d6fc339a5385d1b6c2730a26f95c46af3f8c9",
+          "profile_sha256": null,
+          "artifact_sha256": "b09686f23747c74f82521b57c4429221a69aec47ebe2be7399826a8a040e38bf"
         }
       ]
     },
@@ -3442,39 +3592,42 @@
           "overflow_checks": false,
           "test": true
         },
+        "lto": "off",
         "pgo": {
-          "mode": "profile-use",
+          "mode": "off",
           "settings": {
-            "artifact": {
-              "cargo_profile": "bench",
-              "features": [],
-              "kind": "bench",
-              "name": "bench_denise",
-              "package": "denise"
-            },
+            "target": "x86_64-pc-windows-msvc",
             "compiler": {
-              "LLVM version": "23.1.5",
+              "release": "1.100.1",
               "commit-hash": "20ddd01716a87c0fcf06ae4752d85a4abc15bcdf",
-              "release": "1.100.1"
+              "LLVM version": "23.1.5"
             },
-            "linker": null,
             "rustflags": [
               "-C",
               "link-arg=/STACK:8388608"
             ],
-            "target": "x86_64-pc-windows-msvc"
+            "linker": null,
+            "artifact": {
+              "package": "denise",
+              "kind": "bench",
+              "name": "bench_denise",
+              "cargo_profile": "bench",
+              "features": []
+            },
+            "lto": "off"
           }
         }
       },
-      "reference_ns": 4132.443513119533,
+      "reference_ns": 5491.795618971061,
       "lower_percent": -5,
       "upper_percent": 5,
       "evidence": [
         {
           "case_id": "DEN-04-attached",
-          "report": ".agent/tmp/native-release-pgo/direct-calibration/performance/run-cyqya90d/performance.json",
-          "sha256": "e6a770a59d23a7f89f0d8676ff4114e10d40a44039a808fdeeb034f91ee3d94a",
-          "profile_sha256": "11279564f36aa14a9eb5b13b7785724d6d6960397da82e6f198dac794b22e69f"
+          "report": ".agent/tmp/release-build-modes/calibration-evidence/performance.json",
+          "sha256": "c134887eb69d1da1fb9ea3b4d40d6fc339a5385d1b6c2730a26f95c46af3f8c9",
+          "profile_sha256": null,
+          "artifact_sha256": "b09686f23747c74f82521b57c4429221a69aec47ebe2be7399826a8a040e38bf"
         }
       ]
     },
@@ -3513,39 +3666,42 @@
           "overflow_checks": false,
           "test": true
         },
+        "lto": "off",
         "pgo": {
-          "mode": "profile-use",
+          "mode": "off",
           "settings": {
-            "artifact": {
-              "cargo_profile": "bench",
-              "features": [],
-              "kind": "bench",
-              "name": "bench_denise",
-              "package": "denise"
-            },
+            "target": "x86_64-pc-windows-msvc",
             "compiler": {
-              "LLVM version": "23.1.5",
+              "release": "1.100.1",
               "commit-hash": "20ddd01716a87c0fcf06ae4752d85a4abc15bcdf",
-              "release": "1.100.1"
+              "LLVM version": "23.1.5"
             },
-            "linker": null,
             "rustflags": [
               "-C",
               "link-arg=/STACK:8388608"
             ],
-            "target": "x86_64-pc-windows-msvc"
+            "linker": null,
+            "artifact": {
+              "package": "denise",
+              "kind": "bench",
+              "name": "bench_denise",
+              "cargo_profile": "bench",
+              "features": []
+            },
+            "lto": "off"
           }
         }
       },
-      "reference_ns": 89914.50980392157,
+      "reference_ns": 246594.11764705883,
       "lower_percent": -5,
       "upper_percent": 5,
       "evidence": [
         {
           "case_id": "FRM-01-progressive",
-          "report": ".agent/tmp/native-release-pgo/direct-calibration/performance/run-cyqya90d/performance.json",
-          "sha256": "e6a770a59d23a7f89f0d8676ff4114e10d40a44039a808fdeeb034f91ee3d94a",
-          "profile_sha256": "11279564f36aa14a9eb5b13b7785724d6d6960397da82e6f198dac794b22e69f"
+          "report": ".agent/tmp/release-build-modes/calibration-evidence/performance.json",
+          "sha256": "c134887eb69d1da1fb9ea3b4d40d6fc339a5385d1b6c2730a26f95c46af3f8c9",
+          "profile_sha256": null,
+          "artifact_sha256": "b09686f23747c74f82521b57c4429221a69aec47ebe2be7399826a8a040e38bf"
         }
       ]
     },
@@ -3584,42 +3740,45 @@
           "overflow_checks": false,
           "test": true
         },
+        "lto": "off",
         "pgo": {
-          "mode": "profile-use",
+          "mode": "off",
           "settings": {
-            "artifact": {
-              "cargo_profile": "bench",
-              "features": [],
-              "kind": "bench",
-              "name": "bench_denise",
-              "package": "denise"
-            },
+            "target": "x86_64-pc-windows-msvc",
             "compiler": {
-              "LLVM version": "23.1.5",
+              "release": "1.100.1",
               "commit-hash": "20ddd01716a87c0fcf06ae4752d85a4abc15bcdf",
-              "release": "1.100.1"
+              "LLVM version": "23.1.5"
             },
-            "linker": null,
             "rustflags": [
               "-C",
               "link-arg=/STACK:8388608"
             ],
-            "target": "x86_64-pc-windows-msvc"
+            "linker": null,
+            "artifact": {
+              "package": "denise",
+              "kind": "bench",
+              "name": "bench_denise",
+              "cargo_profile": "bench",
+              "features": []
+            },
+            "lto": "off"
           }
         }
       },
-      "reference_ns": 79023.91304347826,
+      "reference_ns": 168378.72340425532,
       "lower_percent": -5,
       "upper_percent": 5,
       "evidence": [
         {
           "case_id": "FRM-01-interlaced-exchange",
-          "report": ".agent/tmp/native-release-pgo/direct-calibration/performance/run-cyqya90d/performance.json",
-          "sha256": "e6a770a59d23a7f89f0d8676ff4114e10d40a44039a808fdeeb034f91ee3d94a",
-          "profile_sha256": "11279564f36aa14a9eb5b13b7785724d6d6960397da82e6f198dac794b22e69f"
+          "report": ".agent/tmp/release-build-modes/calibration-evidence/performance.json",
+          "sha256": "c134887eb69d1da1fb9ea3b4d40d6fc339a5385d1b6c2730a26f95c46af3f8c9",
+          "profile_sha256": null,
+          "artifact_sha256": "b09686f23747c74f82521b57c4429221a69aec47ebe2be7399826a8a040e38bf"
         }
       ]
     }
   },
-  "approval": "The engineer approved the measured Windows MSVC PGO readings on 2026-12-13 and their use in the existing references on 2026-12-14."
+  "approval": "On 2026-12-17, the engineer approved the component timings from the ordinary build calibration."
 }

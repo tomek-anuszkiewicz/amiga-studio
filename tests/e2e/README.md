@@ -36,8 +36,8 @@ Python an application-local connection to deliver input and read test evidence
 from the running window and the machine owner. Each window uses its own
 settings file. The Right Arrow case builds the ordinary Player and uses the
 interactive Windows desktop for input and capture. The native build helper
-requires a stored compiler profile qualified for the selected target and
-features. Its build record identifies the executable and profile used.
+uses ordinary release settings with link-time optimization and profile-guided
+optimization off. Its build record identifies the executable and build settings.
 Browser tests build the production and observation distributions before
 starting Chromium. See the [verification guide](../../tools/verify/README.md#completion-verification)
 for the milestone selection and prerequisites.
