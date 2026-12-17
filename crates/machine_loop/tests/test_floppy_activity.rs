@@ -71,10 +71,10 @@ fn serialized_words_with_no_medium_leave_drives_idle() {
     m.step_cycles(3);
     assert!(m
         .memory_bus()
-        .write_custom_word(custom_reg::agnus::REGISTER_DSKPTL, 0x2000, "DMA"));
+        .write_custom_word(custom_reg::agnus::REGISTER_DSKPTL, 0x2000));
     assert!(m
         .memory_bus()
-        .write_custom_word(custom_reg::agnus::REGISTER_DMACON, 0x8210, "DMA"));
+        .write_custom_word(custom_reg::agnus::REGISTER_DMACON, 0x8210));
     assert!(m.paula.set_dsklen(0xc002));
     m.step_cycles(3);
     assert!(m.paula.set_dsklen(0xc002));

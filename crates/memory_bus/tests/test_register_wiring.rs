@@ -210,7 +210,7 @@ fn test_dskbytr_composite_assembly_and_clear_on_read() {
 
     // 3. Set Paula DSKLEN to write mode: bit 14 (WRITE)
     mb.router()
-        .write_custom_word(custom_reg::paula::REGISTER_DSKLEN, 0x4000, "CPU");
+        .write_custom_word(custom_reg::paula::REGISTER_DSKLEN, 0x4000);
     mb.paula.step_cck();
     mb.paula.step_cck();
 
@@ -327,21 +327,21 @@ fn test_open_bus_on_early_dma_and_write_only_registers() {
 
     // Populate various internal registers with non-zero values
     mb.router()
-        .write_custom_word(custom_reg::agnus::REGISTER_BLTDDAT, 0x1234, "CPU"); // BLTDDAT
+        .write_custom_word(custom_reg::agnus::REGISTER_BLTDDAT, 0x1234); // BLTDDAT
     mb.router()
-        .write_custom_word(custom_reg::agnus::REGISTER_BLTCON0, 0x09F0, "CPU"); // BLTCON0
+        .write_custom_word(custom_reg::agnus::REGISTER_BLTCON0, 0x09F0); // BLTCON0
     mb.router()
-        .write_custom_word(custom_reg::agnus::REGISTER_COP1LCH, 0x0003, "CPU"); // COP1LCH
+        .write_custom_word(custom_reg::agnus::REGISTER_COP1LCH, 0x0003); // COP1LCH
     mb.router()
-        .write_custom_word(custom_reg::agnus::REGISTER_COP1LCL, 0x8000, "CPU"); // COP1LCL
+        .write_custom_word(custom_reg::agnus::REGISTER_COP1LCL, 0x8000); // COP1LCL
     mb.router()
-        .write_custom_word(custom_reg::agnus::REGISTER_BPL1MOD, 0x0028, "CPU"); // BPL1MOD
+        .write_custom_word(custom_reg::agnus::REGISTER_BPL1MOD, 0x0028); // BPL1MOD
     mb.router()
-        .write_custom_word(custom_reg::denise::REGISTER_COLOR00, 0x0F00, "CPU"); // COLOR00 (Red)
+        .write_custom_word(custom_reg::denise::REGISTER_COLOR00, 0x0F00); // COLOR00 (Red)
     mb.router()
-        .write_custom_word(custom_reg::paula::REGISTER_AUD0LEN, 0x0100, "CPU"); // AUD0LEN
+        .write_custom_word(custom_reg::paula::REGISTER_AUD0LEN, 0x0100); // AUD0LEN
     mb.router()
-        .write_custom_word(custom_reg::paula::REGISTER_AUD0VOL, 0x0040, "CPU"); // AUD0VOL
+        .write_custom_word(custom_reg::paula::REGISTER_AUD0VOL, 0x0040); // AUD0VOL
 
     for _ in 0..2 {
         mb.step_agnus();
@@ -672,7 +672,7 @@ fn test_chip_namespaced_custom_register_dispatch() {
 
     // 1. Multi-chip decoded write: DMACON to Agnus and Paula
     mb.router()
-        .write_custom_word(custom_reg::agnus::REGISTER_DMACON, 0x8201, "CPU");
+        .write_custom_word(custom_reg::agnus::REGISTER_DMACON, 0x8201);
     let _ = mb.step_agnus();
     let _ = mb.step_agnus();
     let _ = mb.paula.step_cck();
@@ -682,14 +682,14 @@ fn test_chip_namespaced_custom_register_dispatch() {
 
     // 2. Denise-specific write: COLOR00
     mb.router()
-        .write_custom_word(custom_reg::denise::REGISTER_COLOR00, 0x0ABC, "CPU");
+        .write_custom_word(custom_reg::denise::REGISTER_COLOR00, 0x0ABC);
     assert_eq!(mb.denise.color[0], 0);
     mb.denise.step_cck();
     assert_eq!(mb.denise.color[0], 0x0ABC);
 
     // 3. Paula-specific write: INTENA
     mb.router()
-        .write_custom_word(custom_reg::paula::REGISTER_INTENA, 0xC004, "CPU");
+        .write_custom_word(custom_reg::paula::REGISTER_INTENA, 0xC004);
     let _ = mb.paula.step_cck();
     assert_eq!(mb.paula.interrupts.intena & 0x4004, 0x4004);
 
@@ -718,7 +718,7 @@ fn test_chip_namespaced_custom_register_dispatch() {
 
     // 7. Additional custom word dispatch: COLOR01 write and debug readback
     mb.router()
-        .write_custom_word(custom_reg::denise::REGISTER_COLOR01, 0x0F00, "CPU");
+        .write_custom_word(custom_reg::denise::REGISTER_COLOR01, 0x0F00);
     assert_eq!(mb.denise.color[1], 0);
     mb.denise.step_cck();
     assert_eq!(mb.denise.color[1], 0x0F00);
@@ -740,7 +740,7 @@ fn test_agnus_writes_are_explicit_and_reserved_offset_is_ignored() {
     ];
 
     for (offset, value) in agnus_writes {
-        mb.router().write_custom_word(offset, value, "CPU");
+        mb.router().write_custom_word(offset, value);
         assert!(mb
             .agnus
             .mutations
@@ -750,7 +750,7 @@ fn test_agnus_writes_are_explicit_and_reserved_offset_is_ignored() {
     }
 
     // $07C is reserved and must not consume an Agnus mutation slot.
-    mb.router().write_custom_word(0x07C, 0x9ABC, "CPU");
+    mb.router().write_custom_word(0x07C, 0x9ABC);
     assert!(mb
         .agnus
         .mutations
@@ -766,7 +766,7 @@ fn test_sprite_position_and_control_writes_reach_both_chips() {
     for sprite in 0..8 {
         for (register, value) in [(0, 0x2100 + sprite), (2, 0x4300 + sprite)] {
             let offset = custom_reg::denise::REGISTER_SPR0POS + sprite * 8 + register;
-            mb.router().write_custom_word(offset, value, "CPU");
+            mb.router().write_custom_word(offset, value);
 
             let first = mb.step_agnus().to_vec();
             let second = mb.step_agnus();
@@ -798,7 +798,7 @@ fn test_sprite_position_and_control_writes_reach_both_chips() {
 fn ocs_reserved_diwhigh_offset_does_not_change_denise_state() {
     let mut mb = TestMotherboard::new();
     let untouched = mb.denise.clone();
-    assert!(mb.router().write_custom_word(0x1e4, 0x2020, "CPU"));
+    assert!(mb.router().write_custom_word(0x1e4, 0x2020));
     assert_eq!(mb.denise, untouched, "OCS Denise ignores reserved $1E4");
 }
 
@@ -810,7 +810,7 @@ fn successive_set_clear_writes_preserve_each_accepted_custom_operation() {
         (custom_reg::paula::REGISTER_ADKCON, [0x8001, 0x8010]),
     ] {
         for value in values {
-            assert!(mb.router().write_custom_word(offset, value, "CPU"));
+            assert!(mb.router().write_custom_word(offset, value));
         }
     }
     assert_eq!(mb.agnus.dma.dmacon, 0);
@@ -847,12 +847,12 @@ fn address_strobes_do_not_wait_for_full_data_queues() {
     mb.agnus.copper.cop1lc = 0x2000;
     mb.agnus.copper.cop2lc = 0x3000;
     for (offset, expected) in [(0x088, 0x2000), (0x08a, 0x3000)] {
-        assert!(mb.router().write_custom_word(offset, 0xffff, "CPU"));
+        assert!(mb.router().write_custom_word(offset, 0xffff));
         assert_eq!(mb.agnus.copper.cop_pc, expected);
     }
     for offset in [0x038, 0x03a, 0x03e, 0x03c] {
         mb.paula.sync.cck_since_horizontal = 20;
-        assert!(mb.router().write_custom_word(offset, 0xffff, "CPU"));
+        assert!(mb.router().write_custom_word(offset, 0xffff));
         assert_eq!(
             mb.paula.sync.cck_since_horizontal,
             if offset == 0x03e { 20 } else { 0 }

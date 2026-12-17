@@ -529,11 +529,10 @@ fn stopped_cpu_wakes_from_cia_timer_and_breakpoints_resume_with_execution() {
             false,
         )
         .unwrap();
-    session.machine.memory_bus().write_custom_word(
-        custom_reg::paula::REGISTER_INTENA,
-        0xc008,
-        "CPU",
-    );
+    session
+        .machine
+        .memory_bus()
+        .write_custom_word(custom_reg::paula::REGISTER_INTENA, 0xc008);
     session.machine.cia_a.set_talo(40);
     session.machine.cia_a.set_tahi(0);
     session.machine.cia_a.set_icr(0x81);
@@ -797,11 +796,10 @@ fn line_step_stops_at_exact_pal_and_alternating_ntsc_boundaries() {
 fn vertical_write_does_not_finish_line_step_and_breakpoint_or_halt_can() {
     let mut studio = session(VideoStandard::Pal);
     studio.machine.step_cycles(13);
-    assert!(studio.machine.memory_bus().write_custom_word(
-        custom_reg::agnus::REGISTER_VPOSW,
-        1,
-        "CPU"
-    ));
+    assert!(studio
+        .machine
+        .memory_bus()
+        .write_custom_word(custom_reg::agnus::REGISTER_VPOSW, 1));
     studio.control().step_line();
     studio.control().run_slice(19);
     assert_eq!(studio.machine.agnus.vpos, 256);

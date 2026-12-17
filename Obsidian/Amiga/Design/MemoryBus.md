@@ -300,7 +300,7 @@ physical memory. Denise and Paula hold no `PhysicalMemory` reference.
 [Agnus](Agnus.md)
 
 The machine passes a pending Copper write through
-`self.memory_bus().write_custom_word(reg, val, producer)`. Copper and
+`self.memory_bus().write_custom_word(reg, val)`. Copper and
 CPU writes therefore use the same register dispatch. For other cross-chip
 signals and DMA data movement, the machine coordinates the transfer
 without going through general CPU address reads in `MemoryBus`.

@@ -96,11 +96,9 @@ fn load(live: &mut A500Machine, saved: &ManualProgress, adfs: [Option<&[u8]>; 4]
 }
 
 fn set_disk_dma(machine: &mut A500Machine, value: u16) {
-    assert!(machine.memory_bus().write_custom_word(
-        custom_reg::agnus::REGISTER_DMACON,
-        value,
-        "DMA"
-    ));
+    assert!(machine
+        .memory_bus()
+        .write_custom_word(custom_reg::agnus::REGISTER_DMACON, value));
 }
 
 fn advance_until(machine: &mut A500Machine, condition: impl Fn(&A500Machine) -> bool) {

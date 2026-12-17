@@ -47,8 +47,6 @@ pub struct MutationQueue<const N: usize> {
     len: usize,
     due: [(u16, u16); N],
     due_len: usize,
-    issue_queue: &'static str,
-    issue_producer: &'static str,
 }
 
 impl<const N: usize> Default for MutationQueue<N> {
@@ -63,8 +61,6 @@ impl<const N: usize> Default for MutationQueue<N> {
             len: 0,
             due: [(0, 0); N],
             due_len: 0,
-            issue_queue: "direct queue",
-            issue_producer: "direct setter",
         }
     }
 }
@@ -74,8 +70,6 @@ impl<const N: usize> Clone for MutationQueue<N> {
         Self {
             entries: self.entries,
             len: self.len,
-            issue_queue: self.issue_queue,
-            issue_producer: self.issue_producer,
             ..Self::default()
         }
     }
@@ -90,12 +84,6 @@ impl<const N: usize> PartialEq for MutationQueue<N> {
 impl<const N: usize> Eq for MutationQueue<N> {}
 
 impl<const N: usize> MutationQueue<N> {
-    /// Diagnostic context supplied at the actual motherboard write, never polled.
-    pub fn set_issue_context(&mut self, queue: &'static str, producer: &'static str) {
-        self.issue_queue = queue;
-        self.issue_producer = producer;
-    }
-
     /// Atomic fan-out preflight; use the same replacement rule as insertion.
     #[track_caller]
     pub fn require_capacity(&self, reg: u16, value: u16, delay: u8, mode: MutationMode) {
@@ -115,8 +103,9 @@ impl<const N: usize> MutationQueue<N> {
     #[track_caller]
     fn overflow(&self, reg: u16, value: u16, delay: u8, mode: MutationMode) -> ! {
         crate::fatal_emulation_error(format_args!(
-            "Mutation queue overflow: queue={}, producer={}, capacity={N}, occupancy={}, register=${reg:04X}, value=${value:04X}, delay={delay}, mode={mode:?}, site={}",
-            self.issue_queue, self.issue_producer, self.len, std::panic::Location::caller()
+            "Mutation queue overflow: capacity={N}, occupancy={}, register=${reg:04X}, value=${value:04X}, delay={delay}, mode={mode:?}, site={}",
+            self.len,
+            std::panic::Location::caller()
         ));
     }
 

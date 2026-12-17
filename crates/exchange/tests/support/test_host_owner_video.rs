@@ -19,8 +19,7 @@ fn start_accelerated_playback(
     if interlace {
         assert!(source.machine.memory_bus().write_custom_word(
             config::custom_reg::denise::REGISTER_BPLCON0,
-            config::mask::bplcon0::BIT_LACE,
-            "CPU"
+            config::mask::bplcon0::BIT_LACE
         ));
     }
     source.machine.step_frame();
@@ -246,8 +245,7 @@ fn the_next_interlaced_publication_contains_the_new_pair_after_skipped_fields() 
             // Each following field receives its own literal COLOR00 blue level.
             assert!(owner.machine.memory_bus().write_custom_word(
                 config::custom_reg::denise::REGISTER_COLOR00,
-                ((previous + 1) & 15) as u16,
-                "CPU"
+                ((previous + 1) & 15) as u16
             ));
         }
         let published = owner.publish(&video).unwrap();
@@ -294,11 +292,10 @@ fn the_next_interlaced_publication_contains_the_new_pair_after_skipped_fields() 
 
 impl MachineOwner {
     pub(crate) fn set_test_background_color(&mut self, rgb: u16) {
-        assert!(self.machine.memory_bus().write_custom_word(
-            config::custom_reg::denise::REGISTER_COLOR00,
-            rgb,
-            "CPU"
-        ));
+        assert!(self
+            .machine
+            .memory_bus()
+            .write_custom_word(config::custom_reg::denise::REGISTER_COLOR00, rgb));
     }
 
     pub(crate) fn read_audio_samples(

@@ -239,23 +239,20 @@ fn four_owner_mounted_disks_supply_distinct_guest_dma_data_and_resume_in_flight(
         session.machine.step_cycles(3);
         assert!(!session.machine.floppy.drive(drive).disk_change_flip_flop);
         prepare_steady_read(&mut session, drive);
-        assert!(session.machine.memory_bus().write_custom_word(
-            config::custom_reg::agnus::REGISTER_DSKPTH,
-            0,
-            "DMA"
-        ));
-        assert!(session.machine.memory_bus().write_custom_word(
-            config::custom_reg::agnus::REGISTER_DSKPTL,
-            DMA_START,
-            "DMA"
-        ));
+        assert!(session
+            .machine
+            .memory_bus()
+            .write_custom_word(config::custom_reg::agnus::REGISTER_DSKPTH, 0));
+        assert!(session
+            .machine
+            .memory_bus()
+            .write_custom_word(config::custom_reg::agnus::REGISTER_DSKPTL, DMA_START));
         assert!(session.machine.paula.set_dsksync(0x4489));
         assert!(session.machine.paula.set_adkcon(0x8500));
-        assert!(session.machine.memory_bus().write_custom_word(
-            config::custom_reg::agnus::REGISTER_DMACON,
-            0x8210,
-            "DMA"
-        ));
+        assert!(session
+            .machine
+            .memory_bus()
+            .write_custom_word(config::custom_reg::agnus::REGISTER_DMACON, 0x8210));
         assert!(session.machine.paula.set_dsklen(0x8000 | INPUT_WORDS));
         session.machine.step_cycles(3);
         assert!(session.machine.paula.set_dsklen(0x8000 | INPUT_WORDS));

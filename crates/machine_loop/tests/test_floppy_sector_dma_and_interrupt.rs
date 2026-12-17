@@ -30,44 +30,38 @@ fn test_floppy_dma_stream_into_chip_ram_and_interrupt() {
     assert!(harness.machine.floppy.drive(0).motor_on);
 
     // 3. Configure Chip RAM destination DSKPTH/DSKPTL = $002000
-    harness.machine.memory_bus().write_custom_word(
-        custom_reg::agnus::REGISTER_DSKPTH,
-        0x0000,
-        "DMA",
-    );
-    harness.machine.memory_bus().write_custom_word(
-        custom_reg::agnus::REGISTER_DSKPTL,
-        0x2000,
-        "DMA",
-    );
+    harness
+        .machine
+        .memory_bus()
+        .write_custom_word(custom_reg::agnus::REGISTER_DSKPTH, 0x0000);
+    harness
+        .machine
+        .memory_bus()
+        .write_custom_word(custom_reg::agnus::REGISTER_DSKPTL, 0x2000);
 
     // 4. Set DSKSYNC = $4489 ($DFF07E)
-    harness.machine.memory_bus().write_custom_word(
-        custom_reg::paula::REGISTER_DSKSYNC,
-        0x4489,
-        "DMA",
-    );
+    harness
+        .machine
+        .memory_bus()
+        .write_custom_word(custom_reg::paula::REGISTER_DSKSYNC, 0x4489);
 
     // 5. Enable WORDSYNC and FAST in ADKCON ($DFF09E): SET_CLR | WORDSYNC | FAST = 0x8500
-    harness.machine.memory_bus().write_custom_word(
-        custom_reg::paula::REGISTER_ADKCON,
-        0x8500,
-        "DMA",
-    );
+    harness
+        .machine
+        .memory_bus()
+        .write_custom_word(custom_reg::paula::REGISTER_ADKCON, 0x8500);
 
     // 6. Enable master DMA and Disk DMA in DMACON ($DFF096): SET_CLR | DMAEN | DSKEN = 0x8210
-    harness.machine.memory_bus().write_custom_word(
-        custom_reg::paula::REGISTER_DMACON,
-        0x8210,
-        "DMA",
-    );
+    harness
+        .machine
+        .memory_bus()
+        .write_custom_word(custom_reg::paula::REGISTER_DMACON, 0x8210);
 
     // 7. Enable master INTENA and DSKBLK in INTENA ($DFF09A): SET_CLR | INTEN | DSKBLK = 0xC002
-    harness.machine.memory_bus().write_custom_word(
-        custom_reg::paula::REGISTER_INTENA,
-        0xC002,
-        "DMA",
-    );
+    harness
+        .machine
+        .memory_bus()
+        .write_custom_word(custom_reg::paula::REGISTER_INTENA, 0xC002);
 
     // Step 2 CCKs to commit initial register mutations
     harness.machine.step_cck();
@@ -77,21 +71,19 @@ fn test_floppy_dma_stream_into_chip_ram_and_interrupt() {
     // 8. Arm and start Disk DMA in DSKLEN ($DFF024): 4 words
     let dsklen_val = 0x8000 | 4;
     // Write 1: Arm DMA
-    harness.machine.memory_bus().write_custom_word(
-        custom_reg::paula::REGISTER_DSKLEN,
-        dsklen_val,
-        "DMA",
-    );
+    harness
+        .machine
+        .memory_bus()
+        .write_custom_word(custom_reg::paula::REGISTER_DSKLEN, dsklen_val);
     harness.machine.step_cck();
     harness.machine.step_cck();
     assert!(harness.machine.paula.dma_armed);
 
     // Write 2: Activate DMA
-    harness.machine.memory_bus().write_custom_word(
-        custom_reg::paula::REGISTER_DSKLEN,
-        dsklen_val,
-        "DMA",
-    );
+    harness
+        .machine
+        .memory_bus()
+        .write_custom_word(custom_reg::paula::REGISTER_DSKLEN, dsklen_val);
     harness.machine.step_cck();
     harness.machine.step_cck();
     assert!(harness.machine.paula.dma_active);

@@ -171,7 +171,7 @@ impl<'a> AddressBus for MemoryBus<'a> {
             CUSTOM_BANK_FIRST..=CUSTOM_BANK_LAST => {
                 let offset = (addr & config::MASK_CUSTOM_REG_OFFSET as u32) as u16;
                 let waiting = self.mem.chip_ram_blocked;
-                let result = if waiting || !self.write_custom_word(offset, val, "CPU") {
+                let result = if waiting || !self.write_custom_word(offset, val) {
                     BusResult::WaitState
                 } else {
                     BusResult::Ready(())

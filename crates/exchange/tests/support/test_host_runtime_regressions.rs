@@ -213,8 +213,24 @@ fn actual_queue_overflow_reaches_the_owner_boundary_for_run_and_manual_steps() {
             assert!(Instant::now() < deadline);
             std::thread::yield_now();
         };
-        assert!(failure.contains("queue=Paula, producer=DMA"), "{failure}");
-        assert!(failure.contains("register=$00BA, value=$4567"), "{failure}");
+        assert!(failure.contains("Mutation queue overflow"), "{failure}");
+        assert!(!failure.contains("queue="), "{failure}");
+        assert!(!failure.contains("producer="), "{failure}");
+        assert!(failure.contains("capacity=32, occupancy=32,"), "{failure}");
+        assert!(
+            failure.contains("register=$00BA, value=$4567,"),
+            "{failure}"
+        );
+        assert!(
+            failure.contains("delay=1, mode=Pipeline, site="),
+            "{failure}"
+        );
+        let site = failure.split_once("site=").unwrap().1;
+        let (path, position) = site.rsplit_once(".rs:").unwrap();
+        let (line, column) = position.split_once(':').unwrap();
+        assert!(!path.is_empty(), "{failure}");
+        assert!(line.parse::<std::num::NonZeroU32>().is_ok(), "{failure}");
+        assert!(column.parse::<std::num::NonZeroU32>().is_ok(), "{failure}");
         assert_eq!(host.status().field_number, 0);
         assert!(host.submit(HostCommand::Run).is_err());
         assert!(matches!(

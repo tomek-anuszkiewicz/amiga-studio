@@ -61,11 +61,11 @@ fn capture(standard: VideoStandard, filter: bool, right: &[i8], left: &[i8]) -> 
         for (offset, value) in [(0, 0), (2, address as u16), (4, 128), (6, PERIOD), (8, 64)] {
             assert!(machine
                 .memory_bus()
-                .write_custom_word(register + offset, value, "DMA"));
+                .write_custom_word(register + offset, value));
         }
     }
     // No AUDxDAT injection: every sample word must arrive through real DMA.
-    assert!(machine.memory_bus().write_custom_word(0x96, 0x8203, "DMA"));
+    assert!(machine.memory_bus().write_custom_word(0x96, 0x8203));
     let mut result = Vec::new();
     while result.len() < SETTLING + WINDOW {
         machine.step_frame();

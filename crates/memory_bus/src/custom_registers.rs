@@ -62,10 +62,7 @@ impl MemoryBus<'_> {
 
     /// Applies address strobes immediately and queues accepted data transfers.
     /// Capacity failure is fatal before any recipient accepts the write.
-    pub fn write_custom_word(&mut self, offset: u16, val: u16, producer: &'static str) -> bool {
-        self.agnus.mutations.set_issue_context("Agnus", producer);
-        self.denise.mutations.set_issue_context("Denise", producer);
-        self.paula.mutations.set_issue_context("Paula", producer);
+    pub fn write_custom_word(&mut self, offset: u16, val: u16) -> bool {
         let offset = offset & config::MASK_CUSTOM_REG_OFFSET;
         match offset {
             custom_reg::denise::REGISTER_STREQU => {
@@ -362,6 +359,6 @@ impl MemoryBus<'_> {
     pub fn write_custom_byte(&mut self, addr: u32, val: u8) -> bool {
         let offset = (addr & config::MASK_CUSTOM_REG_OFFSET as u32) as u16;
         let word_val = ((val as u16) << 8) | (val as u16);
-        self.write_custom_word(offset, word_val, "CPU")
+        self.write_custom_word(offset, word_val)
     }
 }

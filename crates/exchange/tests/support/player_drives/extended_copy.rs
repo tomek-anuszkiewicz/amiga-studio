@@ -854,13 +854,13 @@ fn cia_selection_routes_short_chip_ram_writes_to_each_drive() {
             (agnus::REGISTER_DMACON, 0x8210),
             (paula::REGISTER_DSKLEN, 0xc004),
         ] {
-            assert!(machine.memory_bus().write_custom_word(reg, value, "DMA"));
+            assert!(machine.memory_bus().write_custom_word(reg, value));
             machine.step_cycles(3);
         }
         assert!(machine.floppy.pins.write_enable_high);
         assert!(machine
             .memory_bus()
-            .write_custom_word(paula::REGISTER_DSKLEN, 0xc004, "DMA"));
+            .write_custom_word(paula::REGISTER_DSKLEN, 0xc004));
         let mut origin = None;
         studio.control(machine).run();
         for _ in 0..1_000 {

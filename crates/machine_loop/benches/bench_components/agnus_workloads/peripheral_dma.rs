@@ -13,9 +13,7 @@ fn new_machine() -> A500Machine {
 
 fn write_register(machine: &mut A500Machine, register: u16, value: u16) -> Result<(), String> {
     require(
-        machine
-            .memory_bus()
-            .write_custom_word(register, value, "DMA fixture"),
+        machine.memory_bus().write_custom_word(register, value),
         || format!("DMA fixture write to {register:#06x} was rejected"),
     )
 }

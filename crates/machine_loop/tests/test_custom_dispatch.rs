@@ -15,7 +15,7 @@ fn palette_write_waits_for_next_custom_chip_step() {
     machine.cpu.state.set_stopped(true);
     machine
         .memory_bus()
-        .write_custom_word(custom_reg::denise::REGISTER_COLOR00, 0x0abc, "DMA");
+        .write_custom_word(custom_reg::denise::REGISTER_COLOR00, 0x0abc);
     assert_eq!(
         machine.denise.color[0], 0,
         "pending palette must remain invisible"
@@ -39,7 +39,7 @@ fn every_simultaneously_matured_paula_write_is_applied() {
         (custom_reg::paula::REGISTER_AUD2PER, 102),
         (custom_reg::paula::REGISTER_POTGO, 0xabcd),
     ] {
-        machine.memory_bus().write_custom_word(offset, value, "DMA");
+        machine.memory_bus().write_custom_word(offset, value);
     }
     machine.step_cycles(2);
     assert_eq!(
@@ -112,11 +112,9 @@ fn address_strobes_act_immediately_without_register_queue_entries() {
     let mut machine = idle_machine();
     machine.agnus.copper.cop1lc = 0x2000;
     machine.agnus.copper.cop2lc = 0x3000;
-    assert!(machine.memory_bus().write_custom_word(
-        custom_reg::agnus::REGISTER_COPJMP1,
-        0xffff,
-        "DMA"
-    ));
+    assert!(machine
+        .memory_bus()
+        .write_custom_word(custom_reg::agnus::REGISTER_COPJMP1, 0xffff));
     assert_eq!(machine.agnus.copper.cop_pc, 0x2000);
     assert_eq!(
         machine
@@ -133,9 +131,7 @@ fn address_strobes_act_immediately_without_register_queue_entries() {
         custom_reg::denise::REGISTER_STRHOR,
         custom_reg::denise::REGISTER_STRLONG,
     ] {
-        assert!(machine
-            .memory_bus()
-            .write_custom_word(offset, 0x1234, "DMA"));
+        assert!(machine.memory_bus().write_custom_word(offset, 0x1234));
     }
     assert!(machine.denise.mutations.is_empty());
     assert!(machine.paula.mutations.is_empty());
@@ -185,7 +181,37 @@ fn shared_queue_overflow_is_fatal_before_either_recipient_changes() {
                 .unwrap_err();
                 let message = error.downcast_ref::<String>().unwrap();
                 assert!(message.contains("Mutation queue overflow"), "{message}");
-                assert!(message.contains("producer=CPU"), "{message}");
+                assert!(!message.contains("queue="), "{message}");
+                assert!(!message.contains("producer="), "{message}");
+                let capacity = if !full_first && offset == 0x096 {
+                    32
+                } else {
+                    64
+                };
+                let delay = match offset {
+                    0x096 => 2,
+                    0x100 | 0x08e | 0x090 if full_first => 4,
+                    _ => 1,
+                };
+                let value = if byte { 0x8282 } else { 0x8200 };
+                assert!(
+                    message.contains(&format!("capacity={capacity}, occupancy={capacity},")),
+                    "{message}"
+                );
+                assert!(
+                    message.contains(&format!("register=${offset:04X}, value=${value:04X},")),
+                    "{message}"
+                );
+                assert!(
+                    message.contains(&format!("delay={delay}, mode=Pipeline, site=")),
+                    "{message}"
+                );
+                let site = message.split_once("site=").unwrap().1;
+                let (path, position) = site.rsplit_once(".rs:").unwrap();
+                let (line, column) = position.split_once(':').unwrap();
+                assert!(!path.is_empty(), "{message}");
+                assert!(line.parse::<std::num::NonZeroU32>().is_ok(), "{message}");
+                assert!(column.parse::<std::num::NonZeroU32>().is_ok(), "{message}");
                 assert_eq!(machine.agnus.mutations.pending(), agnus);
                 assert_eq!(machine.denise.mutations.pending(), denise);
                 assert_eq!(machine.paula.mutations.pending(), paula);
@@ -284,11 +310,9 @@ fn copper_and_cpu_shared_writes_start_from_the_same_receiver_boundary() {
             .write_word_debug(0x2000 + index as u32 * 2, word);
     }
     assert!(copper.agnus.set_cop1lcl(0x2000));
-    assert!(copper.memory_bus().write_custom_word(
-        custom_reg::agnus::REGISTER_DMACON,
-        0x8280,
-        "DMA"
-    ));
+    assert!(copper
+        .memory_bus()
+        .write_custom_word(custom_reg::agnus::REGISTER_DMACON, 0x8280));
     copper.step_cycles(2);
     copper.agnus.strobe_copjmp1();
     let mut issued = false;
@@ -309,11 +333,9 @@ fn copper_and_cpu_shared_writes_start_from_the_same_receiver_boundary() {
     assert_eq!(copper.agnus.dma.bplcon0, 0);
     assert_eq!(copper.denise.bplcon0.value(), 0);
     let mut cpu_bus = idle_machine();
-    assert!(cpu_bus.memory_bus().write_custom_word(
-        custom_reg::agnus::REGISTER_BPLCON0,
-        0x1000,
-        "DMA"
-    ));
+    assert!(cpu_bus
+        .memory_bus()
+        .write_custom_word(custom_reg::agnus::REGISTER_BPLCON0, 0x1000));
     for step in 1..=4 {
         copper.step_cck();
         cpu_bus.step_cck();
@@ -334,16 +356,12 @@ fn copper_and_cpu_shared_writes_start_from_the_same_receiver_boundary() {
 #[test]
 fn pending_registers_and_unconsumed_bus_outputs_resume_after_serialization() {
     let mut machine = idle_machine();
-    assert!(machine.memory_bus().write_custom_word(
-        custom_reg::agnus::REGISTER_BPLCON0,
-        0x1000,
-        "DMA"
-    ));
-    assert!(machine.memory_bus().write_custom_word(
-        custom_reg::agnus::REGISTER_DMACON,
-        0x8200,
-        "DMA"
-    ));
+    assert!(machine
+        .memory_bus()
+        .write_custom_word(custom_reg::agnus::REGISTER_BPLCON0, 0x1000));
+    assert!(machine
+        .memory_bus()
+        .write_custom_word(custom_reg::agnus::REGISTER_DMACON, 0x8200));
     assert!(machine.denise.set_color(2, 0x0abc));
     assert!(machine.paula.set_adkcon(0x8001));
     machine.paula.pins.int2_high = false;
@@ -384,16 +402,12 @@ fn authored_cpu_byte_write_propagates_once_while_dma_competes_for_chip_ram() {
                 .write_word_debug(0x1000 + index as u32 * 2, word);
         }
         machine.cpu.state.set_stopped(true);
-        assert!(machine.memory_bus().write_custom_word(
-            custom_reg::agnus::REGISTER_DMACON,
-            0x8300,
-            "DMA"
-        ));
-        assert!(machine.memory_bus().write_custom_word(
-            custom_reg::agnus::REGISTER_BPLCON0,
-            0x6000,
-            "DMA"
-        ));
+        assert!(machine
+            .memory_bus()
+            .write_custom_word(custom_reg::agnus::REGISTER_DMACON, 0x8300));
+        assert!(machine
+            .memory_bus()
+            .write_custom_word(custom_reg::agnus::REGISTER_BPLCON0, 0x6000));
         machine.step_cycles(4);
         machine.agnus.hpos = 0x36;
         machine.agnus.vpos = 100;
@@ -433,16 +447,12 @@ fn authored_cpu_byte_write_propagates_once_while_dma_competes_for_chip_ram() {
 fn dma_disable_retains_accepted_bitplane_word_and_enable_restores_fetches() {
     let mut machine = idle_machine();
     machine.physical_memory.map_chip_ram_to_low_memory();
-    assert!(machine.memory_bus().write_custom_word(
-        custom_reg::agnus::REGISTER_BPLCON0,
-        0x1000,
-        "DMA"
-    ));
-    assert!(machine.memory_bus().write_custom_word(
-        custom_reg::agnus::REGISTER_DMACON,
-        0x8300,
-        "DMA"
-    ));
+    assert!(machine
+        .memory_bus()
+        .write_custom_word(custom_reg::agnus::REGISTER_BPLCON0, 0x1000));
+    assert!(machine
+        .memory_bus()
+        .write_custom_word(custom_reg::agnus::REGISTER_DMACON, 0x8300));
     machine.step_cycles(4);
     machine.physical_memory.write_word_debug(0x2000, 0xabcd);
     machine.physical_memory.write_word_debug(0x2002, 0x5678);
@@ -453,11 +463,9 @@ fn dma_disable_retains_accepted_bitplane_word_and_enable_restores_fetches() {
     assert!(machine.physical_memory.chip_ram_blocked);
     assert_eq!(machine.agnus.bplpt[0], 0x2002);
     assert_eq!(machine.denise.bpldat[0], 0);
-    assert!(machine.memory_bus().write_custom_word(
-        custom_reg::agnus::REGISTER_DMACON,
-        0x0100,
-        "DMA"
-    ));
+    assert!(machine
+        .memory_bus()
+        .write_custom_word(custom_reg::agnus::REGISTER_DMACON, 0x0100));
     machine.step_cck();
     assert_eq!(
         machine.denise.bpldat[0], 0xabcd,
@@ -470,11 +478,9 @@ fn dma_disable_retains_accepted_bitplane_word_and_enable_restores_fetches() {
     machine.step_cck();
     assert_eq!(machine.agnus.bplpt[0], 0x2002);
     assert!(!machine.physical_memory.chip_ram_blocked);
-    assert!(machine.memory_bus().write_custom_word(
-        custom_reg::agnus::REGISTER_DMACON,
-        0x8100,
-        "DMA"
-    ));
+    assert!(machine
+        .memory_bus()
+        .write_custom_word(custom_reg::agnus::REGISTER_DMACON, 0x8100));
     machine.step_cycles(2);
     machine.agnus.hpos = 0x3e;
     machine.step_cck();

@@ -23,12 +23,10 @@ fn playing(standard: VideoStandard) -> A500Machine {
         let register = 0x00a0 + channel as u16 * 16;
         let mut bus = machine.memory_bus();
         for (offset, value) in [(0, 0), (2, address as u16), (4, 2), (6, 400), (8, 64)] {
-            assert!(bus.write_custom_word(register + offset, value, "DMA"));
+            assert!(bus.write_custom_word(register + offset, value));
         }
     }
-    assert!(machine
-        .memory_bus()
-        .write_custom_word(0x0096, 0x820f, "DMA"));
+    assert!(machine.memory_bus().write_custom_word(0x0096, 0x820f));
     machine
 }
 
@@ -68,9 +66,7 @@ fn four_serial_request_pairs_supply_real_words_and_restart_addresses() {
             }
             assert_eq!(machine.paula.interrupts.intreq & 0x0780, 0x0780);
             // Updating the next block's location must not redirect an active fetch.
-            assert!(machine
-                .memory_bus()
-                .write_custom_word(0x00a2, 0x3000, "DMA"));
+            assert!(machine.memory_bus().write_custom_word(0x00a2, 0x3000));
             machine.step_cycles(2);
             assert_eq!(machine.agnus.audlc[0], 0x3000);
             assert_eq!(machine.agnus.audpt[0], 0x1002);

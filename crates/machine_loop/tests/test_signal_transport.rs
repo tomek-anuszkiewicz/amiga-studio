@@ -409,8 +409,24 @@ fn dma_overflow_stops_before_later_cck_work_and_retains_the_rejected_output() {
     }))
     .unwrap_err();
     let message = error.downcast_ref::<String>().unwrap();
-    assert!(message.contains("queue=Paula, producer=DMA"), "{message}");
-    assert!(message.contains("register=$00BA, value=$4567"), "{message}");
+    assert!(message.contains("Mutation queue overflow"), "{message}");
+    assert!(!message.contains("queue="), "{message}");
+    assert!(!message.contains("producer="), "{message}");
+    assert!(message.contains("capacity=32, occupancy=32,"), "{message}");
+    assert!(
+        message.contains("register=$00BA, value=$4567,"),
+        "{message}"
+    );
+    assert!(
+        message.contains("delay=1, mode=Pipeline, site="),
+        "{message}"
+    );
+    let site = message.split_once("site=").unwrap().1;
+    let (path, position) = site.rsplit_once(".rs:").unwrap();
+    let (line, column) = position.split_once(':').unwrap();
+    assert!(!path.is_empty(), "{message}");
+    assert!(line.parse::<std::num::NonZeroU32>().is_ok(), "{message}");
+    assert!(column.parse::<std::num::NonZeroU32>().is_ok(), "{message}");
     assert_eq!(machine.agnus.pending_dma_write, output);
     assert_eq!(machine.paula.audio.channels[1].dat, 0);
     assert_eq!(machine.cia_a.eclock_phase, cia_phase);

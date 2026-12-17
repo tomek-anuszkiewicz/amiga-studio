@@ -60,12 +60,12 @@ pub fn sector_dma_phase(standard: VideoStandard, uniform_phase: u16, trailing_bi
 pub fn start_dma(m: &mut A500Machine, address: u16, length: u16, sync: u16) {
     assert!(m
         .memory_bus()
-        .write_custom_word(custom_reg::agnus::REGISTER_DSKPTL, address, "DMA"));
+        .write_custom_word(custom_reg::agnus::REGISTER_DSKPTL, address));
     assert!(m.paula.set_dsksync(sync));
     assert!(m.paula.set_adkcon(0x8500));
     assert!(m
         .memory_bus()
-        .write_custom_word(custom_reg::agnus::REGISTER_DMACON, 0x8210, "DMA"));
+        .write_custom_word(custom_reg::agnus::REGISTER_DMACON, 0x8210));
     assert!(m.paula.set_dsklen(length));
     m.step_cycles(3);
     assert!(!m.paula.dma_active);

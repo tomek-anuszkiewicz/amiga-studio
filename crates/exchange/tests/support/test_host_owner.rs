@@ -490,8 +490,7 @@ fn stepping_one_interlaced_field_and_editing_while_paused_show_the_exact_machine
     let mut source = session();
     assert!(source.machine.memory_bus().write_custom_word(
         config::custom_reg::denise::REGISTER_BPLCON0,
-        config::mask::bplcon0::BIT_LACE,
-        "CPU"
+        config::mask::bplcon0::BIT_LACE
     ));
     source.machine.denise.color[0] = 0xf24;
     let mut expected = source.machine.clone();
@@ -588,7 +587,7 @@ fn continuous_run_delivers_fresh_paula_samples_and_steps_are_silent() {
         assert!(source
             .machine
             .memory_bus()
-            .write_custom_word(0xa0 + offset, word, "DMA"));
+            .write_custom_word(0xa0 + offset, word));
     }
     let mut expected = source.machine.clone();
     let mut owner = MachineOwner::from_debugger(*source, ViewMode::ScreenOnly);
@@ -760,7 +759,6 @@ fn head_moves_survive_partial_fields_a_rejected_load_and_an_undisplayed_interlac
             assert!(source.machine.memory_bus().write_custom_word(
                 config::custom_reg::denise::REGISTER_BPLCON0,
                 config::mask::bplcon0::BIT_LACE,
-                "CPU",
             ));
         }
         // The guest starts one inward step on both empty drives, then loops.

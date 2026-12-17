@@ -218,14 +218,11 @@ impl A500Machine {
         self.paula.step_cck();
         // Common register issue boundary: every receiver has completed this CCK.
         if let Some((reg, val)) = self.agnus.pending_copper_write {
-            if self.memory_bus().write_custom_word(reg, val, "Copper") {
+            if self.memory_bus().write_custom_word(reg, val) {
                 self.agnus.poll_copper_write();
             }
         }
         if let Some((plane, word)) = self.agnus.pending_bpl_dma {
-            self.denise
-                .mutations
-                .set_issue_context("Denise", "bitplane DMA");
             if self.denise.set_bpldat(plane as usize, word) {
                 self.agnus.poll_bpl_dma();
             }

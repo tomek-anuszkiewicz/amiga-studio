@@ -213,7 +213,7 @@ fn granted_custom_dma_write_does_not_use_cpu_contention_guard() {
     assert!(mb.agnus.dma.cpu_request_pending);
     assert!(mb
         .router()
-        .write_custom_word(custom_reg::denise::REGISTER_COLOR00, 0x0abc, "CPU"));
+        .write_custom_word(custom_reg::denise::REGISTER_COLOR00, 0x0abc));
     assert!(mb.agnus.dma.cpu_request_pending);
     assert_eq!(mb.denise.mutations.len(), 1);
     mb.denise.step_cck();
@@ -1181,8 +1181,25 @@ fn dual_cia_overflow_preflights_both_receivers_before_consuming_synchronization(
         }))
         .unwrap_err();
         let message = failure.downcast_ref::<String>().unwrap();
-        assert!(message.contains(if full_a { "queue=CIA-A" } else { "queue=CIA-B" }));
-        assert!(message.contains("producer=CPU"));
+        assert!(message.contains("Mutation queue overflow"), "{message}");
+        assert!(!message.contains("queue="), "{message}");
+        assert!(!message.contains("producer="), "{message}");
+        assert!(message.contains("capacity=16, occupancy=16,"), "{message}");
+        let expected_value = if full_a { 0x0034 } else { 0x0012 };
+        assert!(
+            message.contains(&format!("register=$000C, value=${expected_value:04X},")),
+            "{message}"
+        );
+        assert!(
+            message.contains("delay=1, mode=OverwritePending, site="),
+            "{message}"
+        );
+        let site = message.split_once("site=").unwrap().1;
+        let (path, position) = site.rsplit_once(".rs:").unwrap();
+        let (line, column) = position.split_once(':').unwrap();
+        assert!(!path.is_empty(), "{message}");
+        assert!(line.parse::<std::num::NonZeroU32>().is_ok(), "{message}");
+        assert!(column.parse::<std::num::NonZeroU32>().is_ok(), "{message}");
         assert_eq!(mb.cia_a.mutations, before_a);
         assert_eq!(mb.cia_b.mutations, before_b);
         assert_eq!(

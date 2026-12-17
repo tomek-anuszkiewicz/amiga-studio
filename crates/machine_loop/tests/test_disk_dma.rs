@@ -10,11 +10,9 @@ fn active(standard: VideoStandard, hpos: u16, length: u16, control: u16) -> A500
     machine.agnus.vpos = 100;
     machine.agnus.hpos = hpos;
     machine.agnus.dskpt = 0x2000;
-    assert!(machine.memory_bus().write_custom_word(
-        custom_reg::agnus::REGISTER_DMACON,
-        0x8210,
-        "DMA"
-    ));
+    assert!(machine
+        .memory_bus()
+        .write_custom_word(custom_reg::agnus::REGISTER_DMACON, 0x8210));
     assert!(machine.paula.set_adkcon(0x8000 | control));
     assert!(machine.paula.set_dsklen(length));
     machine.step_cycles(3);

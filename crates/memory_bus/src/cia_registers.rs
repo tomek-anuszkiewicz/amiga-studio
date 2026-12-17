@@ -110,14 +110,12 @@ impl MemoryBus<'_> {
         }
         let [high, low] = val.to_be_bytes();
         if let Some(reg) = selected.a {
-            self.cia_a.mutations.set_issue_context("CIA-A", "CPU");
             self.cia_a.require_register_capacity(
                 ((reg & CiaSelection::MASK_REGISTER) >> CiaSelection::BIT_REGISTER_SHIFT) as u16,
                 low,
             );
         }
         if let Some(reg) = selected.b {
-            self.cia_b.mutations.set_issue_context("CIA-B", "CPU");
             self.cia_b.require_register_capacity(
                 ((reg & CiaSelection::MASK_REGISTER) >> CiaSelection::BIT_REGISTER_SHIFT) as u16,
                 high,

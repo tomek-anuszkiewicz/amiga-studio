@@ -115,7 +115,7 @@
     "benchmarks/floppy_fps_pgo_reference.json": ["cyqya"],
     "benchmarks/mixed_load_fps_pgo_reference.json": ["cyqya", "mx"],
     "Obsidian/Amiga/Design/Verification/Testing Strategy and Quality Assurance.md": ["mx"],
-    "benchmarks/mixed_load_fps_reference.json": ["mx", "gjq"],
+    "benchmarks/mixed_load_fps_reference.json": ["mx", "gjq", "tcne"],
     "tests/fps/mixed_load_fps/README.md": ["mx"],
     "tests/fps/mixed_load_fps/suite.py": [],
     "tests/fps/contracts/fixtures.py": ["mx"],
