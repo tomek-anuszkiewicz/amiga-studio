@@ -1,11 +1,11 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use cpu::Cpu;
-use physical_memory::PhysicalMemory;
+use memory_bus::MemoryState;
 
 #[test]
 fn test_cpu_reset_status_and_vectors() {
-    let mut bus = PhysicalMemory::new();
+    let mut bus = MemoryState::new();
     bus.map_chip_ram_to_low_memory();
 
     // Setup initial SSP = $0007_0000 and PC = $0000_1000
@@ -40,7 +40,7 @@ fn test_cpu_reset_status_and_vectors() {
 
 #[test]
 fn test_cpu_reset_and_reset_warm() {
-    let mut bus = PhysicalMemory::new();
+    let mut bus = MemoryState::new();
     bus.map_chip_ram_to_low_memory();
 
     bus.write_word_debug(0, 0x0007);
@@ -72,7 +72,7 @@ fn test_cpu_reset_and_reset_warm() {
 
 #[test]
 fn test_cpu_reset_unaligned_pc_triggers_double_bus_fault() {
-    let mut bus = PhysicalMemory::new();
+    let mut bus = MemoryState::new();
     bus.map_chip_ram_to_low_memory();
 
     // Setup valid SSP = $0007_0000, but odd unaligned PC = $0000_1001

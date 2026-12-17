@@ -279,7 +279,7 @@ also distinguishes actual VPA/VMA wiring from the bus wait calculation below.
 
 ## Runtime register capture and bus synchronization
 
-[MemoryBus](MemoryBus.md#cia-and-boot-overlay) selects the connected receiver
+[MachineBus](MemoryBus.md#cia-and-boot-overlay) selects the connected receiver
 or receivers for each transaction and calls a named reader or setter on each
 selected `Cia` instance. There are two independent instances. Their public
 register interface operates without a motherboard address or chip identity.

@@ -19,13 +19,13 @@ impl Checkpoint {
                 "Vigilante machine missed the paused checkpoint",
             ));
         }
-        let (chip, slow, _, _) = machine.physical_memory.storage();
+        let (chip, slow, _, _) = machine.memory_bus.memory.storage();
         let slow = slow
             .as_deref()
             .ok_or_else(|| io::Error::other("Missing Slow RAM"))?;
         fs::write(self.directory.join("title-chip.bin"), chip)?;
         fs::write(self.directory.join("title-slow.bin"), slow)?;
-        let frame = &machine.denise.frame_builder;
+        let frame = &machine.memory_bus.denise.frame_builder;
         let width = frame.width as usize;
         let height = frame.height as usize;
         let mut rgb = Vec::with_capacity(width * height * 3);
@@ -37,7 +37,7 @@ impl Checkpoint {
         fs::write(self.directory.join("title.rgb"), rgb)?;
         let report = serde_json::json!({
             "cck": machine.cck,
-            "field": machine.denise.frame_builder.frame_number,
+            "field": machine.memory_bus.denise.frame_builder.frame_number,
             "instruction_pc": machine.cpu.state.instruction_pc(),
             "running": machine.running,
         });
@@ -55,7 +55,7 @@ impl MachineOwner {
     ) -> Result<Self, String> {
         let prepared = boot.into_core()?.prepare()?;
         let mut machine = prepared.machine;
-        machine.rtc.set_time(631_152_000);
+        machine.memory_bus.rtc.set_time(631_152_000);
         machine.floppy.drive_mut(0).write_protected = true;
         machine.run();
         let mut owner = Self::new(machine, ViewMode::ScreenOnly);

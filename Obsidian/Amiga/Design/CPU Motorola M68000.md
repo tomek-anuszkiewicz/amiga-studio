@@ -22,7 +22,7 @@ execution classes are outside its scope.
 
 The [machine loop](Machine%20Loop.md) owns the CPU and advances it in Color Clock
 (CCK) steps. The CPU requests each access through an external
-[CpuBus](../../../crates/config/src/cpu_bus.rs). [MemoryBus](MemoryBus.md)
+[CpuBus](../../../crates/config/src/cpu_bus.rs). [MachineBus](MemoryBus.md)
 routes the requests to RAM, ROM and devices.
 [Agnus](Agnus.md) arbitrates Chip RAM access for DMA, while
 [Paula's interrupt controller](Interrupts.md) supplies the CPU interrupt level.
@@ -97,12 +97,12 @@ fixed open-bus placeholder, $FF for a byte and $FFFF for a word.
 The CPU and DMA share Chip RAM. Agnus schedules DMA slots and generates DMA
 addresses while the CPU executes instructions. On each CCK, the machine
 advances Agnus, passes the resulting Chip RAM contention state to physical
-memory, then steps the CPU through MemoryBus. If a CPU access to Chip or
+memory, then steps the CPU through MachineBus. If a CPU access to Chip or
 installed Slow RAM hits a blocked slot, the CPU holds that phase and retries
 the access later. The access can proceed when a slot is available. Slot
 arbitration determines the order of CPU and DMA accesses, so they need not
 alternate. Fast RAM and ROM are outside the scope of the Chip RAM contention
-flag. See [DMA](DMA.md) for slot ownership and [MemoryBus](MemoryBus.md) for routing.
+flag. See [DMA](DMA.md) for slot ownership and [MachineBus](MemoryBus.md) for routing.
 
 The physical 68000 also has bus-request and bus-grant signals for other bus
 masters. In this emulator, bus results convey Agnus's Chip RAM contention.
@@ -280,7 +280,7 @@ input for the physical HALT pin.
 
 TAS performs a read-modify-write transfer and sets flags from the original
 byte. The CPU issues a distinct TAS write through CpuBus. On this Amiga
-bus, [MemoryBus](MemoryBus.md) discards the TAS write phase for Chip and Slow
+bus, [MachineBus](MemoryBus.md) discards the TAS write phase for Chip and Slow
 RAM, permits it for Fast RAM and uses ordinary byte routing for other banks.
 The effect is a CPU and motherboard interaction specific to TAS. Ordinary
 memory writes and the details of other instructions are outside this rule. The
@@ -292,7 +292,7 @@ other ordering and fault cases that need special attention.
 [SingleStepTests](Verification/CPU%20SingleStepTests.md) compare completed CPU
 state, instruction clocks and timed bus callbacks against generated reference
 vectors. The tests constrain observable instruction behavior on a synthetic
-test bus. The production MemoryBus, CIA overlay, Agnus DMA arbitration and
+test bus. The production MachineBus, CIA overlay, Agnus DMA arbitration and
 electrical pin levels are outside the test scope. Machine and bus integration
 have their own tests and specifications. This note describes the architectural
 boundaries and current model, including its lack of external BERR and
@@ -306,5 +306,5 @@ satisfy the instruction vectors.
 - The converted [Motorola User's Manual Section 6](../Reference/68000%20User's%20Manual/06%20-%20Section%206%20-%20Exception%20Processing,%20Stack%20Frames%20%26%20Reset.md) describes vectors and stack frames. Consult the original PDF for the disputed trace wording.
 - The ROM overlay, early startup and A500 interrupt levels are described in [Amiga Hardware Reference Manual Chapter 7](../Reference/Hardware%20Reference%20Manual/07%20-%20Chapter%207%20-%20System%20Control%20Hardware.md).
 - Reset, stepping, interrupt input and modeled registers are covered by the [CPU implementation](../../../crates/cpu/src/cpu.rs) and [state](../../../crates/cpu/src/state.rs).
-- Reset routing, CCK coordination, contention and the ROM overlay are implemented in the [machine loop](../../../crates/machine_loop/src/machine_loop.rs) and [physical memory](../../../crates/physical_memory/src/physical_memory.rs).
+- Reset routing, CCK coordination, contention and the ROM overlay are implemented in the [machine loop](../../../crates/machine_loop/src/machine_loop.rs) and [physical memory](../../../crates/memory_bus/src/memory_state.rs).
 - The exact vector comparison and its observation limits are specified in the [SingleStep verification contract](Verification/CPU%20SingleStepTests.md).

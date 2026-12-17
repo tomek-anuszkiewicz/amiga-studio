@@ -800,7 +800,7 @@ fn cia_selection_routes_short_chip_ram_writes_to_each_drive() {
         let mut selected = false;
         for _ in 0..12 {
             let result = machine
-                .memory_bus()
+                .memory_bus
                 .write_byte(0xbfd100, select_level(drive, 0));
             machine.step_cck();
             if result == BusResult::Ready(()) {
@@ -840,7 +840,7 @@ fn cia_selection_routes_short_chip_ram_writes_to_each_drive() {
             0x20,
         ];
         for (index, word) in payload.chunks_exact(2).enumerate() {
-            machine.physical_memory.write_chip_word_debug(
+            machine.memory_bus.memory.write_chip_word_debug(
                 u32::from(BUFFER) + 2 * index as u32,
                 u16::from_be_bytes([word[0], word[1]]),
             );
@@ -854,12 +854,12 @@ fn cia_selection_routes_short_chip_ram_writes_to_each_drive() {
             (agnus::REGISTER_DMACON, 0x8210),
             (paula::REGISTER_DSKLEN, 0xc004),
         ] {
-            assert!(machine.memory_bus().write_custom_word(reg, value));
+            assert!(machine.memory_bus.write_custom_word(reg, value));
             machine.step_cycles(3);
         }
         assert!(machine.floppy.pins.write_enable_high);
         assert!(machine
-            .memory_bus()
+            .memory_bus
             .write_custom_word(paula::REGISTER_DSKLEN, 0xc004));
         let mut origin = None;
         studio.control(machine).run();
@@ -884,10 +884,10 @@ fn cia_selection_routes_short_chip_ram_writes_to_each_drive() {
             "The write gate never closed"
         );
         assert_eq!(
-            machine.agnus.dskpt,
+            machine.memory_bus.agnus.dskpt,
             u32::from(BUFFER) + payload.len() as u32
         );
-        assert_ne!(machine.paula.intreqr() & 2, 0);
+        assert_ne!(machine.memory_bus.paula.intreqr() & 2, 0);
 
         for (unit, old_tracks) in before.iter().enumerate() {
             let new_tracks = machine.floppy.tracks(unit);

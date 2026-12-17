@@ -37,17 +37,17 @@ fn capture(owner: &mut MachineOwner, sources: &RestoreSources) -> Captured {
 }
 
 fn acknowledge(session: &mut DebuggerSession) {
-    assert!(session.machine.cia_a.set_cra(0x40));
+    assert!(session.machine.memory_bus.cia_a.set_cra(0x40));
     session.machine.step_cycles(330);
-    assert!(session.machine.cia_a.set_cra(0));
+    assert!(session.machine.memory_bus.cia_a.set_cra(0));
     session.machine.step_cycles(10);
 }
 fn receive(session: &mut DebuggerSession) -> u8 {
     for _ in 0..4000 {
         session.machine.step_cck();
-        if session.machine.cia_a.icr_debug() & 8 != 0 {
-            session.machine.cia_a.icr();
-            let byte = session.machine.cia_a.sdr();
+        if session.machine.memory_bus.cia_a.icr_debug() & 8 != 0 {
+            session.machine.memory_bus.cia_a.icr();
+            let byte = session.machine.memory_bus.cia_a.sdr();
             session.machine.step_cycles(100);
             return byte;
         }
@@ -57,7 +57,7 @@ fn receive(session: &mut DebuggerSession) -> u8 {
 fn keyboard_guest() -> Box<DebuggerSession> {
     let mut session = Box::new(DebuggerSession::new());
     session.machine.cpu.state.set_stopped(true);
-    assert!(session.machine.cia_a.set_icr(0x88));
+    assert!(session.machine.memory_bus.cia_a.set_icr(0x88));
     session.machine.step_cycles(400);
     acknowledge(&mut session);
     for expected in [0x04, 0x02] {
@@ -88,11 +88,11 @@ fn keyboard_guest() -> Box<DebuggerSession> {
 fn advance_until_received(guest: &mut DebuggerSession, address: u32, expected: u8, max_cck: u64) {
     for _ in 0..max_cck {
         guest.machine.step_cck();
-        if guest.machine.physical_memory.read_byte_debug(address) == expected {
+        if guest.machine.memory_bus.memory.read_byte_debug(address) == expected {
             return;
         }
     }
-    let actual = guest.machine.physical_memory.read_byte_debug(address);
+    let actual = guest.machine.memory_bus.memory.read_byte_debug(address);
     panic!("After {max_cck} CCKs, guest byte ${address:06X} was {actual:#04x}, expected {expected:#04x}");
 }
 
@@ -103,7 +103,7 @@ fn held_snapshot_load_delivers_keyup_to_a_guest_during_transfer_and_with_full_qu
         let mut session = keyboard_guest();
         session.machine.keyboard.key_down(0x35);
         session.machine.step_cycles(700); // Partially shifted press, no complete byte yet.
-        assert_eq!(session.machine.cia_a.icr_debug() & 8, 0);
+        assert_eq!(session.machine.memory_bus.cia_a.icr_debug() & 8, 0);
         if full {
             for _ in 0..keyboard::KEYBOARD_BUFFER_CAPACITY {
                 session.machine.keyboard.enqueue_scancode(0x20);
@@ -147,7 +147,8 @@ fn held_snapshot_load_delivers_keyup_to_a_guest_during_transfer_and_with_full_qu
         let received = |offset: u32| {
             guest
                 .machine
-                .physical_memory
+                .memory_bus
+                .memory
                 .read_byte_debug(0xc01000 + offset)
         };
         assert_eq!(
@@ -169,7 +170,11 @@ fn held_snapshot_load_delivers_keyup_to_a_guest_during_transfer_and_with_full_qu
         let next_address = 0xc01000 + release_offset + 1;
         advance_until_received(&mut guest, next_address, 0x95, 15_000);
         assert_eq!(
-            guest.machine.physical_memory.read_byte_debug(next_address),
+            guest
+                .machine
+                .memory_bus
+                .memory
+                .read_byte_debug(next_address),
             0x95
         );
     }
@@ -330,7 +335,7 @@ fn switching_both_ways_releases_controls_and_finishes_the_full_keyboard_queue() 
         let mut session = keyboard_guest();
         session.machine.keyboard.key_down(0x35);
         session.machine.step_cycles(700);
-        assert_eq!(session.machine.cia_a.icr_debug() & 8, 0);
+        assert_eq!(session.machine.memory_bus.cia_a.icr_debug() & 8, 0);
         for _ in 0..keyboard::KEYBOARD_BUFFER_CAPACITY {
             session.machine.keyboard.enqueue_scancode(0x20);
         }

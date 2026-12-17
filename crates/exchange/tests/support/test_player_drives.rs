@@ -85,7 +85,7 @@ fn tracks_match_adf(drive: &machine_loop::floppy::FloppyDrive, bytes: &[u8]) -> 
 
 fn cia_write(session: &mut DebuggerSession, address: u32, value: u8) {
     for _ in 0..12 {
-        if session.machine.memory_bus().write_byte(address, value) == BusResult::Ready(()) {
+        if session.machine.memory_bus.write_byte(address, value) == BusResult::Ready(()) {
             session.machine.step_cck();
             return;
         }

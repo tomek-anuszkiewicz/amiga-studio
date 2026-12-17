@@ -74,7 +74,7 @@ For an allowed MOVE, Agnus holds the register address and data after the
 Copper fetches both instruction words. After Agnus, Denise and Paula finish
 their steps for the current color-clock cycle, the machine sends the write
 through the [motherboard register router](MemoryBus.md#custom-registers-and-specialized-chips).
-Agnus clears the pending write when `MemoryBus` accepts delivery to all
+Agnus clears the pending write when `MachineBus` accepts delivery to all
 required recipients. Each recipient applies a queued write after its own
 register delay. Address strobes take effect immediately at accepted selection.
 Reset clears instruction state, enables and pending operations.

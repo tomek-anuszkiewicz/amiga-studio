@@ -38,9 +38,10 @@ fn hardware_resets_execute_boot_beyond_the_initial_queue() {
     for reset_kind in 0..4 {
         let mut machine = rom_machine(BOOT_CODE);
         machine
-            .physical_memory
+            .memory_bus
+            .memory
             .write_chip_byte_debug((0x41000) as u32, 0x77);
-        machine.denise.color[0] = 0x0F00;
+        machine.memory_bus.denise.color[0] = 0x0F00;
         machine.cpu.state.set_d_long(3, 0x12345678);
         machine.cpu.state.set_usp(0x60000);
         machine.step_cycles(1);
@@ -66,10 +67,11 @@ fn hardware_resets_execute_boot_beyond_the_initial_queue() {
             }
         }
         assert_boot_entry(&machine);
-        assert_eq!(machine.denise.color[0], 0);
+        assert_eq!(machine.memory_bus.denise.color[0], 0);
         assert_eq!(
             machine
-                .physical_memory
+                .memory_bus
+                .memory
                 .read_chip_byte_debug((0x41000) as u32),
             if reset_kind == 0 { 0 } else { 0x77 }
         );
@@ -89,7 +91,7 @@ fn hardware_resets_execute_boot_beyond_the_initial_queue() {
             machine.step_cck(); // Capture the new assertion.
             assert!(!machine.step_cck());
             assert_boot_entry(&machine);
-            assert_eq!(machine.denise.color[0], 0);
+            assert_eq!(machine.memory_bus.denise.color[0], 0);
             execute_boot(&mut machine);
         }
     }
@@ -105,7 +107,8 @@ fn keyboard_reset_replaces_stopped_and_partial_instruction_state() {
             .enumerate()
         {
             machine
-                .physical_memory
+                .memory_bus
+                .memory
                 .write_word_debug(0xF82000 + index as u32 * 2, word);
         }
         machine.set_pc_and_prime_prefetch(if stopped { 0xF82000 } else { 0xF82004 });
@@ -125,7 +128,10 @@ fn keyboard_reset_replaces_stopped_and_partial_instruction_state() {
         execute_boot(&mut machine);
         assert_eq!(
             &(0x41000..0x41004)
-                .map(|address| machine.physical_memory.read_chip_byte_debug(address as u32))
+                .map(|address| machine
+                    .memory_bus
+                    .memory
+                    .read_chip_byte_debug(address as u32))
                 .collect::<Vec<_>>(),
             &[0; 4],
             "abandoned store executed after reset"
@@ -154,14 +160,15 @@ fn separate_reset_opcodes_each_clear_the_post_pulse_device_marker_once() {
     ];
     let mut machine = rom_machine(&code);
     machine
-        .physical_memory
+        .memory_bus
+        .memory
         .write_chip_byte_debug((0x41000) as u32, 0x77);
     machine.cpu.state.set_d_long(3, 0x12345678);
     for (reset_pc, after_store, after_marker) in [
         (BOOT_PC, BOOT_PC + 10, BOOT_PC + 14),
         (BOOT_PC + 14, BOOT_PC + 24, BOOT_PC + 28),
     ] {
-        machine.denise.color[0] = 0x0F00;
+        machine.memory_bus.denise.color[0] = 0x0F00;
         let start = machine.cpu.cycle_counter();
         let mut asserted = 0;
         let mut edges = 0;
@@ -171,10 +178,10 @@ fn separate_reset_opcodes_each_clear_the_post_pulse_device_marker_once() {
             assert_eq!(machine.step_cck(), tick == 66);
             let output = machine.cpu.state.is_reset_line_asserted();
             if output && !previous {
-                assert_eq!(machine.cia_a.pins.incoming_port_a, Some(0xff));
+                assert_eq!(machine.memory_bus.cia_a.pins.incoming_port_a, Some(0xff));
             } else if previous {
-                assert_eq!(machine.cia_a.pins.port_a_input, 0xff);
-                assert_eq!(machine.cia_a.pins.incoming_port_a, None);
+                assert_eq!(machine.memory_bus.cia_a.pins.port_a_input, 0xff);
+                assert_eq!(machine.memory_bus.cia_a.pins.incoming_port_a, None);
             }
             asserted += u32::from(output) * 2;
             edges += u32::from(output && !previous);
@@ -183,10 +190,11 @@ fn separate_reset_opcodes_each_clear_the_post_pulse_device_marker_once() {
         assert_eq!((asserted, edges), (124, 1));
         assert_eq!(machine.cpu.cycle_counter() - start, 132);
         assert!(!machine.cpu.state.is_reset_line_asserted());
-        assert_eq!(machine.denise.color[0], 0);
+        assert_eq!(machine.memory_bus.denise.color[0], 0);
         assert_eq!(
             machine
-                .physical_memory
+                .memory_bus
+                .memory
                 .read_chip_byte_debug((0x41000) as u32),
             0x77
         );
@@ -194,9 +202,9 @@ fn separate_reset_opcodes_each_clear_the_post_pulse_device_marker_once() {
         assert_eq!(machine.cpu.state.ssp(), BOOT_SSP);
         retire(&mut machine, after_store);
         retire(&mut machine, after_store + 2);
-        assert_eq!(machine.denise.color[0], COLOR_MARKER);
+        assert_eq!(machine.memory_bus.denise.color[0], COLOR_MARKER);
         retire(&mut machine, after_marker);
-        assert_eq!(machine.denise.color[0], COLOR_MARKER);
+        assert_eq!(machine.memory_bus.denise.color[0], COLOR_MARKER);
         assert!(!machine.cpu.state.is_reset_line_asserted());
     }
     assert_eq!(machine.cpu.state.d_long(0), 43);
@@ -210,18 +218,18 @@ fn test_cold_reset_full_flow() {
     machine.set_boot_overlay(false);
 
     // 1. Pre-populate RAM buffers
-    machine.physical_memory.write_byte_debug(0x001000, 0xAA);
-    machine.physical_memory.write_byte_debug(0x002000, 0xBB);
-    assert_eq!(machine.physical_memory.read_byte_debug(0x001000), 0xAA);
-    assert_eq!(machine.physical_memory.read_byte_debug(0x002000), 0xBB);
+    machine.memory_bus.memory.write_byte_debug(0x001000, 0xAA);
+    machine.memory_bus.memory.write_byte_debug(0x002000, 0xBB);
+    assert_eq!(machine.memory_bus.memory.read_byte_debug(0x001000), 0xAA);
+    assert_eq!(machine.memory_bus.memory.read_byte_debug(0x002000), 0xBB);
 
     // 2. Modify custom chip registers
-    machine.agnus.dma.write_dmacon(0x8200); // Enable master DMA
-    machine.denise.color[0] = 0x0F00; // Red background
-    machine.paula.set_intena(0x8080); // Enable Audio 0 IRQ
-    machine.paula.step_cck();
-    machine.cia_a.set_ddra(0x03); // DDRA bits 0-1
-    machine.cia_a.set_pra(0x01); // PRA bit 0
+    machine.memory_bus.agnus.dma.write_dmacon(0x8200); // Enable master DMA
+    machine.memory_bus.denise.color[0] = 0x0F00; // Red background
+    machine.memory_bus.paula.set_intena(0x8080); // Enable Audio 0 IRQ
+    machine.memory_bus.paula.step_cck();
+    machine.memory_bus.cia_a.set_ddra(0x03); // DDRA bits 0-1
+    machine.memory_bus.cia_a.set_pra(0x01); // PRA bit 0
 
     // 3. Modify CPU registers and state
     machine.cpu.state.set_d_long(0, 0x12345678);
@@ -244,35 +252,38 @@ fn test_cold_reset_full_flow() {
 
     // Verify boot overlay re-engaged and Chip RAM wiped to zero
     assert!(
-        machine.physical_memory.is_low_memory_overlay_active(),
+        machine.memory_bus.memory.is_low_memory_overlay_active(),
         "Boot overlay must be re-engaged on cold reset"
     );
     machine.set_boot_overlay(false);
     assert_eq!(
-        machine.physical_memory.read_byte_debug(0x001000),
+        machine.memory_bus.memory.read_byte_debug(0x001000),
         0x00,
         "Chip RAM must be zeroed on cold reset"
     );
     assert_eq!(
-        machine.physical_memory.read_byte_debug(0x002000),
+        machine.memory_bus.memory.read_byte_debug(0x002000),
         0x00,
         "Chip RAM must be zeroed on cold reset"
     );
 
     // Verify custom chips reset to power-on defaults
     assert_eq!(
-        machine.agnus.dma.dmacon, 0x0000,
+        machine.memory_bus.agnus.dma.dmacon, 0x0000,
         "DMACON must be reset to 0"
     );
     assert_eq!(
-        machine.denise.color[0], 0x0000,
+        machine.memory_bus.denise.color[0], 0x0000,
         "Palette must be reset to 0"
     );
     assert_eq!(
-        machine.paula.interrupts.intena, 0x0000,
+        machine.memory_bus.paula.interrupts.intena, 0x0000,
         "INTENA must be reset to 0"
     );
-    assert_eq!(machine.cia_a.ddra, 0x00, "CIA-A DDRA must be reset to 0");
+    assert_eq!(
+        machine.memory_bus.cia_a.ddra, 0x00,
+        "CIA-A DDRA must be reset to 0"
+    );
 
     // Verify CPU registers zeroed
     for i in 0..8 {
@@ -312,16 +323,16 @@ fn test_warm_reset_full_flow() {
     machine.set_boot_overlay(false);
 
     // 1. Pre-populate RAM buffers
-    machine.physical_memory.write_byte_debug(0x001000, 0x42);
-    machine.physical_memory.write_byte_debug(0x002000, 0x84);
-    assert_eq!(machine.physical_memory.read_byte_debug(0x001000), 0x42);
-    assert_eq!(machine.physical_memory.read_byte_debug(0x002000), 0x84);
+    machine.memory_bus.memory.write_byte_debug(0x001000, 0x42);
+    machine.memory_bus.memory.write_byte_debug(0x002000, 0x84);
+    assert_eq!(machine.memory_bus.memory.read_byte_debug(0x001000), 0x42);
+    assert_eq!(machine.memory_bus.memory.read_byte_debug(0x002000), 0x84);
 
     // 2. Modify custom chip registers
-    machine.agnus.dma.write_dmacon(0x8200);
-    machine.denise.color[0] = 0x00F0; // Green background
-    machine.paula.set_intena(0x8080);
-    machine.paula.step_cck();
+    machine.memory_bus.agnus.dma.write_dmacon(0x8200);
+    machine.memory_bus.denise.color[0] = 0x00F0; // Green background
+    machine.memory_bus.paula.set_intena(0x8080);
+    machine.memory_bus.paula.step_cck();
 
     // 3. Modify CPU registers
     machine.cpu.state.set_d_long(0, 0xCAFEBABE);
@@ -344,32 +355,32 @@ fn test_warm_reset_full_flow() {
 
     // Verify boot overlay re-engaged and Chip RAM preserved intact
     assert!(
-        machine.physical_memory.is_low_memory_overlay_active(),
+        machine.memory_bus.memory.is_low_memory_overlay_active(),
         "Boot overlay must be re-engaged on warm reset"
     );
     machine.set_boot_overlay(false);
     assert_eq!(
-        machine.physical_memory.read_byte_debug(0x001000),
+        machine.memory_bus.memory.read_byte_debug(0x001000),
         0x42,
         "Chip RAM contents must be preserved intact on warm reset"
     );
     assert_eq!(
-        machine.physical_memory.read_byte_debug(0x002000),
+        machine.memory_bus.memory.read_byte_debug(0x002000),
         0x84,
         "Chip RAM contents must be preserved intact on warm reset"
     );
 
     // Verify custom chips reset to power-on defaults
     assert_eq!(
-        machine.agnus.dma.dmacon, 0x0000,
+        machine.memory_bus.agnus.dma.dmacon, 0x0000,
         "DMACON must be reset to 0"
     );
     assert_eq!(
-        machine.denise.color[0], 0x0000,
+        machine.memory_bus.denise.color[0], 0x0000,
         "Palette must be reset to 0"
     );
     assert_eq!(
-        machine.paula.interrupts.intena, 0x0000,
+        machine.memory_bus.paula.interrupts.intena, 0x0000,
         "INTENA must be reset to 0"
     );
 
@@ -416,7 +427,8 @@ fn test_cpu_reset_instruction_external_propagation() {
     let mut rom = vec![0xFF; 262144];
     rom[0x1000..0x1006].copy_from_slice(&[0x4E, 0x70, 0x4E, 0x71, 0x70, 0x2A]);
     machine
-        .physical_memory
+        .memory_bus
+        .memory
         .write_bytes_debug(0xF80000, &rom)
         .unwrap();
 
@@ -430,18 +442,18 @@ fn test_cpu_reset_instruction_external_propagation() {
     let code: [u16; 3] = [0x4E70, 0x4E71, 0x702A];
     for (idx, &word) in code.iter().enumerate() {
         let addr = 0x001000 + (idx as u32 * 2);
-        machine.physical_memory.write_word_debug(addr, word);
+        machine.memory_bus.memory.write_word_debug(addr, word);
     }
 
     // Pre-populate RAM data at $003000
-    machine.physical_memory.write_byte_debug(0x003000, 0x77);
-    assert_eq!(machine.physical_memory.read_byte_debug(0x003000), 0x77);
+    machine.memory_bus.memory.write_byte_debug(0x003000, 0x77);
+    assert_eq!(machine.memory_bus.memory.read_byte_debug(0x003000), 0x77);
 
     // Modify custom chip registers
-    machine.agnus.dma.write_dmacon(0x8200);
-    machine.denise.color[0] = 0x0F00;
-    machine.paula.set_intena(0x8080);
-    machine.paula.step_cck();
+    machine.memory_bus.agnus.dma.write_dmacon(0x8200);
+    machine.memory_bus.denise.color[0] = 0x0F00;
+    machine.memory_bus.paula.set_intena(0x8080);
+    machine.memory_bus.paula.step_cck();
 
     // Modify CPU registers
     machine.cpu.state.set_d_long(0, 0x12345678);
@@ -450,7 +462,7 @@ fn test_cpu_reset_instruction_external_propagation() {
     // Prime CPU execution at $001000 in supervisor mode
     machine
         .cpu
-        .set_pc_and_prime_prefetch(0x001000, &mut machine.physical_memory);
+        .set_pc_and_prime_prefetch(0x001000, &mut machine.memory_bus.memory);
     machine.cpu.state.set_sr(0x2700);
 
     // Observe the CPU output through production machine coordination.
@@ -465,28 +477,29 @@ fn test_cpu_reset_instruction_external_propagation() {
 
     // 1. Verify custom chips WERE reset by the CPU RESET line pulse
     assert_eq!(
-        machine.agnus.dma.dmacon, 0x0000,
+        machine.memory_bus.agnus.dma.dmacon, 0x0000,
         "DMACON must be reset by M68000 RESET instruction"
     );
     assert_eq!(
-        machine.denise.color[0], 0x0000,
+        machine.memory_bus.denise.color[0], 0x0000,
         "Palette must be reset by M68000 RESET instruction"
     );
     assert_eq!(
-        machine.paula.interrupts.intena, 0x0000,
+        machine.memory_bus.paula.interrupts.intena, 0x0000,
         "INTENA must be reset by M68000 RESET instruction"
     );
 
     // 2. Verify Gary boot overlay was re-engaged by RESET line pulse
     assert!(
-        machine.physical_memory.is_low_memory_overlay_active(),
+        machine.memory_bus.memory.is_low_memory_overlay_active(),
         "Gary boot overlay must be re-engaged by M68000 RESET instruction"
     );
 
     // 3. Verify Chip RAM was NOT touched
     assert_eq!(
         machine
-            .physical_memory
+            .memory_bus
+            .memory
             .read_chip_byte_debug((0x003000) as u32),
         0x77,
         "RAM must remain undisturbed by M68000 RESET instruction"
@@ -530,27 +543,32 @@ fn test_cpu_reset_instruction_privilege_violation() {
     machine.set_boot_overlay(false);
 
     // Code at $001000: RESET ($4E70)
-    machine.physical_memory.write_word_debug(0x001000, 0x4E70);
+    machine.memory_bus.memory.write_word_debug(0x001000, 0x4E70);
     for (offset, word) in [(2, 0x722A), (4, 0x5281), (6, 0x7435)] {
         machine
-            .physical_memory
+            .memory_bus
+            .memory
             .write_word_debug(0x1000 + offset, word);
     }
 
     // Privilege Violation vector (Vector 8 at $000020) points to $002600
-    machine.physical_memory.write_word_debug(0x000020, 0x0000);
-    machine.physical_memory.write_word_debug(0x000022, 0x002600);
+    machine.memory_bus.memory.write_word_debug(0x000020, 0x0000);
+    machine
+        .memory_bus
+        .memory
+        .write_word_debug(0x000022, 0x002600);
 
     // Count entry, skip the rejected two-byte RESET in its saved PC, then RTE.
     for (index, word) in [0x5280, 0x54AF, 2, 0x4E73].into_iter().enumerate() {
         machine
-            .physical_memory
+            .memory_bus
+            .memory
             .write_word_debug(0x2600 + index as u32 * 2, word);
     }
 
     // Set custom chip register
-    machine.agnus.dma.write_dmacon(0x8200);
-    machine.denise.color[0] = COLOR_MARKER;
+    machine.memory_bus.agnus.dma.write_dmacon(0x8200);
+    machine.memory_bus.denise.color[0] = COLOR_MARKER;
 
     // Setup CPU in user mode (S = 0)
     machine.cpu.state.set_ssp(0x005000);
@@ -558,7 +576,7 @@ fn test_cpu_reset_instruction_privilege_violation() {
     machine.cpu.state.set_sr(0x0000); // User mode
     machine
         .cpu
-        .set_pc_and_prime_prefetch(0x001000, &mut machine.physical_memory);
+        .set_pc_and_prime_prefetch(0x001000, &mut machine.memory_bus.memory);
 
     // Step instruction: traps to Vector 8
     retire(&mut machine, 0x2600);
@@ -572,14 +590,14 @@ fn test_cpu_reset_instruction_privilege_violation() {
 
     // Verify custom chips WERE NOT reset
     assert_eq!(
-        machine.agnus.dma.dmacon, 0x0200,
+        machine.memory_bus.agnus.dma.dmacon, 0x0200,
         "Custom chips must NOT be reset when RESET instruction is rejected for privilege violation"
     );
-    assert_eq!(machine.physical_memory.read_word_debug(0x4FFE), 0x1000);
+    assert_eq!(machine.memory_bus.memory.read_word_debug(0x4FFE), 0x1000);
     for next in [0x2602, 0x2606, 0x1002, 0x1004, 0x1006, 0x1008] {
         retire(&mut machine, next);
         assert!(!machine.cpu.state.is_reset_line_asserted());
-        assert_eq!(machine.denise.color[0], COLOR_MARKER);
+        assert_eq!(machine.memory_bus.denise.color[0], COLOR_MARKER);
     }
     assert_eq!(machine.cpu.state.d_long(0), 1);
     assert_eq!(machine.cpu.state.d_long(1), 43);
@@ -595,9 +613,9 @@ fn test_keyboard_ctrl_amiga_amiga_warm_reset() {
     machine.set_boot_overlay(false);
 
     // 1. Pre-populate RAM and custom chips
-    machine.physical_memory.write_byte_debug(0x001000, 0x99);
-    machine.agnus.dma.write_dmacon(0x8200);
-    machine.denise.color[0] = 0x000F; // Blue background
+    machine.memory_bus.memory.write_byte_debug(0x001000, 0x99);
+    machine.memory_bus.agnus.dma.write_dmacon(0x8200);
+    machine.memory_bus.denise.color[0] = 0x000F; // Blue background
 
     // 2. Simulate hardware key presses for Ctrl + Left-Amiga + Right-Amiga
     machine.keyboard.key_down(keyboard::SCANCODE_CTRL);
@@ -621,21 +639,21 @@ fn test_keyboard_ctrl_amiga_amiga_warm_reset() {
     );
     assert_eq!(machine.cck, 0, "Master CCK must be reset to 0");
     assert!(
-        machine.physical_memory.is_low_memory_overlay_active(),
+        machine.memory_bus.memory.is_low_memory_overlay_active(),
         "Keyboard warm reset must re-engage boot overlay"
     );
     machine.set_boot_overlay(false);
     assert_eq!(
-        machine.physical_memory.read_byte_debug(0x001000),
+        machine.memory_bus.memory.read_byte_debug(0x001000),
         0x99,
         "RAM contents must be preserved on keyboard warm reset"
     );
     assert_eq!(
-        machine.agnus.dma.dmacon, 0x0000,
+        machine.memory_bus.agnus.dma.dmacon, 0x0000,
         "Custom chips must be reset on keyboard warm reset"
     );
     assert_eq!(
-        machine.denise.color[0], 0x0000,
+        machine.memory_bus.denise.color[0], 0x0000,
         "Palette must be reset on keyboard warm reset"
     );
     assert_eq!(
@@ -650,19 +668,19 @@ fn test_reset_overlay_kickstart_vs_synthetic() {
     // Case 1: Unpopulated / default Kickstart ROM
     let mut machine = A500Machine::new(A500Config::default());
     assert!(
-        machine.physical_memory.is_low_memory_overlay_active(),
+        machine.memory_bus.memory.is_low_memory_overlay_active(),
         "Hardware reset must unconditionally engage low-memory boot overlay"
     );
 
     machine.reset();
     assert!(
-        machine.physical_memory.is_low_memory_overlay_active(),
+        machine.memory_bus.memory.is_low_memory_overlay_active(),
         "Cold reset must unconditionally engage boot overlay"
     );
 
     machine.reset_warm();
     assert!(
-        machine.physical_memory.is_low_memory_overlay_active(),
+        machine.memory_bus.memory.is_low_memory_overlay_active(),
         "Warm reset must unconditionally engage boot overlay"
     );
 
@@ -673,14 +691,15 @@ fn test_reset_overlay_kickstart_vs_synthetic() {
     // Initial PC at $000004: $00FC0002
     rom[4..8].copy_from_slice(&0x00FC0002u32.to_be_bytes());
     machine
-        .physical_memory
+        .memory_bus
+        .memory
         .write_bytes_debug(0xF80000, &rom)
         .unwrap();
 
     // Cold reset engages overlay and loads vectors
     machine.reset();
     assert!(
-        machine.physical_memory.is_low_memory_overlay_active(),
+        machine.memory_bus.memory.is_low_memory_overlay_active(),
         "Kickstart mode must engage low-memory boot overlay on cold reset"
     );
     assert_eq!(
@@ -704,14 +723,14 @@ fn test_reset_overlay_kickstart_vs_synthetic() {
         machine_loop::BusResult::Ready(())
     );
     assert!(
-        !machine.physical_memory.is_low_memory_overlay_active(),
+        !machine.memory_bus.memory.is_low_memory_overlay_active(),
         "Overlay must disengage immediately when CIA-A drives PA0 low"
     );
 
     // Warm reset re-engages overlay
     machine.reset_warm();
     assert!(
-        machine.physical_memory.is_low_memory_overlay_active(),
+        machine.memory_bus.memory.is_low_memory_overlay_active(),
         "Warm reset must re-engage boot overlay"
     );
 }

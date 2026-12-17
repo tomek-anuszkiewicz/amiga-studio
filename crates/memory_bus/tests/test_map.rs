@@ -1,24 +1,24 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use config::cpu_bus::BusResult;
-use physical_memory::{MemoryBank, PhysicalMemory};
+use memory_bus::{BankKind, MemoryState};
 
 #[test]
 fn test_bank_map_classification() {
-    let bus = PhysicalMemory::new();
+    let bus = MemoryState::new();
 
     // Verify bank classifications across 24-bit physical address space
-    assert_eq!(bus.bank_handler(0x00).bank, MemoryBank::KickstartRom); // Default overlay
-    assert_eq!(bus.bank_handler(0x20).bank, MemoryBank::OpenBus);
-    assert_eq!(bus.bank_handler(0xC0).bank, MemoryBank::SlowRam);
-    assert_eq!(bus.bank_handler(0xDF).bank, MemoryBank::CustomChips);
-    assert_eq!(bus.bank_handler(0xBF).bank, MemoryBank::Cia);
-    assert_eq!(bus.bank_handler(0xFC).bank, MemoryBank::KickstartRom);
+    assert_eq!(bus.bank_handler(0x00).bank, BankKind::KickstartRom); // Default overlay
+    assert_eq!(bus.bank_handler(0x20).bank, BankKind::OpenBus);
+    assert_eq!(bus.bank_handler(0xC0).bank, BankKind::SlowRam);
+    assert_eq!(bus.bank_handler(0xDF).bank, BankKind::CustomChips);
+    assert_eq!(bus.bank_handler(0xBF).bank, BankKind::Cia);
+    assert_eq!(bus.bank_handler(0xFC).bank, BankKind::KickstartRom);
 }
 
 #[test]
 fn test_open_bus_floating_lines() {
-    let bus = PhysicalMemory::new();
+    let bus = MemoryState::new();
 
     // Standard unmapped memory addresses float high ($FF for byte, $FFFF for word)
     assert_eq!(bus.read_byte_debug(0x200000), 0xFF);
@@ -29,7 +29,7 @@ fn test_open_bus_floating_lines() {
 
 #[test]
 fn test_boot_overlay_mechanics() {
-    let mut bus = PhysicalMemory::new();
+    let mut bus = MemoryState::new();
 
     // Inject custom Kickstart ROM signature
     let mut rom = vec![0x00; 256 * 1024];
@@ -57,7 +57,7 @@ fn test_boot_overlay_mechanics() {
 
 #[test]
 fn test_chip_ram_bounds_and_open_bus() {
-    let mut bus = PhysicalMemory::new();
+    let mut bus = MemoryState::new();
     bus.map_chip_ram_to_low_memory();
 
     // Write at physical Chip RAM offset $1000
@@ -70,15 +70,15 @@ fn test_chip_ram_bounds_and_open_bus() {
 
 #[test]
 fn test_bank_handler_mapping_cleanliness() {
-    let bus = PhysicalMemory::new();
-    assert_eq!(bus.bank_handler(0x00).bank, MemoryBank::KickstartRom);
-    assert_eq!(bus.bank_handler(0xDF).bank, MemoryBank::CustomChips);
-    assert_eq!(bus.bank_handler(0xBF).bank, MemoryBank::Cia);
+    let bus = MemoryState::new();
+    assert_eq!(bus.bank_handler(0x00).bank, BankKind::KickstartRom);
+    assert_eq!(bus.bank_handler(0xDF).bank, BankKind::CustomChips);
+    assert_eq!(bus.bank_handler(0xBF).bank, BankKind::Cia);
 }
 
 #[test]
 fn test_bank_handler_direct_method_pointer_dispatch() {
-    let mut bus = PhysicalMemory::new();
+    let mut bus = MemoryState::new();
     bus.map_chip_ram_to_low_memory();
 
     // Directly invoke write and read handler pointers from the selected physical bank
@@ -96,7 +96,7 @@ fn test_bank_handler_direct_method_pointer_dispatch() {
 
 #[test]
 fn test_chip_ram_contention_and_fast_ram_immunity() {
-    let mut bus = PhysicalMemory::new();
+    let mut bus = MemoryState::new();
     bus.map_chip_ram_to_low_memory();
 
     // Initial unlocked state: Chip RAM accesses return Ready

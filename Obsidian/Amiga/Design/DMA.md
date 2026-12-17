@@ -27,7 +27,7 @@ bus and selects a register on its internal register address
 over modeled electrical connections. The selected chip recognizes its signal
 and latches or supplies the word on the shared data bus.
 
-The [MemoryBus specification](MemoryBus.md) explains how the CPU waits when
+The [MachineBus specification](MemoryBus.md) explains how the CPU waits when
 DMA uses the bus. The [cross-chip signal catalog](Cross-Chip%20Signals%20and%20Action%20Dispatch%20Catalog.md)
 describes the connections between chips.
 
@@ -100,7 +100,7 @@ components can use each opportunity need separate checks.
 | Bitplanes | Master/BPLEN, vertical DIW state, horizontal DDF window, resolution and plane count. | Agnus fetches selected planes, advances their pointers and applies the appropriate odd/even modulo at the line's final block. BPLxDAT captures data in Denise; BPL1DAT's local load/arm sequence and pixel shifting occur later. | Display priority can steal CPU/Copper/Blitter slots, and under overlap can outrank sprites. No return request/grant wire from Denise. The reconstructed shifter and fetch engines retain distinct ownership. |
 | Copper | Master/COPEN, fetch state and beam/Blitter WAIT condition permit instruction words. | Chip RAM -> Copper instruction latches inside Agnus; a permitted MOVE emits retained RGA/data for common bus issue. PC advancement and WAIT/SKIP are engine state. | Below reserved display/peripheral work, above Blitter/CPU. WAIT retains state; BFD controls whether Blitter completion participates. SKIP decides the next instruction, rather than sending a motherboard cancellation signal. |
 | Blitter | `DMAEN` and `BLTEN` set in Agnus, an active channel needs a RAM cycle, and fixed DMA, display DMA and Copper leave the slot free. With `BLTPRI` clear and a CPU request still waiting after three counted denials, the CPU takes the next such slot. With `BLTPRI` set, the Blitter keeps its priority over the CPU. | Source RAM → A/B/C latches → local logic → D word → RAM, under Agnus address ownership. Each granted channel cycle advances its own pointer and count. Completion produces `INT3*`. | Local idle and pipeline work can proceed without a RAM transfer. |
-| CPU | The CPU can access shared Chip RAM, Slow RAM or custom registers when DMA leaves the slot free. After a denial by DMA, Agnus considers the retained CPU request in later CCKs. | `MemoryBus` returns `Ready` for the accepted access. A shared-bus denial returns `WaitState` before any live-read effect or register write. The CPU holds its micro-step, address, data and direction while the rest of the machine advances. | A full custom-register write queue can also return `WaitState` without counting a DMA denial. Private RAM, ROM and peripheral accesses follow their own `MemoryBus` timing. |
+| CPU | The CPU can access shared Chip RAM, Slow RAM or custom registers when DMA leaves the slot free. After a denial by DMA, Agnus considers the retained CPU request in later CCKs. | `MachineBus` returns `Ready` for the accepted access. A shared-bus denial returns `WaitState` before any live-read effect or register write. The CPU holds its micro-step, address, data and direction while the rest of the machine advances. | A full custom-register write queue can also return `WaitState` without counting a DMA denial. Private RAM, ROM and peripheral accesses follow their own `MachineBus` timing. |
 
 The HRM assigns the CPU even cycles and explains how display DMA takes some
 of them. Before matching an odd/even test from a source to an edge on the
@@ -170,7 +170,7 @@ while preserving the fixed transfer opportunities.
 ## Paula request framing and state ownership
 
 The reconstructed arbitration selects one bus owner before any Copper fetch.
-When higher-priority work denies a CPU request, the production [MemoryBus](MemoryBus.md)
+When higher-priority work denies a CPU request, the production [MachineBus](MemoryBus.md)
 records the refusal and clears it when it accepts the access. The first
 refusal starts the count. Later arbitration steps count the held request once
 per CCK. A CPU grant or a cycle without a request clears the count. BLTPRI

@@ -1,39 +1,14 @@
-//! Amiga 500 MemoryBus Architecture & 2-Phase CCK Bus Arbitration
-//!
-//! Provides cycle-exact 24-bit physical address decoding, 2-phase CCK arbitration,
-//! DMA wait-state stalling, and hardware quirks per Obsidian/Amiga/Design/MemoryBus.md.
+//! RAM and ROM storage used by the motherboard and detached snapshots.
 
-mod chip_access;
-pub use chip_access::ChipRam;
-pub mod map;
-pub mod presets;
-
-use config::cpu_bus::{BusResult, CpuBus};
-pub use config::{
-    A500Config, A500Preset, ChipRamSize, FastRamSize, RtcModel, SlowRamSize, VideoStandard,
-    OPEN_BUS_BYTE, OPEN_BUS_WORD,
-};
-pub use map::{
-    BankHandler, BankReadByteDebugFn, BankReadByteFn, BankReadWordDebugFn, BankReadWordFn,
-    BankWriteByteDebugFn, BankWriteByteFn, BankWriteWordDebugFn, BankWriteWordFn, MemoryBank,
-};
-pub use presets::{
-    build_bank_map, build_preset_bank_map, get_preset_bank_map, BANK_MAP_BARE, BANK_MAP_EXPANDED,
-    BANK_MAP_STANDARD,
-};
-pub use rtc;
-pub use rtc::RtcMsm6242b;
-
+use crate::presets;
+use crate::storage_banks::{self, StorageBank};
+use config::cpu_bus::{BusResult, CpuBus, MASK_PHYSICAL_ADDRESS};
+use config::{A500Config, ChipRamSize, FastRamSize, SlowRamSize};
 use serde::{Deserialize, Serialize};
-
-/// Significant bits on the external CPU address bus.
-pub const MASK_PHYSICAL_ADDRESS: u32 = 0x00FF_FFFF;
-
-pub const MASK_WORD_ADDRESS: u32 = MASK_PHYSICAL_ADDRESS & !1;
 
 /// Fixed factory A500 Kickstart capacity, in bytes.
 pub const KICKSTART_ROM_SIZE: usize = 256 * 1024;
-const MASK_KICKSTART_ADDRESS: usize = KICKSTART_ROM_SIZE - 1;
+pub const MASK_KICKSTART_ADDRESS: usize = KICKSTART_ROM_SIZE - 1;
 
 /// Maximum size of physical memory regions
 pub const CHIP_RAM_SIZE_512K: usize = 512 * 1024;
@@ -69,7 +44,9 @@ pub fn validate_kickstart_size(actual: usize) -> Result<(), KickstartSizeError> 
 /// Fixed-size Kickstart bytes in a pure machine snapshot.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(transparent)]
-pub struct KickstartBytes(#[serde(deserialize_with = "deserialize_kickstart_rom")] Vec<u8>);
+pub struct KickstartBytes(
+    #[serde(deserialize_with = "deserialize_kickstart_rom")] pub(crate) Vec<u8>,
+);
 
 impl KickstartBytes {
     pub fn from_image(bytes: Vec<u8>) -> Result<Self, KickstartSizeError> {
@@ -99,9 +76,9 @@ where
     Ok(rom)
 }
 
-/// Cycle-exact Amiga 500 PhysicalMemory
+/// Cycle-exact Amiga 500 MemoryState
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct PhysicalMemory<
+pub struct MemoryState<
     Chip = Vec<u8>,
     Slow = Option<Vec<u8>>,
     Fast = Option<Vec<u8>>,
@@ -111,7 +88,7 @@ pub struct PhysicalMemory<
     pub config: A500Config,
 
     /// Physical Chip RAM buffer (512 KB)
-    chip_ram: Chip,
+    pub(crate) chip_ram: Chip,
 
     /// Slow / Pseudo-fast RAM at $C00000 (512 KB, trapdoor expansion)
     pub slow_ram: Slow,
@@ -120,7 +97,7 @@ pub struct PhysicalMemory<
     pub fast_ram: Fast,
 
     /// Physical Kickstart ROM buffer (256 KB)
-    kickstart_rom: Rom,
+    pub(crate) kickstart_rom: Rom,
 
     /// Flag indicating whether Agnus/DMA currently blocks the Chip RAM bus
     pub chip_ram_blocked: bool,
@@ -129,7 +106,7 @@ pub struct PhysicalMemory<
     pub low_memory_overlay: bool,
 }
 
-impl<Chip, Slow, Fast, Rom> PhysicalMemory<Chip, Slow, Fast, Rom> {
+impl<Chip, Slow, Fast, Rom> MemoryState<Chip, Slow, Fast, Rom> {
     /// Converts snapshot storage representations without altering bank routing or timing.
     pub fn map_storage<C, S, F, R>(
         self,
@@ -137,8 +114,8 @@ impl<Chip, Slow, Fast, Rom> PhysicalMemory<Chip, Slow, Fast, Rom> {
         slow: impl FnOnce(Slow) -> S,
         fast: impl FnOnce(Fast) -> F,
         rom: impl FnOnce(Rom) -> R,
-    ) -> PhysicalMemory<C, S, F, R> {
-        PhysicalMemory {
+    ) -> MemoryState<C, S, F, R> {
+        MemoryState {
             config: self.config,
             chip_ram: chip(self.chip_ram),
             slow_ram: slow(self.slow_ram),
@@ -159,19 +136,19 @@ impl<Chip, Slow, Fast, Rom> PhysicalMemory<Chip, Slow, Fast, Rom> {
     }
 }
 
-impl Default for PhysicalMemory {
+impl Default for MemoryState {
     fn default() -> Self {
         Self::new()
     }
 }
 
-impl PhysicalMemory {
-    /// Creates a standard A500 PhysicalMemory using default configuration (Standard 1 MB, PAL)
+impl MemoryState {
+    /// Creates a standard A500 MemoryState using default configuration (Standard 1 MB, PAL)
     pub fn new() -> Self {
         Self::from_config(A500Config::default())
     }
 
-    /// Creates PhysicalMemory configured per the provided A500Config
+    /// Creates MemoryState configured per the provided A500Config
     pub fn from_config(config: A500Config) -> Self {
         let chip_ram_size = match config.chip_ram() {
             ChipRamSize::Kb512 => CHIP_RAM_SIZE_512K,
@@ -212,9 +189,9 @@ impl PhysicalMemory {
     }
 
     /// Selects the physical handler, including device placeholders, for one bank.
-    pub fn bank_handler(&self, bank: usize) -> BankHandler {
+    pub fn bank_handler(&self, bank: usize) -> StorageBank {
         if self.low_memory_overlay && bank <= config::address_map::CHIP_BANK_LAST as usize {
-            map::KICKSTART_ROM_HANDLER
+            storage_banks::KICKSTART_ROM_HANDLER
         } else {
             presets::get_preset_bank_map(self.config.active_preset())[bank]
         }
@@ -318,24 +295,24 @@ impl PhysicalMemory {
     }
 }
 
-impl CpuBus for PhysicalMemory {
+impl CpuBus for MemoryState {
     fn read_byte(&mut self, addr: u32) -> BusResult<u8> {
-        PhysicalMemory::read_byte(self, addr)
+        MemoryState::read_byte(self, addr)
     }
 
     fn read_word(&mut self, addr: u32) -> BusResult<u16> {
-        PhysicalMemory::read_word(self, addr)
+        MemoryState::read_word(self, addr)
     }
 
     fn write_byte(&mut self, addr: u32, val: u8) -> BusResult<()> {
-        PhysicalMemory::write_byte(self, addr, val)
+        MemoryState::write_byte(self, addr, val)
     }
 
     fn write_word(&mut self, addr: u32, val: u16) -> BusResult<()> {
-        PhysicalMemory::write_word(self, addr, val)
+        MemoryState::write_word(self, addr, val)
     }
 
     fn read_word_untimed(&self, addr: u32) -> u16 {
-        PhysicalMemory::read_word_debug(self, addr)
+        MemoryState::read_word_debug(self, addr)
     }
 }

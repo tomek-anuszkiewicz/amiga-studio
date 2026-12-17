@@ -5,7 +5,7 @@ mod binary_fixture;
 
 use binary_fixture::{binary_loader::inject_binary, LoadBinaryFixture};
 use cpu::Cpu;
-use physical_memory::PhysicalMemory;
+use machine_loop::memory_bus::MemoryState;
 
 const DEFAULT_TARGET_ADDRESS: u32 = 0x001000;
 
@@ -31,7 +31,7 @@ fn rejected_rom_load_preserves_cpu_memory_and_overlay() {
 
 #[test]
 fn test_inject_binary_with_auto_prime() {
-    let mut bus = PhysicalMemory::new();
+    let mut bus = MemoryState::new();
     let mut cpu = Cpu::new();
 
     // SP is 0 initially in raw Cpu::new()
@@ -63,7 +63,7 @@ fn test_inject_binary_with_auto_prime() {
 
 #[test]
 fn test_inject_binary_without_auto_prime_preserves_cpu() {
-    let mut bus = PhysicalMemory::new();
+    let mut bus = MemoryState::new();
     let mut cpu = Cpu::new();
 
     cpu.state.set_pc(0x005000);
@@ -83,7 +83,7 @@ fn test_inject_binary_without_auto_prime_preserves_cpu() {
 
 #[test]
 fn test_binary_loader_and_prefetch_priming() {
-    let mut bus = PhysicalMemory::new();
+    let mut bus = MemoryState::new();
     let mut cpu = Cpu::new();
 
     // NOP (0x4E71), NOP (0x4E71), RTS (0x4E75)
@@ -103,7 +103,7 @@ fn test_binary_loader_and_prefetch_priming() {
 
 #[test]
 fn test_load_binary_at_custom_screen_address() {
-    let mut bus = PhysicalMemory::new();
+    let mut bus = MemoryState::new();
     let mut cpu = Cpu::new();
 
     // Verify injecting into high custom screen address $070000

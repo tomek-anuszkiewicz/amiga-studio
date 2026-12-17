@@ -19,7 +19,7 @@ impl Cpu {
     /// CCK2: identifies the TAS write so the platform can apply its RMW erratum.
     pub fn step_bus_write_tas_byte(&mut self, bus: &mut dyn CpuBus) -> BusResult<()> {
         bus.write_tas_byte(
-            self.state.micro().ea_addr & physical_memory::MASK_PHYSICAL_ADDRESS,
+            self.state.micro().ea_addr & config::cpu_bus::MASK_PHYSICAL_ADDRESS,
             self.state.micro().destination as u8,
         )
     }

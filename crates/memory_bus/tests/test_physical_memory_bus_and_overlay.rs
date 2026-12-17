@@ -3,11 +3,11 @@
 use config::chip_ram::ChipRamAccess;
 
 use config::cpu_bus::BusResult;
-use physical_memory::{A500Config, A500Preset, PhysicalMemory};
+use memory_bus::{A500Config, A500Preset, MemoryState};
 
 #[test]
 fn test_boot_overlay_and_cia_control() {
-    let mut bus = PhysicalMemory::new();
+    let mut bus = MemoryState::new();
 
     // Inject custom Kickstart ROM byte at offset 0
     let mut rom = vec![0x00; 256 * 1024];
@@ -39,7 +39,7 @@ fn test_boot_overlay_and_cia_control() {
 
 #[test]
 fn test_chip_ram_contention_and_direct_rw() {
-    let mut bus = PhysicalMemory::new();
+    let mut bus = MemoryState::new();
     bus.map_chip_ram_to_low_memory();
 
     // 1. Direct word write and read
@@ -72,7 +72,7 @@ fn test_chip_ram_contention_and_direct_rw() {
 fn test_floating_bus_and_contention_targets() {
     let mut config = A500Config::default();
     config.apply_preset(A500Preset::ExpandedPowerUser);
-    let mut bus = PhysicalMemory::from_config(config);
+    let mut bus = MemoryState::from_config(config);
     bus.map_chip_ram_to_low_memory();
 
     // Unmapped address ($150000) returns $FF / $FFFF
@@ -82,7 +82,7 @@ fn test_floating_bus_and_contention_targets() {
 
 #[test]
 fn test_bus_direct_read_write_and_byte_accesses() {
-    let mut bus = PhysicalMemory::new();
+    let mut bus = MemoryState::new();
     bus.map_chip_ram_to_low_memory();
 
     // 1. Direct word write and read
@@ -111,7 +111,7 @@ fn test_bus_direct_read_write_and_byte_accesses() {
 
 #[test]
 fn test_physical_memory_reset_and_kickstart_direct_access() {
-    let mut bus = PhysicalMemory::new();
+    let mut bus = MemoryState::new();
     let mut rom = vec![0x00; 256 * 1024];
     rom[0] = 0x12;
     rom[1] = 0x34;
@@ -140,7 +140,7 @@ fn test_physical_memory_reset_and_kickstart_direct_access() {
 
 #[test]
 fn test_write_bytes_across_all_memory_regions() {
-    let mut bus = PhysicalMemory::new();
+    let mut bus = MemoryState::new();
     bus.map_chip_ram_to_low_memory();
 
     // 1. Write to Chip RAM
@@ -151,7 +151,7 @@ fn test_write_bytes_across_all_memory_regions() {
     assert_eq!(bus.read_word_debug(0x001002), 0xCCDD);
 
     // 2. Write to Fast RAM (requires configuration with Fast RAM enabled)
-    let mut expanded_bus = PhysicalMemory::from_config(A500Config::from_preset(
+    let mut expanded_bus = MemoryState::from_config(A500Config::from_preset(
         A500Preset::ExpandedPowerUser,
         config::VideoStandard::Pal,
     ));
@@ -206,12 +206,12 @@ fn test_write_bytes_across_all_memory_regions() {
 
 #[test]
 fn test_physical_memory_max_fast_ram_constant() {
-    assert_eq!(physical_memory::MAX_FAST_RAM_SIZE, 4 * 1024 * 1024);
+    assert_eq!(memory_bus::MAX_FAST_RAM_SIZE, 4 * 1024 * 1024);
 }
 
 #[test]
 fn test_physical_memory_default_synthetic_kickstart_vectors() {
-    let bus = PhysicalMemory::new();
+    let bus = MemoryState::new();
     assert!(bus.is_low_memory_overlay_active());
 
     // In unpopulated mode, default kickstart_rom serves synthetic boot vectors under overlay:
@@ -230,7 +230,7 @@ fn test_physical_memory_default_synthetic_kickstart_vectors() {
 
 #[test]
 fn test_chip_ram_direct_dma_word_access_bypasses_contention_and_overlay() {
-    let mut bus = PhysicalMemory::new();
+    let mut bus = MemoryState::new();
 
     // 1. Test contention bypass when Chip RAM is active at low memory
     bus.map_chip_ram_to_low_memory();

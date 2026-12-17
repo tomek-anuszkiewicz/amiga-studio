@@ -1,7 +1,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use config::cpu_bus::{BusResult, CpuBus};
-use physical_memory::PhysicalMemory;
+use memory_bus::MemoryState;
 
 #[test]
 fn test_bus_result_methods() {
@@ -18,7 +18,7 @@ fn test_bus_result_methods() {
 
 #[test]
 fn test_address_bus_trait_word_and_byte_accesses() {
-    let mut bus = PhysicalMemory::new();
+    let mut bus = MemoryState::new();
     bus.map_chip_ram_to_low_memory();
 
     let trait_bus: &mut dyn CpuBus = &mut bus;
@@ -31,7 +31,7 @@ fn test_address_bus_trait_word_and_byte_accesses() {
 
 #[test]
 fn test_address_bus_trait_arbitration_wait_states() {
-    let mut bus = PhysicalMemory::new();
+    let mut bus = MemoryState::new();
     bus.map_chip_ram_to_low_memory();
     bus.chip_ram_blocked = true;
 

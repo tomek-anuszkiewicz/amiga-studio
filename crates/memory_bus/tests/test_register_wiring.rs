@@ -6,26 +6,12 @@
 //! on write-only registers, and proper routing of DSKPT and AUDxLC.
 
 use agnus::Agnus;
-use cia::Cia;
 use config::cpu_bus::{BusResult, CpuBus};
 use config::custom_reg;
-use config::{A500Config, DelayedMutation, MutationMode, RtcModel, VideoStandard};
-use denise::{Denise, DeniseModel};
-use memory_bus::{build_cpu_bank_map, CpuBankMap, MemoryBus};
+use config::{A500Config, DelayedMutation, MutationMode, VideoStandard};
+use denise::Denise;
+use memory_bus::MachineBus;
 use paula::Paula;
-use physical_memory::PhysicalMemory;
-use rtc::RtcMsm6242b;
-
-struct TestMotherboard {
-    mem: PhysicalMemory,
-    banks: CpuBankMap,
-    agnus: Agnus,
-    denise: Denise,
-    paula: Paula,
-    cia_a: Cia,
-    cia_b: Cia,
-    rtc: RtcMsm6242b,
-}
 
 // Receiver order: Agnus, Denise, Paula. The OCS address families come from the
 // ownership matrix; delays and queue modes are the provisional transport contract.
@@ -88,13 +74,13 @@ fn every_ocs_write_reaches_only_its_owners_and_is_delivered_once_when_due() {
             );
             // All aligned slots, including reserved/dummy addresses, and both byte lanes.
             for lane in 0..3 {
-                let mut mb = TestMotherboard::new();
+                let mut mb = test_motherboard(A500Config::standard_1mb(VideoStandard::Pal));
                 mb.agnus = Agnus::new(A500Config::bare_512k(video).agnus_model());
                 let address = 0xdff000 + u32::from(offset);
                 let result = match lane {
-                    0 => mb.router().write_word(address, 0xa55a),
-                    1 => mb.router().write_byte(address, 0x5a),
-                    _ => mb.router().write_byte(address + 1, 0x5a),
+                    0 => mb.write_word(address, 0xa55a),
+                    1 => mb.write_byte(address, 0x5a),
+                    _ => mb.write_byte(address + 1, 0x5a),
                 };
                 assert_eq!(result, BusResult::Ready(()), "{video:?} {offset:03x}");
                 let value = match offset {
@@ -128,7 +114,7 @@ fn every_ocs_write_reaches_only_its_owners_and_is_delivered_once_when_due() {
                 }
                 for elapsed in 1..=5 {
                     let due = [
-                        mb.step_agnus().to_vec(),
+                        step_agnus(&mut mb).to_vec(),
                         mb.denise.step_cck().to_vec(),
                         mb.paula.step_cck().to_vec(),
                     ];
@@ -153,68 +139,44 @@ fn every_ocs_write_reaches_only_its_owners_and_is_delivered_once_when_due() {
     }
 }
 
-impl TestMotherboard {
-    fn step_agnus(&mut self) -> &[(u16, u16)] {
-        self.agnus.step_cck(&mut self.mem.chip_ram_for_dma())
-    }
+fn test_motherboard(config: A500Config) -> MachineBus {
+    let mut bus = MachineBus::new(config);
+    bus.set_boot_overlay(false);
+    bus.denise = denise::Denise::new(denise::DeniseModel::Ocs8362);
+    bus.paula = paula::Paula::default();
+    bus
+}
 
-    fn new() -> Self {
-        let mut mem = PhysicalMemory::new();
-        mem.map_chip_ram_to_low_memory();
-        Self {
-            banks: build_cpu_bank_map(&mem),
-            mem,
-            agnus: Agnus::new(A500Config::standard_1mb(VideoStandard::Pal).agnus_model()),
-            denise: Denise::new(DeniseModel::Ocs8362),
-            paula: Paula::default(),
-            cia_a: Cia::new(),
-            cia_b: Cia::new(),
-            rtc: RtcMsm6242b::new(RtcModel::Msm6242b),
-        }
-    }
-
-    fn router(&mut self) -> MemoryBus<'_> {
-        MemoryBus {
-            mem: &mut self.mem,
-            banks: &mut self.banks,
-            agnus: &mut self.agnus,
-            denise: &mut self.denise,
-            paula: &mut self.paula,
-            cia_a: &mut self.cia_a,
-            cia_b: &mut self.cia_b,
-            rtc: &mut self.rtc,
-        }
-    }
+fn step_agnus(bus: &mut MachineBus) -> &[(u16, u16)] {
+    bus.agnus.step_cck(&mut bus.memory.chip_ram_for_dma())
 }
 
 #[test]
 fn test_dskbytr_composite_assembly_and_clear_on_read() {
-    let mut mb = TestMotherboard::new();
+    let mut mb = test_motherboard(A500Config::standard_1mb(VideoStandard::Pal));
 
     // 1. Initially, no disk DMA and no sync: DSKBYTR should be 0
     assert_eq!(
-        mb.router()
-            .read_custom_word_debug(custom_reg::paula::REGISTER_DSKBYTR),
+        mb.read_custom_word_debug(custom_reg::paula::REGISTER_DSKBYTR),
         0
     );
 
     // 2. Enable Disk DMA in Agnus DMACON: SET (bit 15) | DMAEN (bit 9) | DSKEN (bit 4) = 0x8210
     assert_eq!(
-        mb.router().write_word(
+        mb.write_word(
             0xDFF000 + u32::from(custom_reg::agnus::REGISTER_DMACON),
             0x8210
         ),
         BusResult::Ready(())
     );
     // Step 2 CCK cycles for DMACON to mature in Agnus and Paula
-    let _ = mb.step_agnus();
-    let _ = mb.step_agnus();
+    let _ = step_agnus(&mut mb);
+    let _ = step_agnus(&mut mb);
     let _ = mb.paula.step_cck();
     let _ = mb.paula.step_cck();
 
     // 3. Set Paula DSKLEN to write mode: bit 14 (WRITE)
-    mb.router()
-        .write_custom_word(custom_reg::paula::REGISTER_DSKLEN, 0x4000);
+    mb.write_custom_word(custom_reg::paula::REGISTER_DSKLEN, 0x4000);
     mb.paula.step_cck();
     mb.paula.step_cck();
 
@@ -229,23 +191,17 @@ fn test_dskbytr_composite_assembly_and_clear_on_read() {
     // - Bit 12: WORDEQUAL (0x1000)
     // - Bits 7..0: DATA (0xA5)
     // Expected: 0xB0A5
-    let peeked = mb
-        .router()
-        .read_custom_word_debug(custom_reg::paula::REGISTER_DSKBYTR);
+    let peeked = mb.read_custom_word_debug(custom_reg::paula::REGISTER_DSKBYTR);
     assert_eq!(peeked, 0xB0A5);
     // Ensure bit 15 was NOT cleared by peek
     assert_eq!(mb.paula.dskbytr & 0x8000, 0x8000);
 
     // 6. Read DSKBYTR with Clear-on-Read side-effects
-    let read_val = mb
-        .router()
-        .read_custom_word(custom_reg::paula::REGISTER_DSKBYTR);
+    let read_val = mb.read_custom_word(custom_reg::paula::REGISTER_DSKBYTR);
     assert_eq!(read_val, 0xB0A5);
 
     // 7. Subsequent peek should show bit 15 cleared (now 0x30A5)
-    let peeked_again = mb
-        .router()
-        .read_custom_word_debug(custom_reg::paula::REGISTER_DSKBYTR);
+    let peeked_again = mb.read_custom_word_debug(custom_reg::paula::REGISTER_DSKBYTR);
     assert_eq!(peeked_again, 0x30A5);
     assert_eq!(mb.paula.dskbytr & 0x8000, 0);
     // Only the two-write enable sequence makes DMAON true.
@@ -259,10 +215,10 @@ fn test_dskbytr_composite_assembly_and_clear_on_read() {
 
 #[test]
 fn custom_live_and_debug_reads_select_the_owner_or_explicit_fallback() {
-    let mut mb = TestMotherboard::new();
+    let mut mb = test_motherboard(A500Config::standard_1mb(VideoStandard::Pal));
     mb.agnus.dma.dmacon = 0x0123;
     mb.agnus.lof = true;
-    mb.step_agnus();
+    step_agnus(&mut mb);
     mb.denise.joy0dat = 0x2345;
     mb.denise.joy1dat = 0x3456;
     mb.denise.clxdat = 0x4567;
@@ -300,7 +256,7 @@ fn custom_live_and_debug_reads_select_the_owner_or_explicit_fallback() {
             .find(|&&(reg, _)| reg == offset)
             .map_or(0xffff, |&(_, value)| value);
         assert_eq!(
-            mb.router().read_word_debug(0xdff000 + u32::from(offset)),
+            mb.read_word_debug(0xdff000 + u32::from(offset)),
             expected,
             "debug {offset:03x}"
         );
@@ -315,7 +271,7 @@ fn custom_live_and_debug_reads_select_the_owner_or_explicit_fallback() {
             .find(|&&(reg, _)| reg == offset)
             .map_or(0xffff, |&(_, value)| value);
         assert_eq!(
-            mb.router().read_word(0xdff000 + u32::from(offset)),
+            mb.read_word(0xdff000 + u32::from(offset)),
             BusResult::Ready(expected),
             "live {offset:03x}"
         );
@@ -327,32 +283,24 @@ fn custom_live_and_debug_reads_select_the_owner_or_explicit_fallback() {
 
 #[test]
 fn test_open_bus_on_early_dma_and_write_only_registers() {
-    let mut mb = TestMotherboard::new();
+    let mut mb = test_motherboard(A500Config::standard_1mb(VideoStandard::Pal));
 
     // Populate various internal registers with non-zero values
-    mb.router()
-        .write_custom_word(custom_reg::agnus::REGISTER_BLTDDAT, 0x1234); // BLTDDAT
-    mb.router()
-        .write_custom_word(custom_reg::agnus::REGISTER_BLTCON0, 0x09F0); // BLTCON0
-    mb.router()
-        .write_custom_word(custom_reg::agnus::REGISTER_COP1LCH, 0x0003); // COP1LCH
-    mb.router()
-        .write_custom_word(custom_reg::agnus::REGISTER_COP1LCL, 0x8000); // COP1LCL
-    mb.router()
-        .write_custom_word(custom_reg::agnus::REGISTER_BPL1MOD, 0x0028); // BPL1MOD
-    mb.router()
-        .write_custom_word(custom_reg::denise::REGISTER_COLOR00, 0x0F00); // COLOR00 (Red)
-    mb.router()
-        .write_custom_word(custom_reg::paula::REGISTER_AUD0LEN, 0x0100); // AUD0LEN
-    mb.router()
-        .write_custom_word(custom_reg::paula::REGISTER_AUD0VOL, 0x0040); // AUD0VOL
+    mb.write_custom_word(custom_reg::agnus::REGISTER_BLTDDAT, 0x1234); // BLTDDAT
+    mb.write_custom_word(custom_reg::agnus::REGISTER_BLTCON0, 0x09F0); // BLTCON0
+    mb.write_custom_word(custom_reg::agnus::REGISTER_COP1LCH, 0x0003); // COP1LCH
+    mb.write_custom_word(custom_reg::agnus::REGISTER_COP1LCL, 0x8000); // COP1LCL
+    mb.write_custom_word(custom_reg::agnus::REGISTER_BPL1MOD, 0x0028); // BPL1MOD
+    mb.write_custom_word(custom_reg::denise::REGISTER_COLOR00, 0x0F00); // COLOR00 (Red)
+    mb.write_custom_word(custom_reg::paula::REGISTER_AUD0LEN, 0x0100); // AUD0LEN
+    mb.write_custom_word(custom_reg::paula::REGISTER_AUD0VOL, 0x0040); // AUD0VOL
 
     for _ in 0..2 {
-        mb.step_agnus();
+        step_agnus(&mut mb);
         mb.denise.step_cck();
         mb.paula.step_cck();
     }
-    let mut bus = mb.router();
+    let bus = &mut mb;
 
     // CPU reads of the early DMA read address and write-only registers return $FFFF.
     assert_eq!(
@@ -417,18 +365,18 @@ fn test_open_bus_on_early_dma_and_write_only_registers() {
 
 #[test]
 fn test_dskpt_routed_to_agnus() {
-    let mut mb = TestMotherboard::new();
+    let mut mb = test_motherboard(A500Config::standard_1mb(VideoStandard::Pal));
 
     // Write DSKPTH ($DFF020) = 0x0004 and DSKPTL ($DFF022) = 0x2000
     assert_eq!(
-        mb.router().write_word(
+        mb.write_word(
             0xDFF000 + u32::from(custom_reg::agnus::REGISTER_DSKPTH),
             0x0004
         ),
         BusResult::Ready(())
     );
     assert_eq!(
-        mb.router().write_word(
+        mb.write_word(
             0xDFF000 + u32::from(custom_reg::agnus::REGISTER_DSKPTL),
             0x2000
         ),
@@ -436,8 +384,8 @@ fn test_dskpt_routed_to_agnus() {
     );
 
     // Step 2 CCK cycles for writes to mature in Agnus
-    let _ = mb.step_agnus();
-    let _ = mb.step_agnus();
+    let _ = step_agnus(&mut mb);
+    let _ = step_agnus(&mut mb);
 
     // Verify Agnus holds pointer $00042000
     assert_eq!(mb.agnus.dskpt, 0x0004_2000);
@@ -445,18 +393,18 @@ fn test_dskpt_routed_to_agnus() {
 
 #[test]
 fn test_aud0lch_aud0lcl_routed_to_agnus() {
-    let mut mb = TestMotherboard::new();
+    let mut mb = test_motherboard(A500Config::standard_1mb(VideoStandard::Pal));
 
     // Write AUD0LCH ($DFF0A0) = 0x0002 and AUD0LCL ($DFF0A2) = 0x8000
     assert_eq!(
-        mb.router().write_word(
+        mb.write_word(
             0xDFF000 + u32::from(custom_reg::agnus::REGISTER_AUD0LCH),
             0x0002
         ),
         BusResult::Ready(())
     );
     assert_eq!(
-        mb.router().write_word(
+        mb.write_word(
             0xDFF000 + u32::from(custom_reg::agnus::REGISTER_AUD0LCL),
             0x8000
         ),
@@ -464,8 +412,8 @@ fn test_aud0lch_aud0lcl_routed_to_agnus() {
     );
 
     // Step 2 CCK cycles for writes to mature in Agnus
-    let _ = mb.step_agnus();
-    let _ = mb.step_agnus();
+    let _ = step_agnus(&mut mb);
+    let _ = step_agnus(&mut mb);
 
     // Verify Agnus audlc[0] and audpt[0] hold $00028000
     assert_eq!(mb.agnus.audlc[0], 0x0002_8000);
@@ -474,7 +422,7 @@ fn test_aud0lch_aud0lcl_routed_to_agnus() {
 
 #[test]
 fn test_ocs_agnus_pointer_writes_ignore_bits_above_512k_chip_ram() {
-    let mut mb = TestMotherboard::new();
+    let mut mb = test_motherboard(A500Config::standard_1mb(VideoStandard::Pal));
 
     for (high, low) in [
         (
@@ -503,17 +451,17 @@ fn test_ocs_agnus_pointer_writes_ignore_bits_above_512k_chip_ram() {
         ),
     ] {
         assert_eq!(
-            mb.router().write_word(0xDFF000 + u32::from(high), 0x001D),
+            mb.write_word(0xDFF000 + u32::from(high), 0x001D),
             BusResult::Ready(())
         );
         assert_eq!(
-            mb.router().write_word(0xDFF000 + u32::from(low), 0x2345),
+            mb.write_word(0xDFF000 + u32::from(low), 0x2345),
             BusResult::Ready(())
         );
     }
 
-    let _ = mb.step_agnus();
-    let _ = mb.step_agnus();
+    let _ = step_agnus(&mut mb);
+    let _ = step_agnus(&mut mb);
 
     let expected = 0x0005_2344;
     assert_eq!(mb.agnus.copper.cop1lc, expected);
@@ -527,11 +475,11 @@ fn test_ocs_agnus_pointer_writes_ignore_bits_above_512k_chip_ram() {
 
 #[test]
 fn test_dmacon_routing_to_agnus_and_paula() {
-    let mut mb = TestMotherboard::new();
+    let mut mb = test_motherboard(A500Config::standard_1mb(VideoStandard::Pal));
 
     // Write DMACON ($DFF096): SET (bit 15) | Master Enable (bit 9) | DSKEN (bit 4) | AUD0EN (bit 0) -> $8211
     assert_eq!(
-        mb.router().write_word(
+        mb.write_word(
             0xDFF000 + u32::from(custom_reg::agnus::REGISTER_DMACON),
             0x8211
         ),
@@ -539,8 +487,8 @@ fn test_dmacon_routing_to_agnus_and_paula() {
     );
 
     // Step 2 CCKs for Agnus and Paula mutations to mature
-    let _ = mb.step_agnus();
-    let _ = mb.step_agnus();
+    let _ = step_agnus(&mut mb);
+    let _ = step_agnus(&mut mb);
     let _ = mb.paula.step_cck();
     let _ = mb.paula.step_cck();
 
@@ -557,16 +505,16 @@ fn test_memory_bus_canonical_constants() {
     assert_eq!(config::address_map::CUSTOM_BANK_LAST, 0xDF);
     assert_eq!(config::address_map::CIA_BANK_FIRST, 0xA0);
     assert_eq!(config::address_map::CIA_BANK_LAST, 0xBF);
-    assert_eq!(memory_bus::MemoryBus::BANK_RTC, 0xDC);
-    assert_eq!(memory_bus::MemoryBus::RTC_START, 0xDC0000);
-    assert_eq!(memory_bus::MemoryBus::RTC_END, 0xDC003F);
+    assert_eq!(memory_bus::MachineBus::BANK_RTC, 0xDC);
+    assert_eq!(memory_bus::MachineBus::RTC_START, 0xDC0000);
+    assert_eq!(memory_bus::MachineBus::RTC_END, 0xDC003F);
     assert_eq!(config::MASK_CUSTOM_REG_OFFSET, 0x01FE);
     assert_eq!(paula::BIT_DSKLEN_WRITE_FLAG, 0x4000);
 }
 
 #[test]
 fn test_copjmp1_and_copjmp2_strobe_on_read() {
-    let mut mb = TestMotherboard::new();
+    let mut mb = test_motherboard(A500Config::standard_1mb(VideoStandard::Pal));
 
     // Set COP1LC and COP2LC
     mb.agnus.copper.cop1lc = 0x0001_0000;
@@ -576,27 +524,23 @@ fn test_copjmp1_and_copjmp2_strobe_on_read() {
     assert_eq!(mb.agnus.copper.cop_pc, 0);
 
     // Reading COPJMP1 ($DFF088) must strobe jump1 and return open-bus 0xFFFF
-    let res1 = mb
-        .router()
-        .read_word(0xDFF000 + u32::from(custom_reg::agnus::REGISTER_COPJMP1));
+    let res1 = mb.read_word(0xDFF000 + u32::from(custom_reg::agnus::REGISTER_COPJMP1));
     assert_eq!(res1, BusResult::Ready(0xFFFF));
     assert_eq!(mb.agnus.copper.cop_pc, 0x0001_0000);
 
     // Reading COPJMP2 ($DFF08A) must strobe jump2 and return open-bus 0xFFFF
-    let res2 = mb
-        .router()
-        .read_word(0xDFF000 + u32::from(custom_reg::agnus::REGISTER_COPJMP2));
+    let res2 = mb.read_word(0xDFF000 + u32::from(custom_reg::agnus::REGISTER_COPJMP2));
     assert_eq!(res2, BusResult::Ready(0xFFFF));
     assert_eq!(mb.agnus.copper.cop_pc, 0x0002_0000);
 }
 
 #[test]
 fn test_custom_byte_write_duplicates_byte_lanes() {
-    let mut mb = TestMotherboard::new();
+    let mut mb = test_motherboard(A500Config::standard_1mb(VideoStandard::Pal));
 
     // Writing a byte 0x42 to even address $DFF180 (COLOR00) must duplicate to 0x4242
     assert_eq!(
-        mb.router().write_byte(
+        mb.write_byte(
             0xDFF000 + u32::from(custom_reg::denise::REGISTER_COLOR00),
             0x42
         ),
@@ -609,7 +553,7 @@ fn test_custom_byte_write_duplicates_byte_lanes() {
 
     // Writing a byte 0x55 to odd address $DFF181 (COLOR00) must also duplicate to 0x5555
     assert_eq!(
-        mb.router().write_byte(
+        mb.write_byte(
             0xDFF000 + u32::from(custom_reg::denise::REGISTER_COLOR00) + 1,
             0x55
         ),
@@ -623,34 +567,30 @@ fn test_custom_byte_write_duplicates_byte_lanes() {
 
 #[test]
 fn test_debug_read_and_register_method_conventions() {
-    let mut mb = TestMotherboard::new();
+    let mut mb = test_motherboard(A500Config::standard_1mb(VideoStandard::Pal));
 
     // 1. JOY0DAT / JOY1DAT via Denise fields & read_word_debug
     mb.denise.joy0dat = 0x1234;
     mb.denise.joy1dat = 0x5678;
     assert_eq!(
-        mb.router()
-            .read_word_debug(0xDFF000 + u32::from(custom_reg::denise::REGISTER_JOY0DAT)),
+        mb.read_word_debug(0xDFF000 + u32::from(custom_reg::denise::REGISTER_JOY0DAT)),
         0x1234
     );
     assert_eq!(
-        mb.router()
-            .read_word_debug(0xDFF000 + u32::from(custom_reg::denise::REGISTER_JOY1DAT)),
+        mb.read_word_debug(0xDFF000 + u32::from(custom_reg::denise::REGISTER_JOY1DAT)),
         0x5678
     );
 
     // 2. CLXDAT debug read does NOT clear collision bits
     mb.denise.clxdat = 0x00A5;
     assert_eq!(
-        mb.router()
-            .read_word_debug(0xDFF000 + u32::from(custom_reg::denise::REGISTER_CLXDAT)),
+        mb.read_word_debug(0xDFF000 + u32::from(custom_reg::denise::REGISTER_CLXDAT)),
         0x00A5
     );
     assert_eq!(mb.denise.clxdat_debug(), 0x00A5);
     // Live read clears it
     assert_eq!(
-        mb.router()
-            .read_word(0xDFF000 + u32::from(custom_reg::denise::REGISTER_CLXDAT)),
+        mb.read_word(0xDFF000 + u32::from(custom_reg::denise::REGISTER_CLXDAT)),
         BusResult::Ready(0x00A5)
     );
     assert_eq!(mb.denise.clxdat_debug(), 0x0000);
@@ -663,7 +603,7 @@ fn test_debug_read_and_register_method_conventions() {
     // 4. CIA debug byte read does not clear or alter state
     mb.cia_a.pra = 0xAA;
     mb.cia_a.set_input_pins_a(0xAA, 0xff);
-    let debug_cia = mb.router().read_word_debug(0xBFE000) as u8;
+    let debug_cia = mb.read_word_debug(0xBFE000) as u8;
     assert_eq!(debug_cia, mb.cia_a.pra());
     assert_eq!(debug_cia, 0xAA);
 }
@@ -672,35 +612,30 @@ fn test_debug_read_and_register_method_conventions() {
 fn test_chip_namespaced_custom_register_dispatch() {
     use config::custom_reg;
 
-    let mut mb = TestMotherboard::new();
+    let mut mb = test_motherboard(A500Config::standard_1mb(VideoStandard::Pal));
 
     // 1. Multi-chip decoded write: DMACON to Agnus and Paula
-    mb.router()
-        .write_custom_word(custom_reg::agnus::REGISTER_DMACON, 0x8201);
-    let _ = mb.step_agnus();
-    let _ = mb.step_agnus();
+    mb.write_custom_word(custom_reg::agnus::REGISTER_DMACON, 0x8201);
+    let _ = step_agnus(&mut mb);
+    let _ = step_agnus(&mut mb);
     let _ = mb.paula.step_cck();
     let _ = mb.paula.step_cck();
     assert_eq!(mb.agnus.dma.dmacon & 0x0201, 0x0201);
     assert_eq!(mb.paula.dma_enables & 0x0001, 0x0001);
 
     // 2. Denise-specific write: COLOR00
-    mb.router()
-        .write_custom_word(custom_reg::denise::REGISTER_COLOR00, 0x0ABC);
+    mb.write_custom_word(custom_reg::denise::REGISTER_COLOR00, 0x0ABC);
     assert_eq!(mb.denise.color[0], 0);
     mb.denise.step_cck();
     assert_eq!(mb.denise.color[0], 0x0ABC);
 
     // 3. Paula-specific write: INTENA
-    mb.router()
-        .write_custom_word(custom_reg::paula::REGISTER_INTENA, 0xC004);
+    mb.write_custom_word(custom_reg::paula::REGISTER_INTENA, 0xC004);
     let _ = mb.paula.step_cck();
     assert_eq!(mb.paula.interrupts.intena & 0x4004, 0x4004);
 
     // 4. Agnus-specific read: VPOSR
-    let vposr = mb
-        .router()
-        .read_custom_word(custom_reg::agnus::REGISTER_VPOSR);
+    let vposr = mb.read_custom_word(custom_reg::agnus::REGISTER_VPOSR);
     assert_eq!(vposr, mb.agnus.vposr());
 
     // 5. Denise-specific read: JOY0DAT
@@ -708,34 +643,30 @@ fn test_chip_namespaced_custom_register_dispatch() {
     // Keep the pin-derived phase bits stable while the later COLOR write matures.
     mb.denise.receive_game_port_pins([0x09, 0x0f]);
     assert_eq!(
-        mb.router()
-            .read_custom_word(custom_reg::denise::REGISTER_JOY0DAT),
+        mb.read_custom_word(custom_reg::denise::REGISTER_JOY0DAT),
         0x4321
     );
 
     // 6. Paula-specific read: INTENAR
     assert_eq!(
-        mb.router()
-            .read_custom_word(custom_reg::paula::REGISTER_INTENAR),
+        mb.read_custom_word(custom_reg::paula::REGISTER_INTENAR),
         mb.paula.intenar()
     );
 
     // 7. Additional custom word dispatch: COLOR01 write and debug readback
-    mb.router()
-        .write_custom_word(custom_reg::denise::REGISTER_COLOR01, 0x0F00);
+    mb.write_custom_word(custom_reg::denise::REGISTER_COLOR01, 0x0F00);
     assert_eq!(mb.denise.color[1], 0);
     mb.denise.step_cck();
     assert_eq!(mb.denise.color[1], 0x0F00);
     assert_eq!(
-        mb.router()
-            .read_custom_word_debug(custom_reg::denise::REGISTER_JOY0DAT),
+        mb.read_custom_word_debug(custom_reg::denise::REGISTER_JOY0DAT),
         0x4321
     );
 }
 
 #[test]
 fn test_agnus_writes_are_explicit_and_reserved_offset_is_ignored() {
-    let mut mb = TestMotherboard::new();
+    let mut mb = test_motherboard(A500Config::standard_1mb(VideoStandard::Pal));
     let agnus_writes = [
         (custom_reg::agnus::REGISTER_REFPTR, 0x1234),
         (custom_reg::agnus::REGISTER_VPOSW, 0x0001),
@@ -744,7 +675,7 @@ fn test_agnus_writes_are_explicit_and_reserved_offset_is_ignored() {
     ];
 
     for (offset, value) in agnus_writes {
-        mb.router().write_custom_word(offset, value);
+        mb.write_custom_word(offset, value);
         assert!(mb
             .agnus
             .mutations
@@ -754,7 +685,7 @@ fn test_agnus_writes_are_explicit_and_reserved_offset_is_ignored() {
     }
 
     // $07C is reserved and must not consume an Agnus mutation slot.
-    mb.router().write_custom_word(0x07C, 0x9ABC);
+    mb.write_custom_word(0x07C, 0x9ABC);
     assert!(mb
         .agnus
         .mutations
@@ -765,15 +696,15 @@ fn test_agnus_writes_are_explicit_and_reserved_offset_is_ignored() {
 
 #[test]
 fn test_sprite_position_and_control_writes_reach_both_chips() {
-    let mut mb = TestMotherboard::new();
+    let mut mb = test_motherboard(A500Config::standard_1mb(VideoStandard::Pal));
 
     for sprite in 0..8 {
         for (register, value) in [(0, 0x2100 + sprite), (2, 0x4300 + sprite)] {
             let offset = custom_reg::denise::REGISTER_SPR0POS + sprite * 8 + register;
-            mb.router().write_custom_word(offset, value);
+            mb.write_custom_word(offset, value);
 
-            let first = mb.step_agnus().to_vec();
-            let second = mb.step_agnus();
+            let first = step_agnus(&mut mb).to_vec();
+            let second = step_agnus(&mut mb);
             assert!(first
                 .into_iter()
                 .chain(second.iter().copied())
@@ -800,26 +731,26 @@ fn test_sprite_position_and_control_writes_reach_both_chips() {
 
 #[test]
 fn ocs_reserved_diwhigh_offset_does_not_change_denise_state() {
-    let mut mb = TestMotherboard::new();
+    let mut mb = test_motherboard(A500Config::standard_1mb(VideoStandard::Pal));
     let untouched = mb.denise.clone();
-    assert!(mb.router().write_custom_word(0x1e4, 0x2020));
+    assert!(mb.write_custom_word(0x1e4, 0x2020));
     assert_eq!(mb.denise, untouched, "OCS Denise ignores reserved $1E4");
 }
 
 #[test]
 fn successive_set_clear_writes_preserve_each_accepted_custom_operation() {
-    let mut mb = TestMotherboard::new();
+    let mut mb = test_motherboard(A500Config::standard_1mb(VideoStandard::Pal));
     for (offset, values) in [
         (custom_reg::agnus::REGISTER_DMACON, [0x8200, 0x8100]),
         (custom_reg::paula::REGISTER_ADKCON, [0x8001, 0x8010]),
     ] {
         for value in values {
-            assert!(mb.router().write_custom_word(offset, value));
+            assert!(mb.write_custom_word(offset, value));
         }
     }
     assert_eq!(mb.agnus.dma.dmacon, 0);
     assert_eq!(mb.paula.adkcon, 0);
-    mb.step_agnus();
+    step_agnus(&mut mb);
     mb.paula.step_cck();
     assert_eq!(
         mb.agnus.dma.dmacon, 0,
@@ -829,7 +760,7 @@ fn successive_set_clear_writes_preserve_each_accepted_custom_operation() {
         mb.paula.adkcon, 0x11,
         "both fallback writes compose after one CCK"
     );
-    mb.step_agnus();
+    step_agnus(&mut mb);
     mb.paula.step_cck();
     assert_eq!(mb.agnus.dma.dmacon & 0x300, 0x300);
     assert!(mb.paula.dma_master);
@@ -838,7 +769,7 @@ fn successive_set_clear_writes_preserve_each_accepted_custom_operation() {
 
 #[test]
 fn address_strobes_do_not_wait_for_full_data_queues() {
-    let mut mb = TestMotherboard::new();
+    let mut mb = test_motherboard(A500Config::standard_1mb(VideoStandard::Pal));
     for _ in 0..Agnus::MUTATION_CAPACITY {
         assert!(mb.agnus.set_bltadat(0));
     }
@@ -851,12 +782,12 @@ fn address_strobes_do_not_wait_for_full_data_queues() {
     mb.agnus.copper.cop1lc = 0x2000;
     mb.agnus.copper.cop2lc = 0x3000;
     for (offset, expected) in [(0x088, 0x2000), (0x08a, 0x3000)] {
-        assert!(mb.router().write_custom_word(offset, 0xffff));
+        assert!(mb.write_custom_word(offset, 0xffff));
         assert_eq!(mb.agnus.copper.cop_pc, expected);
     }
     for offset in [0x038, 0x03a, 0x03e, 0x03c] {
         mb.paula.sync.cck_since_horizontal = 20;
-        assert!(mb.router().write_custom_word(offset, 0xffff));
+        assert!(mb.write_custom_word(offset, 0xffff));
         assert_eq!(
             mb.paula.sync.cck_since_horizontal,
             if offset == 0x03e { 20 } else { 0 }

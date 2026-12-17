@@ -9,13 +9,17 @@ license.workspace = true
 path = "src/memory_bus.rs"
 
 [dependencies]
-physical_memory = { workspace = true }
 agnus = { workspace = true }
 denise = { workspace = true }
 paula = { workspace = true }
 cia = { workspace = true }
 rtc = { workspace = true }
 config = { workspace = true }
+
+serde = { workspace = true, features = ["derive", "alloc"] }
+
+[dev-dependencies]
+serde_json = { workspace = true }
 
 [lints]
 workspace = true

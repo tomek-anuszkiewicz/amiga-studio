@@ -6,8 +6,8 @@ impl MachineOwner {
     /// Captures the finished raster before the next slice can draw over it.
     /// Only scheduled pictures and explicit stopped inspections reach the GUI.
     pub fn publish(&mut self, exchange: &VideoExchange) -> Result<bool, VideoExchangeError> {
-        let complete = self.machine.denise.frame_cursor.field_finished;
-        let frame = &mut self.machine.denise.frame_builder;
+        let complete = self.machine.memory_bus.denise.frame_cursor.field_finished;
+        let frame = &mut self.machine.memory_bus.denise.frame_builder;
         let layout = (self.generation, frame.layout);
         if self.video_layout != Some(layout) {
             if !exchange.try_invalidate()? {

@@ -295,9 +295,9 @@ impl MachineOwner {
                 }
                 let bytes = (0..length)
                     .map(|offset| {
-                        self.machine.physical_memory.read_byte_debug(
+                        self.machine.memory_bus.memory.read_byte_debug(
                             address.wrapping_add(offset as u32)
-                                & physical_memory::MASK_PHYSICAL_ADDRESS,
+                                & machine_loop::memory_bus::MASK_PHYSICAL_ADDRESS,
                         )
                     })
                     .collect();
@@ -309,9 +309,9 @@ impl MachineOwner {
                 restart_instruction,
             } => {
                 for (offset, byte) in bytes.into_iter().enumerate() {
-                    self.machine.physical_memory.write_byte_debug(
+                    self.machine.memory_bus.memory.write_byte_debug(
                         address.wrapping_add(offset as u32)
-                            & physical_memory::MASK_PHYSICAL_ADDRESS,
+                            & machine_loop::memory_bus::MASK_PHYSICAL_ADDRESS,
                         byte,
                     );
                 }
@@ -334,8 +334,8 @@ impl MachineOwner {
                     EditRegister::SSP => machine.cpu.state.set_ssp(value),
                     EditRegister::PC => {
                         machine.cpu.set_pc_and_prime_prefetch(
-                            value & physical_memory::MASK_PHYSICAL_ADDRESS,
-                            &mut machine.physical_memory,
+                            value & machine_loop::memory_bus::MASK_PHYSICAL_ADDRESS,
+                            &mut machine.memory_bus.memory,
                         );
                         self.studio_control().invalidate_instruction_tracking();
                     }

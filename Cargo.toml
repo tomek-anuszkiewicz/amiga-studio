@@ -13,7 +13,6 @@ members = [
     "crates/machine_loop",
     "crates/save_state",
     "crates/rtc",
-    "crates/physical_memory",
     "crates/memory_bus",
     "crates/cpu",
     "crates/disassembler",
@@ -51,7 +50,6 @@ cia = { path = "crates/cia" }
 machine_loop = { path = "crates/machine_loop" }
 save_state = { path = "crates/save_state" }
 rtc = { path = "crates/rtc" }
-physical_memory = { path = "crates/physical_memory" }
 memory_bus = { path = "crates/memory_bus" }
 cpu = { path = "crates/cpu" }
 disassembler = { path = "crates/disassembler" }

@@ -1,6 +1,6 @@
 use agnus::dma::{DmaChannel, DmaScheduler};
 use agnus::{Agnus, AgnusModel};
-use physical_memory::{A500Config, PhysicalMemory, VideoStandard};
+use memory_bus::{A500Config, MemoryState, VideoStandard};
 use serde_json::{json, Value};
 
 use super::measurement::{measure, Options, Report, Workload};
@@ -45,11 +45,11 @@ pub fn run(case: &str, options: &Options) -> Result<Report, String> {
 
 const PAL_LINE_CCKS: u16 = 227;
 
-fn make_ram() -> PhysicalMemory {
-    PhysicalMemory::from_config(A500Config::bare_512k(VideoStandard::Pal))
+fn make_ram() -> MemoryState {
+    MemoryState::from_config(A500Config::bare_512k(VideoStandard::Pal))
 }
 
-fn step(agnus: &mut Agnus, ram: &mut PhysicalMemory) {
+fn step(agnus: &mut Agnus, ram: &mut MemoryState) {
     agnus.step_cck(&mut ram.chip_ram_for_dma());
 }
 

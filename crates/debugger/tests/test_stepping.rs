@@ -6,11 +6,11 @@ mod binary_loader;
 
 use binary_loader::inject_binary;
 use debugger::Debugger;
-use physical_memory::PhysicalMemory;
+use machine_loop::memory_bus::MemoryState;
 
 #[test]
 fn test_debugger_stepping_and_breakpoints() {
-    let mut bus = PhysicalMemory::new();
+    let mut bus = MemoryState::new();
     bus.map_chip_ram_to_low_memory();
 
     let mut cpu = Cpu::new();
@@ -33,7 +33,7 @@ fn test_debugger_stepping_and_breakpoints() {
 
 #[test]
 fn test_debugger_trace_buffer_and_breakpoints() {
-    let mut bus = PhysicalMemory::new();
+    let mut bus = MemoryState::new();
     bus.map_chip_ram_to_low_memory();
 
     let mut cpu = Cpu::new();
@@ -61,7 +61,7 @@ fn test_debugger_trace_buffer_and_breakpoints() {
 
 #[test]
 fn test_debugger_stepping_and_trace_recording() {
-    let mut bus = PhysicalMemory::new();
+    let mut bus = MemoryState::new();
     let mut cpu = Cpu::new();
     let mut dbg = Debugger::new();
 

@@ -7,7 +7,7 @@ use super::{
     ProgramMeasurement, SeriesTiming, END_MARKER, FAST_RAM_BASE,
 };
 use cpu::Cpu;
-use physical_memory::{A500Config, A500Preset, PhysicalMemory, VideoStandard};
+use memory_bus::{A500Config, A500Preset, MemoryState, VideoStandard};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs::{self, OpenOptions};
@@ -179,8 +179,7 @@ impl RoundTrip {
         cpu.set_pc_and_prime_prefetch(entry, &mut bus);
         Ok(Fixture {
             initial_cpu: cpu,
-            initial_bus: bus,
-            initial_peripherals: None,
+            initial_bus: super::ProgramBus::Memory(bus),
             image,
             origin: FAST_RAM_BASE,
             program_end,
@@ -195,7 +194,7 @@ impl RoundTrip {
         &self,
         fixture: &Fixture,
         cpu: &Cpu,
-        bus: &PhysicalMemory,
+        bus: &MemoryState,
         counts: ExecutionCounts,
     ) -> Result<(), String> {
         let state = &cpu.state;
@@ -245,7 +244,7 @@ impl RoundTrip {
     }
 }
 
-fn check_bytes(bus: &PhysicalMemory, start: u32, bytes: &[u8], name: &str) -> Result<(), String> {
+fn check_bytes(bus: &MemoryState, start: u32, bytes: &[u8], name: &str) -> Result<(), String> {
     for (offset, &expected) in bytes.iter().enumerate() {
         let actual = bus.read_byte_debug(start + offset as u32);
         if actual != expected {
@@ -276,7 +275,7 @@ struct ExecutionProfile {
 fn execution_profile(fixture: &Fixture, workload: &RoundTrip) -> Result<ExecutionProfile, String> {
     let mut profile = ExecutionProfile::default();
     let mut cpu = fixture.initial_cpu.clone();
-    let mut bus = fixture.initial_bus.clone();
+    let mut bus = fixture.initial_bus.memory().clone();
     let counts = execute_on_bus(fixture, &mut cpu, &mut bus, |pc, next_pc, bus| {
         let (instruction, length) =
             disassembler::disassemble(pc, |addr| bus.read_word_untimed(addr));
@@ -455,7 +454,7 @@ pub fn peak_roundtrip(request: &Request) -> Result<(), RoundTripError> {
         let (workload, fixture, identity) =
             prepare_roundtrip(&root, &request.directory, &assembler)?;
         let mut cpu = fixture.initial_cpu.clone();
-        let mut bus = fixture.initial_bus.clone();
+        let mut bus = fixture.initial_bus.memory().clone();
         let counts = execute_on_bus(&fixture, &mut cpu, &mut bus, |_, _, _| {})
             .map_err(RoundTripError::GuestWork)?;
         workload
@@ -471,9 +470,8 @@ pub fn peak_roundtrip(request: &Request) -> Result<(), RoundTripError> {
                 Some(EXPECTED_COUNTS),
                 &mut measurement.cpu,
                 &mut measurement.bus,
-                &mut measurement.peripherals,
             )?;
-            workload.validate(&fixture, &measurement.cpu, &measurement.bus, counts)?;
+            workload.validate(&fixture, &measurement.cpu, measurement.bus.memory(), counts)?;
             Ok((elapsed, 1))
         })
         .map_err(RoundTripError::GuestWork)?;

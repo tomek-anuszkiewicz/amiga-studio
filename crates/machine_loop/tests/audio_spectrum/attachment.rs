@@ -47,14 +47,16 @@ fn capture(standard: VideoStandard, mode: Attachment) -> Vec<StereoSample> {
             let address = 0x1000 + 2 * (index * PLATEAU_WORDS + word);
             for (offset, byte) in value.to_be_bytes().iter().copied().enumerate() {
                 machine
-                    .physical_memory
+                    .memory_bus
+                    .memory
                     .write_chip_byte_debug(((address) as u32).wrapping_add(offset as u32), byte);
             }
         }
     }
     for (offset, sample) in source.into_iter().enumerate() {
         machine
-            .physical_memory
+            .memory_bus
+            .memory
             .write_chip_byte_debug((0x2000 + offset) as u32, sample as u8);
     }
     let initial_volume = match mode {
@@ -74,7 +76,7 @@ fn capture(standard: VideoStandard, mode: Attachment) -> Vec<StereoSample> {
         let register = 0xa0 + channel * 16;
         for (offset, value) in [(0, 0), (2, address), (4, length), (6, period), (8, volume)] {
             assert!(machine
-                .memory_bus()
+                .memory_bus
                 .write_custom_word(register + offset, value));
         }
     }
@@ -82,8 +84,8 @@ fn capture(standard: VideoStandard, mode: Attachment) -> Vec<StereoSample> {
         Attachment::Volume => 0x8001,
         Attachment::Period => 0x8010,
     };
-    assert!(machine.memory_bus().write_custom_word(0x9e, control));
-    assert!(machine.memory_bus().write_custom_word(0x96, 0x8203));
+    assert!(machine.memory_bus.write_custom_word(0x9e, control));
+    assert!(machine.memory_bus.write_custom_word(0x96, 0x8203));
     // Three plateaus exercise both transition directions and the DMA block loop.
     // Once started, only DMA supplies control words and carrier bytes.
     let mut samples = Vec::new();
@@ -92,13 +94,13 @@ fn capture(standard: VideoStandard, mode: Attachment) -> Vec<StereoSample> {
         let mut buffer = [StereoSample::default(); 1024];
         let count = machine.read_audio_samples(&mut buffer);
         samples.extend_from_slice(&buffer[..count]);
-        assert_eq!(machine.paula.audio.samples_available(), 0);
+        assert_eq!(machine.memory_bus.paula.audio.samples_available(), 0);
         assert_eq!(
             samples.len() as u64,
             machine.cck * 44_100 / u64::from(standard.color_clock_hz())
         );
     }
-    assert_eq!(machine.paula.interrupts.intreq & 0x0180, 0x0180);
+    assert_eq!(machine.memory_bus.paula.interrupts.intreq & 0x0180, 0x0180);
     let name = match standard {
         VideoStandard::Pal => "pal",
         VideoStandard::Ntsc => "ntsc",

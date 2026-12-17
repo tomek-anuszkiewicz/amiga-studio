@@ -93,7 +93,8 @@ impl MachineHarness {
     pub fn load_cpu_code(&mut self, start_addr: u32, words: &[u16]) -> &mut Self {
         for (i, &w) in words.iter().enumerate() {
             self.machine
-                .physical_memory
+                .memory_bus
+                .memory
                 .write_word_debug(start_addr + (i as u32) * 2, w);
         }
         self.machine.set_pc_and_prime_prefetch(start_addr);
@@ -104,10 +105,11 @@ impl MachineHarness {
     pub fn load_copper_list(&mut self, start_addr: u32, words: &[u16]) -> &mut Self {
         for (i, &w) in words.iter().enumerate() {
             self.machine
-                .physical_memory
+                .memory_bus
+                .memory
                 .write_word_debug(start_addr + (i as u32) * 2, w);
         }
-        self.machine.agnus.copper.cop1lc = start_addr;
+        self.machine.memory_bus.agnus.copper.cop1lc = start_addr;
         self
     }
 
@@ -115,10 +117,12 @@ impl MachineHarness {
     pub fn set_vector(&mut self, vector_num: u32, handler_addr: u32) -> &mut Self {
         let vector_addr = vector_num * 4;
         self.machine
-            .physical_memory
+            .memory_bus
+            .memory
             .write_word_debug(vector_addr, (handler_addr >> 16) as u16);
         self.machine
-            .physical_memory
+            .memory_bus
+            .memory
             .write_word_debug(vector_addr + 2, (handler_addr & 0xFFFF) as u16);
         self
     }
@@ -134,8 +138,8 @@ impl MachineHarness {
     /// Advances the machine across `lines` full raster scanlines
     pub fn step_scanlines(&mut self, lines: u32) -> &mut Self {
         for _ in 0..lines {
-            let start_vpos = self.machine.agnus.vpos;
-            while self.machine.agnus.vpos == start_vpos {
+            let start_vpos = self.machine.memory_bus.agnus.vpos;
+            while self.machine.memory_bus.agnus.vpos == start_vpos {
                 self.machine.step_cck();
             }
         }
@@ -145,7 +149,7 @@ impl MachineHarness {
     /// Steps the machine until the vertical beam reaches `target_vpos` or `max_cck` elapsed
     pub fn step_until_vpos(&mut self, target_vpos: u16, max_cck: u64) -> bool {
         for _ in 0..max_cck {
-            if self.machine.agnus.vpos == target_vpos {
+            if self.machine.memory_bus.agnus.vpos == target_vpos {
                 return true;
             }
             self.machine.step_cck();

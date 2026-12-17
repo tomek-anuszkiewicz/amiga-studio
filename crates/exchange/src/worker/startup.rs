@@ -26,8 +26,12 @@ impl Startup {
         #[cfg(all(not(target_arch = "wasm32"), feature = "native-test-observation"))]
         if let Some(fixture) = self.native_fixture {
             let (mut session, reports) = fixture.build(self.config)?;
-            session.machine.rtc.supply_host_utc(self.utc);
-            session.machine.rtc.load_battery(self.battery.into_core());
+            session.machine.memory_bus.rtc.supply_host_utc(self.utc);
+            session
+                .machine
+                .memory_bus
+                .rtc
+                .load_battery(self.battery.into_core());
             let mut owner = MachineOwner::from_debugger(session, self.view);
             for report in reports {
                 owner.report_storage_failure(report);
@@ -47,8 +51,11 @@ impl Startup {
                 Default::default(),
             )
         };
-        machine.rtc.supply_host_utc(self.utc);
-        machine.rtc.load_battery(self.battery.into_core());
+        machine.memory_bus.rtc.supply_host_utc(self.utc);
+        machine
+            .memory_bus
+            .rtc
+            .load_battery(self.battery.into_core());
         let mut owner = MachineOwner::new(
             machine,
             #[cfg(not(target_arch = "wasm32"))]

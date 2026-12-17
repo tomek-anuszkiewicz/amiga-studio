@@ -84,7 +84,7 @@ fn keyboard_and_selected_gamepad_reach_independent_ports_and_release_both() {
     );
     assert!(session.machine.game_ports.fire1_port1());
     assert!(session.machine.game_ports.fire1_port2());
-    assert_eq!(session.machine.cia_a.pins.port_a_input & 0xc0, 0);
+    assert_eq!(session.machine.memory_bus.cia_a.pins.port_a_input & 0xc0, 0);
     assert_ne!(
         session.machine.game_ports.pins.direction_pins[0],
         session.machine.game_ports.pins.direction_pins[1]

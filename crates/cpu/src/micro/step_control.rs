@@ -31,7 +31,7 @@ impl Cpu {
             self.trigger_address_error(addr, true, true);
             return BusResult::Ready(());
         }
-        match bus.read_word(addr & physical_memory::MASK_PHYSICAL_ADDRESS) {
+        match bus.read_word(addr & config::cpu_bus::MASK_PHYSICAL_ADDRESS) {
             BusResult::WaitState => BusResult::WaitState,
             BusResult::Ready(data) => {
                 self.state.micro_mut().irc = data;
@@ -66,7 +66,7 @@ impl Cpu {
             self.trigger_address_error(addr, true, false);
             return BusResult::Ready(());
         }
-        match bus.read_word(addr & physical_memory::MASK_PHYSICAL_ADDRESS) {
+        match bus.read_word(addr & config::cpu_bus::MASK_PHYSICAL_ADDRESS) {
             BusResult::WaitState => BusResult::WaitState,
             BusResult::Ready(data) => {
                 self.state.micro_mut().ea_high = u32::from(data) << 16;
@@ -90,7 +90,7 @@ impl Cpu {
             self.trigger_address_error(addr, true, true);
             return BusResult::Ready(());
         }
-        match bus.read_word(addr & physical_memory::MASK_PHYSICAL_ADDRESS) {
+        match bus.read_word(addr & config::cpu_bus::MASK_PHYSICAL_ADDRESS) {
             BusResult::WaitState => BusResult::WaitState,
             BusResult::Ready(data) => {
                 self.state.set_prefetch(data);
@@ -127,7 +127,7 @@ impl Cpu {
     /// CCK2: Writes high word of destination to SP
     pub fn step_bus_push_stack_high_write(&mut self, bus: &mut dyn CpuBus) -> BusResult<()> {
         let sp = self.state.a_long(crate::state::REGISTER_STACK_POINTER)
-            & physical_memory::MASK_PHYSICAL_ADDRESS;
+            & config::cpu_bus::MASK_PHYSICAL_ADDRESS;
         let val = ((self.state.micro().destination >> 16) & 0xFFFF) as u16;
         match bus.write_word(sp, val) {
             BusResult::WaitState => BusResult::WaitState,
@@ -141,7 +141,7 @@ impl Cpu {
             .state
             .a_long(crate::state::REGISTER_STACK_POINTER)
             .wrapping_add(2)
-            & physical_memory::MASK_PHYSICAL_ADDRESS;
+            & config::cpu_bus::MASK_PHYSICAL_ADDRESS;
         let val = (self.state.micro().destination & 0xFFFF) as u16;
         match bus.write_word(sp_low, val) {
             BusResult::WaitState => BusResult::WaitState,
@@ -160,7 +160,7 @@ impl Cpu {
             self.trigger_address_error(sp, true, false);
             return BusResult::Ready(());
         }
-        match bus.read_word(sp & physical_memory::MASK_PHYSICAL_ADDRESS) {
+        match bus.read_word(sp & config::cpu_bus::MASK_PHYSICAL_ADDRESS) {
             BusResult::WaitState => BusResult::WaitState,
             BusResult::Ready(data) => {
                 self.state.micro_mut().ea_high = (data as u32) << 16;
@@ -184,7 +184,7 @@ impl Cpu {
             self.trigger_address_error(sp, true, false);
             return BusResult::Ready(());
         }
-        match bus.read_word(sp & physical_memory::MASK_PHYSICAL_ADDRESS) {
+        match bus.read_word(sp & config::cpu_bus::MASK_PHYSICAL_ADDRESS) {
             BusResult::WaitState => BusResult::WaitState,
             BusResult::Ready(data) => {
                 self.state.micro_mut().ea_addr = self.state.micro().ea_high | (data as u32);
@@ -224,7 +224,7 @@ impl Cpu {
             .state
             .a_long(crate::state::REGISTER_STACK_POINTER)
             .wrapping_sub(2)
-            & physical_memory::MASK_PHYSICAL_ADDRESS;
+            & config::cpu_bus::MASK_PHYSICAL_ADDRESS;
         let val = (self.state.micro().source & 0xFFFF) as u16;
         match bus.write_word(sp, val) {
             BusResult::WaitState => BusResult::WaitState,
@@ -251,7 +251,7 @@ impl Cpu {
             .state
             .a_long(crate::state::REGISTER_STACK_POINTER)
             .wrapping_sub(EXCEPTION_FRAME_BYTES)
-            & physical_memory::MASK_PHYSICAL_ADDRESS;
+            & config::cpu_bus::MASK_PHYSICAL_ADDRESS;
         let val = (self.state.micro().destination & 0xFFFF) as u16;
         match bus.write_word(sp, val) {
             BusResult::WaitState => BusResult::WaitState,
@@ -275,7 +275,7 @@ impl Cpu {
     /// CCK2: Writes return PC high word to SP - 4 and commits updated SP = SP - 6
     pub fn step_bus_write_trap_pchi_write(&mut self, bus: &mut dyn CpuBus) -> BusResult<()> {
         let sp_base = self.state.a_long(crate::state::REGISTER_STACK_POINTER);
-        let sp = sp_base.wrapping_sub(4) & physical_memory::MASK_PHYSICAL_ADDRESS;
+        let sp = sp_base.wrapping_sub(4) & config::cpu_bus::MASK_PHYSICAL_ADDRESS;
         let val = ((self.state.micro().source >> 16) & 0xFFFF) as u16;
         match bus.write_word(sp, val) {
             BusResult::WaitState => BusResult::WaitState,
@@ -296,7 +296,7 @@ impl Cpu {
             self.trigger_address_error(addr, true, false);
             return BusResult::Ready(());
         }
-        match bus.read_word(addr & physical_memory::MASK_PHYSICAL_ADDRESS) {
+        match bus.read_word(addr & config::cpu_bus::MASK_PHYSICAL_ADDRESS) {
             BusResult::WaitState => BusResult::WaitState,
             BusResult::Ready(data) => {
                 self.state.micro_mut().ea_high = (data as u32) << 16;
@@ -312,7 +312,7 @@ impl Cpu {
             self.trigger_address_error(addr, true, false);
             return BusResult::Ready(());
         }
-        match bus.read_word(addr & physical_memory::MASK_PHYSICAL_ADDRESS) {
+        match bus.read_word(addr & config::cpu_bus::MASK_PHYSICAL_ADDRESS) {
             BusResult::WaitState => BusResult::WaitState,
             BusResult::Ready(data) => {
                 self.state.micro_mut().source = data as u32;
@@ -356,7 +356,7 @@ impl Cpu {
     /// CCK2: Writes return PC low word to SSP - 2
     pub fn step_bus_write_aerr_pclo_write(&mut self, bus: &mut dyn CpuBus) -> BusResult<()> {
         let sp = self.state.micro().ssp_base.wrapping_sub(AERR_PC_LOW_OFFSET)
-            & physical_memory::MASK_PHYSICAL_ADDRESS;
+            & config::cpu_bus::MASK_PHYSICAL_ADDRESS;
         let val = (self.state.micro().source & 0xFFFF) as u16;
         match bus.write_word(sp, val) {
             BusResult::WaitState => BusResult::WaitState,
@@ -377,7 +377,7 @@ impl Cpu {
     /// CCK2: Writes old SR to SSP - 6
     pub fn step_bus_write_aerr_sr_write(&mut self, bus: &mut dyn CpuBus) -> BusResult<()> {
         let sp = self.state.micro().ssp_base.wrapping_sub(AERR_SR_OFFSET)
-            & physical_memory::MASK_PHYSICAL_ADDRESS;
+            & config::cpu_bus::MASK_PHYSICAL_ADDRESS;
         let val = (self.state.micro().destination & 0xFFFF) as u16;
         match bus.write_word(sp, val) {
             BusResult::WaitState => BusResult::WaitState,
@@ -406,7 +406,7 @@ impl Cpu {
             .micro()
             .ssp_base
             .wrapping_sub(AERR_PC_HIGH_OFFSET)
-            & physical_memory::MASK_PHYSICAL_ADDRESS;
+            & config::cpu_bus::MASK_PHYSICAL_ADDRESS;
         let val = ((self.state.micro().source >> 16) & 0xFFFF) as u16;
         match bus.write_word(sp, val) {
             BusResult::WaitState => BusResult::WaitState,
@@ -427,7 +427,7 @@ impl Cpu {
     /// CCK2: Writes instruction register (IR) to SSP - 8
     pub fn step_bus_write_aerr_ir_write(&mut self, bus: &mut dyn CpuBus) -> BusResult<()> {
         let sp = self.state.micro().ssp_base.wrapping_sub(AERR_IR_OFFSET)
-            & physical_memory::MASK_PHYSICAL_ADDRESS;
+            & config::cpu_bus::MASK_PHYSICAL_ADDRESS;
         let val = self.state.ir();
         match bus.write_word(sp, val) {
             BusResult::WaitState => BusResult::WaitState,
@@ -456,7 +456,7 @@ impl Cpu {
             .micro()
             .ssp_base
             .wrapping_sub(AERR_FAULT_HIGH_OFFSET)
-            & physical_memory::MASK_PHYSICAL_ADDRESS;
+            & config::cpu_bus::MASK_PHYSICAL_ADDRESS;
         let val = (self.state.micro().fault_addr & 0xFFFF) as u16;
         match bus.write_word(sp, val) {
             BusResult::WaitState => BusResult::WaitState,
@@ -477,7 +477,7 @@ impl Cpu {
     /// CCK2: Writes internal information word to SSP - 14
     pub fn step_bus_write_aerr_info_write(&mut self, bus: &mut dyn CpuBus) -> BusResult<()> {
         let sp = self.state.micro().ssp_base.wrapping_sub(AERR_INFO_OFFSET)
-            & physical_memory::MASK_PHYSICAL_ADDRESS;
+            & config::cpu_bus::MASK_PHYSICAL_ADDRESS;
         let val = self.state.micro().info_word;
         match bus.write_word(sp, val) {
             BusResult::WaitState => BusResult::WaitState,
@@ -503,7 +503,7 @@ impl Cpu {
     pub fn step_bus_write_aerr_addr_hi_write(&mut self, bus: &mut dyn CpuBus) -> BusResult<()> {
         let sp_base = self.state.micro().ssp_base;
         let sp =
-            sp_base.wrapping_sub(AERR_FAULT_LOW_OFFSET) & physical_memory::MASK_PHYSICAL_ADDRESS;
+            sp_base.wrapping_sub(AERR_FAULT_LOW_OFFSET) & config::cpu_bus::MASK_PHYSICAL_ADDRESS;
         let val = ((self.state.micro().fault_addr >> 16) & 0xFFFF) as u16;
         match bus.write_word(sp, val) {
             BusResult::WaitState => BusResult::WaitState,
@@ -528,7 +528,7 @@ impl Cpu {
             self.trigger_address_error(addr, true, true);
             return BusResult::Ready(());
         }
-        match bus.read_word(addr & physical_memory::MASK_PHYSICAL_ADDRESS) {
+        match bus.read_word(addr & config::cpu_bus::MASK_PHYSICAL_ADDRESS) {
             BusResult::WaitState => BusResult::WaitState,
             BusResult::Ready(data) => {
                 self.state.set_prefetch(data);
@@ -544,7 +544,7 @@ impl Cpu {
             self.trigger_address_error(addr, true, true);
             return BusResult::Ready(());
         }
-        match bus.read_word(addr & physical_memory::MASK_PHYSICAL_ADDRESS) {
+        match bus.read_word(addr & config::cpu_bus::MASK_PHYSICAL_ADDRESS) {
             BusResult::WaitState => BusResult::WaitState,
             BusResult::Ready(data) => {
                 self.state.micro_mut().irc = data;
@@ -564,7 +564,7 @@ impl Cpu {
             self.trigger_address_error(sp, true, false);
             return BusResult::Ready(());
         }
-        match bus.read_word(sp & physical_memory::MASK_PHYSICAL_ADDRESS) {
+        match bus.read_word(sp & config::cpu_bus::MASK_PHYSICAL_ADDRESS) {
             BusResult::WaitState => BusResult::WaitState,
             BusResult::Ready(data) => {
                 self.state.micro_mut().source = data as u32;

@@ -15,8 +15,9 @@ use std::time::Instant;
 
 use cpu::Cpu;
 use cpu::CpuBus;
-use memory_bus::{build_cpu_bank_map, CpuBankMap, MemoryBus};
-use physical_memory::{A500Config, A500Preset, PhysicalMemory, VideoStandard, MAX_FAST_RAM_SIZE};
+use memory_bus::{
+    A500Config, A500Preset, MachineBus, MemoryState, VideoStandard, MAX_FAST_RAM_SIZE,
+};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
@@ -201,8 +202,7 @@ struct PreparedRegion {
 
 struct Fixture {
     initial_cpu: Cpu,
-    initial_bus: PhysicalMemory,
-    initial_peripherals: Option<Peripherals>,
+    initial_bus: ProgramBus,
     image: Vec<u8>,
     origin: u32,
     program_end: u32,
@@ -222,8 +222,7 @@ struct ExecutionCounts {
 struct ProgramMeasurement {
     counts: Option<ExecutionCounts>,
     cpu: Cpu,
-    bus: PhysicalMemory,
-    peripherals: Option<Peripherals>,
+    bus: ProgramBus,
 }
 
 impl ProgramMeasurement {
@@ -232,32 +231,28 @@ impl ProgramMeasurement {
             counts: None,
             cpu: fixture.initial_cpu.clone(),
             bus: fixture.initial_bus.clone(),
-            peripherals: fixture.initial_peripherals.clone(),
         }
     }
 }
 
 #[derive(Clone)]
-struct Peripherals {
-    banks: CpuBankMap,
-    agnus: agnus::Agnus,
-    denise: denise::Denise,
-    paula: paula::Paula,
-    cia_a: cia::Cia,
-    cia_b: cia::Cia,
-    rtc: rtc::RtcMsm6242b,
+enum ProgramBus {
+    Memory(MemoryState),
+    Board(Box<MachineBus>),
 }
 
-impl Peripherals {
-    fn new(config: &A500Config, memory: &PhysicalMemory) -> Self {
-        Self {
-            banks: build_cpu_bank_map(memory),
-            agnus: agnus::Agnus::new(config.agnus_model()),
-            denise: denise::Denise::new(config.denise_model()),
-            paula: paula::Paula::default(),
-            cia_a: cia::Cia::new(),
-            cia_b: cia::Cia::new(),
-            rtc: rtc::RtcMsm6242b::new(config.rtc()),
+impl ProgramBus {
+    fn memory(&self) -> &MemoryState {
+        match self {
+            Self::Memory(memory) => memory,
+            Self::Board(board) => &board.memory,
+        }
+    }
+
+    fn cpu_bus(&mut self) -> &mut dyn CpuBus {
+        match self {
+            Self::Memory(memory) => memory,
+            Self::Board(board) => board.as_mut(),
         }
     }
 }
@@ -529,8 +524,8 @@ fn assemble_program(
     })
 }
 
-fn mapped_memory(config: &A500Config, origin: u32, image: &[u8]) -> Result<PhysicalMemory, String> {
-    let mut bus = PhysicalMemory::from_config(config.clone());
+fn mapped_memory(config: &A500Config, origin: u32, image: &[u8]) -> Result<MemoryState, String> {
+    let mut bus = MemoryState::from_config(config.clone());
     bus.map_chip_ram_to_low_memory();
     let fast_ram = bus.fast_ram.as_mut().ok_or("Fast RAM is not installed")?;
     let start = (origin - FAST_RAM_BASE) as usize;
@@ -868,13 +863,17 @@ fn prepare(
     let mut cpu = initial_cpu(case)?;
     cpu.set_pc_and_prime_prefetch(entry, &mut bus);
 
-    let initial_peripherals = case
-        .platform_bus
-        .then(|| Peripherals::new(&machine_config, &bus));
+    let initial_bus = if case.platform_bus {
+        let mut board = MachineBus::from_memory(bus);
+        board.denise = denise::Denise::new(machine_config.denise_model());
+        board.paula = paula::Paula::default();
+        ProgramBus::Board(Box::new(board))
+    } else {
+        ProgramBus::Memory(bus)
+    };
     let fixture = Fixture {
         initial_cpu: cpu,
-        initial_bus: bus,
-        initial_peripherals,
+        initial_bus,
         image,
         origin: case.origin,
         program_end,
@@ -884,29 +883,6 @@ fn prepare(
         wake_ipl: case.wake_ipl,
     };
     Ok((fixture, program))
-}
-
-fn execute_program(
-    fixture: &Fixture,
-    cpu: &mut Cpu,
-    bus: &mut PhysicalMemory,
-    peripherals: &mut Option<Peripherals>,
-) -> Result<ExecutionCounts, String> {
-    if let Some(peripherals) = peripherals {
-        let mut platform_bus = MemoryBus {
-            mem: bus,
-            banks: &mut peripherals.banks,
-            agnus: &mut peripherals.agnus,
-            denise: &mut peripherals.denise,
-            paula: &mut peripherals.paula,
-            cia_a: &mut peripherals.cia_a,
-            cia_b: &mut peripherals.cia_b,
-            rtc: &mut peripherals.rtc,
-        };
-        execute_on_bus(fixture, cpu, &mut platform_bus, |_, _, _| {})
-    } else {
-        execute_on_bus(fixture, cpu, bus, |_, _, _| {})
-    }
 }
 
 fn execute_on_bus(
@@ -967,14 +943,12 @@ fn run_program(
     fixture: &Fixture,
     expected: Option<ExecutionCounts>,
     cpu: &mut Cpu,
-    bus: &mut PhysicalMemory,
-    peripherals: &mut Option<Peripherals>,
+    bus: &mut ProgramBus,
 ) -> Result<(u128, ExecutionCounts), String> {
     cpu.clone_from(&fixture.initial_cpu);
     bus.clone_from(&fixture.initial_bus);
-    peripherals.clone_from(&fixture.initial_peripherals);
     let start = Instant::now();
-    let counts = execute_program(fixture, cpu, bus, peripherals)?;
+    let counts = execute_on_bus(fixture, cpu, bus.cpu_bus(), |_, _, _| {})?;
     let elapsed = start.elapsed().as_nanos();
     if let Some(expected) = expected {
         if counts.clocks != expected.clocks || counts.total != expected.total {
@@ -988,7 +962,7 @@ fn measure_series(
     fixture: &Fixture,
     measurement: &mut ProgramMeasurement,
     target_ns: u128,
-    validate: impl Fn(&Cpu, &PhysicalMemory, ExecutionCounts) -> Result<(), String>,
+    validate: impl Fn(&Cpu, &MemoryState, ExecutionCounts) -> Result<(), String>,
 ) -> Result<SeriesTiming, String> {
     let wall_start = Instant::now();
     let mut elapsed_ns = 0u128;
@@ -999,9 +973,8 @@ fn measure_series(
             measurement.counts,
             &mut measurement.cpu,
             &mut measurement.bus,
-            &mut measurement.peripherals,
         )?;
-        validate(&measurement.cpu, &measurement.bus, counts)?;
+        validate(&measurement.cpu, measurement.bus.memory(), counts)?;
         measurement.counts = Some(counts);
         elapsed_ns += elapsed;
         runs += 1;

@@ -210,7 +210,7 @@ class SelectionTests(unittest.TestCase):
         scopes = (
             ('unit', 'Tier 1 ordinary crate tests', (
                 'agnus', 'cia', 'config', 'denise', 'disassembler', 'floppy', 'frame_builder',
-                'game_ports', 'keyboard', 'cpu', 'paula', 'physical_memory', 'rtc')),
+                'game_ports', 'keyboard', 'cpu', 'paula', 'memory_bus', 'rtc')),
             ('integration', 'Tier 2 integration tests', ('memory_bus', 'machine_loop', 'debugger', 'gui')),
         )
         expected = []

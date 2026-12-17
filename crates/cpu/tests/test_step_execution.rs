@@ -2,11 +2,11 @@
 
 use config::cpu_bus::BusResult;
 use cpu::Cpu;
-use physical_memory::PhysicalMemory;
+use memory_bus::MemoryState;
 
 #[test]
 fn test_cck_unblocked_read_cycle() {
-    let mut bus = PhysicalMemory::new();
+    let mut bus = MemoryState::new();
     bus.map_chip_ram_to_low_memory();
     bus.write_word_debug(0x002000, 0x55AA);
 
@@ -21,7 +21,7 @@ fn test_cck_unblocked_read_cycle() {
 
 #[test]
 fn test_cck_read_contention_stall_at_cck1() {
-    let mut bus = PhysicalMemory::new();
+    let mut bus = MemoryState::new();
     bus.map_chip_ram_to_low_memory();
     bus.write_word_debug(0x002000, 0x1234);
 
@@ -50,7 +50,7 @@ fn test_cck_read_contention_stall_at_cck1() {
 
 #[test]
 fn test_cck_write_contention_stall_at_cck2() {
-    let mut bus = PhysicalMemory::new();
+    let mut bus = MemoryState::new();
     bus.map_chip_ram_to_low_memory();
 
     let mut cpu = Cpu::new();

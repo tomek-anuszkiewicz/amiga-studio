@@ -1,6 +1,6 @@
 //! Gary CIA selection, atomic synchronized acceptance, and committed OVL routing.
 
-use crate::MemoryBus;
+use crate::MachineBus;
 use config::address_map::{CIA_BANK_FIRST, CIA_BANK_LAST};
 use config::cpu_bus::BusResult;
 use config::{cia_reg, OPEN_BUS_BYTE};
@@ -43,7 +43,7 @@ impl CiaSelection {
     }
 }
 
-impl MemoryBus<'_> {
+impl MachineBus {
     fn cia_access_ready(&mut self, selected: &CiaSelection) -> bool {
         // Prepare both independently: short circuiting would delay the second chip.
         let ready_a = selected.a.is_none() || self.cia_a.synchronize_bus_access();

@@ -43,7 +43,7 @@ fn rom() -> Vec<u8> {
 
 fn cia_write(session: &mut DebuggerSession, address: u32, value: u8) {
     for _ in 0..12 {
-        if session.machine.memory_bus().write_byte(address, value) == BusResult::Ready(()) {
+        if session.machine.memory_bus.write_byte(address, value) == BusResult::Ready(()) {
             session.machine.step_cck();
             return;
         }
@@ -54,22 +54,23 @@ fn cia_write(session: &mut DebuggerSession, address: u32, value: u8) {
 
 fn finish(session: &mut DebuggerSession) -> Vec<(u64, u16)> {
     let mut result = Vec::new();
-    let mut pointer = session.machine.agnus.dskpt;
+    let mut pointer = session.machine.memory_bus.agnus.dskpt;
     for _ in 0..1_000_000 {
         session.machine.step_cck();
-        let next = session.machine.agnus.dskpt;
+        let next = session.machine.memory_bus.agnus.dskpt;
         if next != pointer {
             assert_eq!(next, pointer + 2);
             result.push((
                 session.machine.cck,
                 session
                     .machine
-                    .physical_memory
+                    .memory_bus
+                    .memory
                     .read_chip_word_debug(pointer),
             ));
             pointer = next;
         }
-        if !session.machine.paula.dma_active {
+        if !session.machine.memory_bus.paula.dma_active {
             return result;
         }
     }
@@ -222,7 +223,8 @@ fn four_owner_mounted_disks_supply_distinct_guest_dma_data_and_resume_in_flight(
     cia_write(&mut session, 0xbfd300, 0xff);
     session
         .machine
-        .physical_memory
+        .memory_bus
+        .memory
         .write_chip_word_debug(final_word_address, UNTOUCHED_WORD);
     for drive in 0..4 {
         let select = 1 << (drive + 3);
@@ -241,28 +243,38 @@ fn four_owner_mounted_disks_supply_distinct_guest_dma_data_and_resume_in_flight(
         prepare_steady_read(&mut session, drive);
         assert!(session
             .machine
-            .memory_bus()
+            .memory_bus
             .write_custom_word(config::custom_reg::agnus::REGISTER_DSKPTH, 0));
         assert!(session
             .machine
-            .memory_bus()
+            .memory_bus
             .write_custom_word(config::custom_reg::agnus::REGISTER_DSKPTL, DMA_START));
-        assert!(session.machine.paula.set_dsksync(0x4489));
-        assert!(session.machine.paula.set_adkcon(0x8500));
+        assert!(session.machine.memory_bus.paula.set_dsksync(0x4489));
+        assert!(session.machine.memory_bus.paula.set_adkcon(0x8500));
         assert!(session
             .machine
-            .memory_bus()
+            .memory_bus
             .write_custom_word(config::custom_reg::agnus::REGISTER_DMACON, 0x8210));
-        assert!(session.machine.paula.set_dsklen(0x8000 | INPUT_WORDS));
+        assert!(session
+            .machine
+            .memory_bus
+            .paula
+            .set_dsklen(0x8000 | INPUT_WORDS));
         session.machine.step_cycles(3);
-        assert!(session.machine.paula.set_dsklen(0x8000 | INPUT_WORDS));
+        assert!(session
+            .machine
+            .memory_bus
+            .paula
+            .set_dsklen(0x8000 | INPUT_WORDS));
         session.machine.step_cycles(3);
         if drive == 0 {
-            while session.machine.agnus.dskpt < 0x2040 {
+            while session.machine.memory_bus.agnus.dskpt < 0x2040 {
                 session.machine.step_cck();
             }
             // Advance into a partially received word before the file capture.
-            while serde_json::to_value(&session.machine.paula.disk).unwrap()["word_bits"] == 0 {
+            while serde_json::to_value(&session.machine.memory_bus.paula.disk).unwrap()["word_bits"]
+                == 0
+            {
                 session.machine.step_cck();
             }
             let saved = session.save_state_to_json().unwrap();
@@ -286,16 +298,17 @@ fn four_owner_mounted_disks_supply_distinct_guest_dma_data_and_resume_in_flight(
             assert_eq!(finish(&mut session), finish(&mut restored));
             // Paula drops the 540th input word because the FIFO is empty when it assembles.
             // The first 539 words reach RAM, leaving the pointer at the untouched destination.
-            assert_eq!(session.machine.agnus.dskpt, final_word_address);
+            assert_eq!(session.machine.memory_bus.agnus.dskpt, final_word_address);
             assert_eq!(
                 session
                     .machine
-                    .physical_memory
+                    .memory_bus
+                    .memory
                     .read_chip_word_debug(final_word_address),
                 UNTOUCHED_WORD
             );
-            assert_eq!(session.machine.paula.dsklen & 0x3fff, 0);
-            assert_ne!(session.machine.paula.intreqr_debug() & 0x02, 0);
+            assert_eq!(session.machine.memory_bus.paula.dsklen & 0x3fff, 0);
+            assert_ne!(session.machine.memory_bus.paula.intreqr_debug() & 0x02, 0);
             assert_eq!(session.machine.save_state(), restored.machine.save_state());
         } else {
             finish(&mut session);
@@ -304,13 +317,15 @@ fn four_owner_mounted_disks_supply_distinct_guest_dma_data_and_resume_in_flight(
             (u32::from(
                 session
                     .machine
-                    .physical_memory
+                    .memory_bus
+                    .memory
                     .read_chip_word_debug(address),
             ) << 16)
                 | u32::from(
                     session
                         .machine
-                        .physical_memory
+                        .memory_bus
+                        .memory
                         .read_chip_word_debug(address + 2),
                 )
         };
@@ -318,7 +333,8 @@ fn four_owner_mounted_disks_supply_distinct_guest_dma_data_and_resume_in_flight(
         assert_eq!(
             session
                 .machine
-                .physical_memory
+                .memory_bus
+                .memory
                 .read_chip_word_debug(u32::from(DMA_START)),
             0x4489
         );
@@ -458,8 +474,8 @@ fn mount_eject_and_byte_reads_leave_a_selected_drive_idle() {
     session.machine.step_cycles(2);
     assert!(session.machine.floppy.drive(0).motor_on);
     assert_eq!(session.machine.floppy.take_activity(), [false; 4]);
-    session.machine.paula.dskbytr = 0x8001;
-    session.machine.paula.read_dskbytr();
+    session.machine.memory_bus.paula.dskbytr = 0x8001;
+    session.machine.memory_bus.paula.read_dskbytr();
     assert_eq!(session.machine.floppy.take_activity(), [false; 4]);
     let video = session.machine.config.video_standard();
     save_state::machine::mount_prepared(
@@ -470,13 +486,13 @@ fn mount_eject_and_byte_reads_leave_a_selected_drive_idle() {
     )
     .unwrap();
     assert_eq!(session.machine.floppy.take_activity(), [false; 4]);
-    session.machine.paula.dskbytr = 0x8001;
-    session.machine.paula.read_dskbytr();
+    session.machine.memory_bus.paula.dskbytr = 0x8001;
+    session.machine.memory_bus.paula.read_dskbytr();
     assert_eq!(session.machine.floppy.take_activity(), [false; 4]);
     save_state::machine::mount_prepared(&mut session.machine, &mut session.sources, 0, None)
         .unwrap();
-    session.machine.paula.dskbytr = 0x8001;
-    session.machine.paula.read_dskbytr();
+    session.machine.memory_bus.paula.dskbytr = 0x8001;
+    session.machine.memory_bus.paula.read_dskbytr();
     assert_eq!(session.machine.floppy.take_activity(), [false; 4]);
     assert!(session.machine.floppy.drive(0).selected);
     assert!(session.machine.floppy.drive(0).motor_on);

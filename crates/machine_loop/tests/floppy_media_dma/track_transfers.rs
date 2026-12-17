@@ -16,7 +16,7 @@ fn sector_disk(standard: VideoStandard, track_pattern: fn(u8) -> [u8; 12_500]) -
 fn reading(standard: VideoStandard, side: u8, words: u16) -> A500Machine {
     let mut machine = mounted(standard, side, sector_disk(standard, zero_track));
     // Keep an earlier word queued as the last word of the 13-word read arrives.
-    machine.agnus.hpos = sector_dma_phase(standard, 120, 64 + 11 * 16);
+    machine.memory_bus.agnus.hpos = sector_dma_phase(standard, 120, 64 + 11 * 16);
     start_dma(&mut machine, 0x2000, 0x8000 | words, 0x4489);
     machine
 }
@@ -64,17 +64,17 @@ fn protected_dma_preserves_raw_media_and_restored_writable_dma_closes_once() {
     let drive = protected.floppy.drive(0);
     assert!(drive.selected && drive.is_ready());
     write_sector(&mut protected, &raw);
-    assert_eq!(protected.cia_a.pins.port_a_input & 8, 0);
+    assert_eq!(protected.memory_bus.cia_a.pins.port_a_input & 8, 0);
     finish_sector(&mut protected);
-    assert_eq!(protected.agnus.dskpt, 0x2000 + raw.len() as u32);
-    assert_ne!(protected.paula.intreqr() & 2, 0);
+    assert_eq!(protected.memory_bus.agnus.dskpt, 0x2000 + raw.len() as u32);
+    assert_ne!(protected.memory_bus.paula.intreqr() & 2, 0);
     assert!(protected.floppy.take_floppy_recordings().is_empty());
     assert_eq!(protected.floppy.tracks(0), m.floppy.tracks(0));
 
     write_sector(&mut m, &raw);
-    assert_eq!(m.cia_a.pins.port_a_input & 8, 8);
+    assert_eq!(m.memory_bus.cia_a.pins.port_a_input & 8, 8);
     m.step_cycles(28_000);
-    assert!(m.paula.dma_active && !m.floppy.pins.write_enable_high);
+    assert!(m.memory_bus.paula.dma_active && !m.floppy.pins.write_enable_high);
     let mut resumed = A500Machine::new(config::A500Config::default());
     resumed.floppy.enable_floppy_recording_observer();
     let receiving_storage = resumed.floppy.recording_storage().unwrap();
@@ -153,9 +153,9 @@ fn a_quick_slot_inside_the_trailing_gap_restores_only_the_still_open_gate() {
     let original = m.floppy.tracks(0).as_ref().unwrap()[0].clone();
     write_sector(&mut m, &raw);
     // Sixteen words into the tail, even the three-word FIFO has emitted the sector.
-    while m.agnus.dskpt < 0x2000 + 4 * 1088 + 32 {
+    while m.memory_bus.agnus.dskpt < 0x2000 + 4 * 1088 + 32 {
         m.step_cck();
-        assert!(m.paula.dma_active);
+        assert!(m.memory_bus.paula.dma_active);
     }
     assert!(!m.floppy.pins.write_enable_high);
     let quick = m.save_state();
@@ -205,18 +205,21 @@ fn prepared_tracks_supply_exact_words_on_both_surfaces_and_video_clocks() {
             ];
             assert_eq!(actual, expected);
             assert_eq!(m.floppy.drive(0).side, side);
-            assert_eq!(m.agnus.dskpt, 0x201a);
+            assert_eq!(m.memory_bus.agnus.dskpt, 0x201a);
             assert_eq!(m.floppy.take_activity(), [true, false, false, false]);
-            assert_eq!(m.physical_memory.read_chip_word_debug(0x201a), 0);
-            assert_eq!(m.paula.dsklen & 0x3fff, 0);
-            assert_eq!(m.paula.interrupts.intreq & 0x1002, 0x1002);
+            assert_eq!(m.memory_bus.memory.read_chip_word_debug(0x201a), 0);
+            assert_eq!(m.memory_bus.paula.dsklen & 0x3fff, 0);
+            assert_eq!(m.memory_bus.paula.interrupts.intreq & 0x1002, 0x1002);
             assert!(m.cpu.state.d_long(0) > 0);
-            assert_ne!(m.paula.peek_dskbytr() & 0x8000, 0);
-            m.paula.read_dskbytr();
-            assert_eq!(m.paula.peek_dskbytr() & 0x8000, 0);
-            let pointer = m.agnus.dskpt;
+            assert_ne!(m.memory_bus.paula.peek_dskbytr() & 0x8000, 0);
+            m.memory_bus.paula.read_dskbytr();
+            assert_eq!(m.memory_bus.paula.peek_dskbytr() & 0x8000, 0);
+            let pointer = m.memory_bus.agnus.dskpt;
             m.step_cycles(1000);
-            assert_eq!(m.agnus.dskpt, pointer, "completion cannot replay a word");
+            assert_eq!(
+                m.memory_bus.agnus.dskpt, pointer,
+                "completion cannot replay a word"
+            );
         }
     }
 }
@@ -224,7 +227,7 @@ fn prepared_tracks_supply_exact_words_on_both_surfaces_and_video_clocks() {
 #[test]
 fn serialized_mid_transfer_resumes_media_and_exact_completion_cck() {
     let mut m = reading(VideoStandard::Pal, 0, 24);
-    while m.agnus.dskpt < 0x2006 {
+    while m.memory_bus.agnus.dskpt < 0x2006 {
         m.step_cck();
     }
     m.step_cycles(19); // Partial cell/word and pending connector state.
@@ -244,16 +247,16 @@ fn raw_dma_crosses_track_gap_and_wrap_without_restarting_the_spindle() {
         Track::from_packed_revolution(100_000, zero_track(surface).to_vec()).unwrap()
     });
     let mut m = mounted(VideoStandard::Pal, 0, raw);
-    m.agnus.hpos = 120;
+    m.memory_bus.agnus.hpos = 120;
     start_dma(&mut m, 0x2000, 0x8000 | 6263, 0x4489);
-    while m.agnus.dskpt < 0x2004 {
+    while m.memory_bus.agnus.dskpt < 0x2004 {
         m.step_cck();
     }
     // Keep the acquired alignment, then retain subsequent sync words as raw data.
-    assert!(m.paula.set_adkcon(0x0400));
+    assert!(m.memory_bus.paula.set_adkcon(0x0400));
     complete(&mut m);
-    assert_eq!(m.physical_memory.read_chip_word_debug(0x2000), 0x4489);
-    let word = |i: u32| m.physical_memory.read_chip_word_debug(0x2002 + i * 2);
+    assert_eq!(m.memory_bus.memory.read_chip_word_debug(0x2000), 0x4489);
+    let word = |i: u32| m.memory_bus.memory.read_chip_word_debug(0x2002 + i * 2);
     assert_eq!(
         (word(0), word(1), word(2), word(3)),
         (0x552a, 0xaaa5, 0x552a, 0xaaa9)
@@ -265,7 +268,7 @@ fn raw_dma_crosses_track_gap_and_wrap_without_restarting_the_spindle() {
     for i in 0..12 {
         assert_eq!(word(6250 + i), word(i));
     }
-    assert_eq!(m.agnus.dskpt, 0x2000 + 6263 * 2);
+    assert_eq!(m.memory_bus.agnus.dskpt, 0x2000 + 6263 * 2);
 }
 
 #[test]
@@ -297,7 +300,7 @@ fn seek_reverse_and_side_selection_return_the_recorded_sector_on_each_surface() 
         }
         align_to_index(&mut m, standard);
         // Read the entire sector, including the final data word.
-        m.agnus.hpos = 120;
+        m.memory_bus.agnus.hpos = 120;
         start_dma(&mut m, 0x2000, 0x8000 | 541, 0x4489);
         let mut sector = vec![0xaa, 0xaa, 0xaa, 0xaa, 0x44, 0x89];
         for (_, word) in complete(&mut m) {

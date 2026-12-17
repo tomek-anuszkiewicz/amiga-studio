@@ -181,14 +181,14 @@ fn actual_queue_overflow_reaches_the_owner_boundary_for_run_and_manual_steps() {
     ] {
         let mut session = session();
         for index in 0..32 {
-            session.machine.paula.mutations.stage(
+            session.machine.memory_bus.paula.mutations.stage(
                 config::custom_reg::paula::REGISTER_AUD0PER,
                 index,
                 200,
                 config::MutationMode::Pipeline,
             );
         }
-        session.machine.agnus.pending_dma_write =
+        session.machine.memory_bus.agnus.pending_dma_write =
             Some((config::custom_reg::paula::REGISTER_AUD1DAT, 0x4567));
         let mut host =
             RuntimeFixture::start(MachineOwner::from_debugger(*session, ViewMode::Developer));
@@ -611,7 +611,7 @@ fn stopped_inspection_preserves_history_navigation_without_copying_cpu_snapshots
     assert_eq!(snapshot.cck, reference.machine.cck);
     assert_eq!(
         snapshot.memory().physical_memory(),
-        &reference.machine.physical_memory
+        &reference.machine.memory_bus.memory
     );
     assert_eq!(snapshot.temporal.len(), reference.studio.temporal.len());
     assert_eq!(

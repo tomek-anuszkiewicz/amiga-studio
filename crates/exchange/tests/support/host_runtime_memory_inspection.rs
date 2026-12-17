@@ -1,8 +1,8 @@
 use super::MemoryInspection;
-use physical_memory::PhysicalMemory;
+use machine_loop::memory_bus::MemoryState;
 
 impl MemoryInspection {
-    pub(crate) fn physical_memory(&self) -> &PhysicalMemory {
+    pub(crate) fn physical_memory(&self) -> &MemoryState {
         &self.0
     }
 }

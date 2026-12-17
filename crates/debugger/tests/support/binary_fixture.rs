@@ -5,7 +5,7 @@ pub mod binary_loader;
 use binary_loader::inject_binary;
 use config::address_map::KICKSTART_BASE;
 use debugger::DebuggerSession;
-use physical_memory::{KickstartSizeError, MASK_PHYSICAL_ADDRESS};
+use machine_loop::memory_bus::{KickstartSizeError, MASK_PHYSICAL_ADDRESS};
 use save_state::SourceImage;
 
 pub trait LoadBinaryFixture {
@@ -26,7 +26,7 @@ impl LoadBinaryFixture for DebuggerSession {
     ) -> Result<usize, KickstartSizeError> {
         let written = inject_binary(
             &mut self.machine.cpu,
-            &mut self.machine.physical_memory,
+            &mut self.machine.memory_bus.memory,
             target_addr,
             data,
             auto_prime,
@@ -36,7 +36,7 @@ impl LoadBinaryFixture for DebuggerSession {
             self.control().invalidate_instruction_tracking();
         }
         if target_addr & MASK_PHYSICAL_ADDRESS == KICKSTART_BASE
-            && self.machine.physical_memory.kickstart_rom() == data
+            && self.machine.memory_bus.memory.kickstart_rom() == data
         {
             self.sources.rom = Some(SourceImage {
                 name: None,

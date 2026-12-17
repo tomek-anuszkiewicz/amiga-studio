@@ -19,7 +19,7 @@ pub fn is_cmpm_postinc_opcode(op: u32) -> bool {
     (op as u16 & 0xF138) == 0xB108
 }
 
-/// Runs a single SingleStepTest against the CPU and MemoryBus, returning detailed diagnostics
+/// Runs a single SingleStepTest against the CPU and MachineBus, returning detailed diagnostics
 pub fn run_single_test_detail(
     test: &SingleStepTest,
     file_path: &str,

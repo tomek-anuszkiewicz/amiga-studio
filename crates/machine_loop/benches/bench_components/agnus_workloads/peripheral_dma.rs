@@ -1,8 +1,8 @@
 use agnus::dma::DmaChannel;
 use config::chip_ram::ChipRamAccess;
 use machine_loop::A500Machine;
+use memory_bus::{A500Config, VideoStandard};
 use paula::Paula;
-use physical_memory::{A500Config, VideoStandard};
 use serde_json::json;
 
 use super::{measure, require, Options, Report, Workload};
@@ -13,7 +13,7 @@ fn new_machine() -> A500Machine {
 
 fn write_register(machine: &mut A500Machine, register: u16, value: u16) -> Result<(), String> {
     require(
-        machine.memory_bus().write_custom_word(register, value),
+        machine.memory_bus.write_custom_word(register, value),
         || format!("DMA fixture write to {register:#06x} was rejected"),
     )
 }
@@ -50,13 +50,14 @@ pub(super) fn audio(options: &Options) -> Result<Report, String> {
         },
         || {
             let mut machine = new_machine();
-            machine.agnus.vpos = 100;
-            machine.agnus.hpos = 32;
+            machine.memory_bus.agnus.vpos = 100;
+            machine.memory_bus.agnus.hpos = 32;
             for channel in 0..AUDIO_CHANNELS {
                 let base = audio_base(channel);
                 for (transfer, offset) in [8, 0, 2].into_iter().enumerate() {
                     machine
-                        .physical_memory
+                        .memory_bus
+                        .memory
                         .write_chip_word_debug(base + offset, audio_word(channel, transfer));
                 }
                 let register = 0x00a0 + channel as u16 * 16;
@@ -70,7 +71,7 @@ pub(super) fn audio(options: &Options) -> Result<Report, String> {
             }
             // Startup consumes the current pointer first. Paula then requests
             // another word with restart set, which must fetch from AUDxLC.
-            machine.agnus.audpt = std::array::from_fn(|channel| audio_base(channel) + 8);
+            machine.memory_bus.agnus.audpt = std::array::from_fn(|channel| audio_base(channel) + 8);
             Ok(machine)
         },
         |machine| {
@@ -81,19 +82,19 @@ pub(super) fn audio(options: &Options) -> Result<Report, String> {
             for _ in 0..AUDIO_CCKS {
                 machine.step_subsystems_cck();
                 if let Some(mut word) = pending.take() {
-                    word.word = machine.paula.audio.channels[word.channel].dat;
+                    word.word = machine.memory_bus.paula.audio.channels[word.channel].dat;
                     if let Some(slot) = delivered.get_mut(count) {
                         *slot = word;
                     }
                     count += 1;
                 }
-                if let DmaChannel::Audio(channel) = machine.agnus.dma.current_owner {
+                if let DmaChannel::Audio(channel) = machine.memory_bus.agnus.dma.current_owner {
                     let channel = usize::from(channel);
                     pending = Some(AudioWord {
                         channel,
-                        line: machine.agnus.vpos,
-                        slot: machine.agnus.hpos,
-                        next_pointer: machine.agnus.audpt[channel],
+                        line: machine.memory_bus.agnus.vpos,
+                        slot: machine.memory_bus.agnus.hpos,
+                        next_pointer: machine.memory_bus.agnus.audpt[channel],
                         word: 0,
                     });
                 }
@@ -125,7 +126,7 @@ pub(super) fn audio(options: &Options) -> Result<Report, String> {
                     restart_reads += 1;
                 }
             }
-            for (channel, audio) in machine.paula.audio.channels.iter().enumerate() {
+            for (channel, audio) in machine.memory_bus.paula.audio.channels.iter().enumerate() {
                 require(
                     audio.buffer == audio_word(channel, 1) && audio.dat == audio_word(channel, 2),
                     || {
@@ -188,18 +189,19 @@ pub(super) fn disk(options: &Options, to_disk: bool) -> Result<Report, String> {
         },
         || {
             let mut machine = new_machine();
-            machine.agnus.vpos = DISK_BEAM_LINE;
-            machine.agnus.hpos = 40;
-            machine.agnus.dskpt = DISK_BASE;
+            machine.memory_bus.agnus.vpos = DISK_BEAM_LINE;
+            machine.memory_bus.agnus.hpos = 40;
+            machine.memory_bus.agnus.dskpt = DISK_BASE;
             for (index, word) in DISK_WORDS.into_iter().enumerate() {
-                machine.physical_memory.write_chip_word_debug(
+                machine.memory_bus.memory.write_chip_word_debug(
                     DISK_BASE + index as u32 * 2,
                     if to_disk { word } else { DISK_GUARD },
                 );
             }
             for address in [DISK_BASE - 2, DISK_BASE + 6] {
                 machine
-                    .physical_memory
+                    .memory_bus
+                    .memory
                     .write_chip_word_debug(address, DISK_GUARD);
             }
             let length = if to_disk { 0xc003 } else { 0x8004 };
@@ -212,18 +214,18 @@ pub(super) fn disk(options: &Options, to_disk: bool) -> Result<Report, String> {
             write_register(&mut machine, 0x0024, length)?;
             machine.step_subsystems_cck();
             if !to_disk {
-                preload_read_fifo(&mut machine.paula);
+                preload_read_fifo(&mut machine.memory_bus.paula);
                 require(
-                    machine.paula.disk.buffered_words() == DISK_WORDS.len(),
+                    machine.memory_bus.paula.disk.buffered_words() == DISK_WORDS.len(),
                     || {
                         format!(
                             "Disk DMA fixture expected a full read FIFO, found {} words",
-                            machine.paula.disk.buffered_words()
+                            machine.memory_bus.paula.disk.buffered_words()
                         )
                     },
                 )?;
             }
-            machine.agnus.hpos = 0;
+            machine.memory_bus.agnus.hpos = 0;
             Ok(machine)
         },
         |machine| {
@@ -234,8 +236,8 @@ pub(super) fn disk(options: &Options, to_disk: bool) -> Result<Report, String> {
             let mut empty = false;
             for _ in 0..DISK_CCKS - u64::from(!to_disk) {
                 machine.step_subsystems_cck();
-                let grant = (machine.agnus.dma.current_owner == DmaChannel::Disk)
-                    .then_some(machine.agnus.hpos);
+                let grant = (machine.memory_bus.agnus.dma.current_owner == DmaChannel::Disk)
+                    .then_some(machine.memory_bus.agnus.hpos);
                 let committed = if to_disk {
                     std::mem::replace(&mut pending_slot, grant)
                 } else {
@@ -245,9 +247,9 @@ pub(super) fn disk(options: &Options, to_disk: bool) -> Result<Report, String> {
                     if let Some(output) = delivered.get_mut(count) {
                         *output = DiskWord {
                             slot,
-                            next_pointer: machine.agnus.dskpt,
-                            word: machine.paula.dskdat,
-                            remaining: machine.paula.dsklen & 0x3fff,
+                            next_pointer: machine.memory_bus.agnus.dskpt,
+                            word: machine.memory_bus.paula.dskdat,
+                            remaining: machine.memory_bus.paula.dsklen & 0x3fff,
                         };
                     }
                     count += 1;
@@ -256,19 +258,19 @@ pub(super) fn disk(options: &Options, to_disk: bool) -> Result<Report, String> {
             if !to_disk {
                 // Script a stale request at the final disk slot of the next
                 // line. The production board must see an empty Paula FIFO.
-                machine.agnus.vpos = DISK_BEAM_LINE + 1;
-                machine.agnus.hpos = 10;
-                machine.agnus.disk_dma_requests[2] = true;
-                machine.agnus.disk_dma_write[2] = false;
-                let pointer = machine.agnus.dskpt;
-                let remaining = machine.paula.dsklen;
-                let supplier_empty = machine.paula.disk_dma_word().is_none();
+                machine.memory_bus.agnus.vpos = DISK_BEAM_LINE + 1;
+                machine.memory_bus.agnus.hpos = 10;
+                machine.memory_bus.agnus.disk_dma_requests[2] = true;
+                machine.memory_bus.agnus.disk_dma_write[2] = false;
+                let pointer = machine.memory_bus.agnus.dskpt;
+                let remaining = machine.memory_bus.paula.dsklen;
+                let supplier_empty = machine.memory_bus.paula.disk_dma_word().is_none();
                 machine.step_subsystems_cck();
                 empty = supplier_empty
-                    && machine.agnus.dma.current_owner == DmaChannel::Disk
-                    && pointer == machine.agnus.dskpt
-                    && remaining == machine.paula.dsklen
-                    && machine.agnus.pending_dsk_dma_slot.is_none();
+                    && machine.memory_bus.agnus.dma.current_owner == DmaChannel::Disk
+                    && pointer == machine.memory_bus.agnus.dskpt
+                    && remaining == machine.memory_bus.paula.dsklen
+                    && machine.memory_bus.agnus.pending_dsk_dma_slot.is_none();
             }
             require(pending_slot.is_none(), || {
                 String::from("The final disk grant has no committed receiver word")
@@ -294,7 +296,7 @@ pub(super) fn disk(options: &Options, to_disk: bool) -> Result<Report, String> {
                 require(actual == &expected, || {
                     format!("Expected disk transfer {expected:?}, got {actual:?}")
                 })?;
-                let ram_word = machine.physical_memory.read_chip_word_debug(address);
+                let ram_word = machine.memory_bus.memory.read_chip_word_debug(address);
                 require(ram_word == expected.word, || {
                     format!(
                         "Disk RAM word {address:#06x} is {ram_word:#06x} instead of {:#06x}",
@@ -304,24 +306,25 @@ pub(super) fn disk(options: &Options, to_disk: bool) -> Result<Report, String> {
             }
             for address in [DISK_BASE - 2, DISK_BASE + 6] {
                 require(
-                    machine.physical_memory.read_chip_word_debug(address) == DISK_GUARD,
+                    machine.memory_bus.memory.read_chip_word_debug(address) == DISK_GUARD,
                     || format!("Disk guard word at {address:#06x} changed"),
                 )?;
             }
             require(
-                machine.agnus.dskpt == DISK_BASE + 6 && machine.paula.dsklen & 0x3fff == last_count,
+                machine.memory_bus.agnus.dskpt == DISK_BASE + 6
+                    && machine.memory_bus.paula.dsklen & 0x3fff == last_count,
                 || {
                     format!(
                         "Disk pointer {:#06x} with {} words remaining",
-                        machine.agnus.dskpt,
-                        machine.paula.dsklen & 0x3fff
+                        machine.memory_bus.agnus.dskpt,
+                        machine.memory_bus.paula.dsklen & 0x3fff
                     )
                 },
             )?;
             if !to_disk {
                 // The copy preserves the final CCK's admission state. A
                 // transfer on the empty grant would leave no access here.
-                let mut ram = machine.physical_memory.clone();
+                let mut ram = machine.memory_bus.memory.clone();
                 require(
                     ram.chip_ram_for_dma().read_chip_word(DISK_BASE + 6) == DISK_GUARD,
                     || String::from("The empty slot changed the next word"),

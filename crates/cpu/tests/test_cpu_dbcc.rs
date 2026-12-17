@@ -9,12 +9,12 @@ mod common;
 
 use common::{Access, RecordingBus};
 use cpu::Cpu;
-use physical_memory::PhysicalMemory;
+use memory_bus::MemoryState;
 
 #[test]
 fn dbf_counter_expiry_reads_branch_target_then_fallthrough_in_fourteen_clocks() {
     for waits in [0, 1] {
-        let mut memory = PhysicalMemory::new();
+        let mut memory = MemoryState::new();
         memory.map_chip_ram_to_low_memory();
         memory.write_word_debug(0x0ffe, 0x4afc); // Read speculatively, never executed.
         memory.write_word_debug(0x1000, 0x51c8); // DBF D0, -4

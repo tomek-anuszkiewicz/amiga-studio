@@ -67,46 +67,46 @@ fn disk_read_resumes_queued_words_before_and_after_final_assembly() {
     let saved = SaveState::from_bytes(&bytes).unwrap();
     let mut original = A500Machine::new(A500Config::default());
     original.load_owned_state(*restore_synthetic(saved));
-    assert_eq!(original.agnus.dskpt, 0x2000);
-    assert_eq!(original.paula.dsklen, 0x8004);
-    assert_eq!(original.paula.disk.buffered_words(), 1);
-    assert_eq!(original.paula.disk_dma_word(), Some(0x9357));
+    assert_eq!(original.memory_bus.agnus.dskpt, 0x2000);
+    assert_eq!(original.memory_bus.paula.dsklen, 0x8004);
+    assert_eq!(original.memory_bus.paula.disk.buffered_words(), 1);
+    assert_eq!(original.memory_bus.paula.disk_dma_word(), Some(0x9357));
     for word in [0x2468, 0x5aa5, 0x3cc3] {
         send_disk_word(&mut original, word);
     }
     assert_eq!(
-        original.physical_memory.read_chip_word_debug(0x2000),
+        original.memory_bus.memory.read_chip_word_debug(0x2000),
         0x9357
     );
     assert_eq!(
-        original.physical_memory.read_chip_word_debug(0x2002),
+        original.memory_bus.memory.read_chip_word_debug(0x2002),
         0x2468
     );
-    assert_eq!(original.agnus.dskpt, 0x2004);
-    assert_eq!(original.paula.disk.buffered_words(), 2);
-    assert_eq!(original.paula.dsklen, 0x8002);
-    assert_eq!(original.paula.intreqr() & 2, 0);
+    assert_eq!(original.memory_bus.agnus.dskpt, 0x2004);
+    assert_eq!(original.memory_bus.paula.disk.buffered_words(), 2);
+    assert_eq!(original.memory_bus.paula.dsklen, 0x8002);
+    assert_eq!(original.memory_bus.paula.intreqr() & 2, 0);
     let mut restored = A500Machine::new(A500Config::default());
     restored.load_owned_state(*roundtrip_synthetic(&original));
     for machine in [&mut original, &mut restored] {
         let mut grants = Vec::new();
         let mut completed = None;
         for _ in 0..400 {
-            let address = machine.agnus.dskpt;
-            let block_set = machine.paula.intreqr() & 2 != 0;
+            let address = machine.memory_bus.agnus.dskpt;
+            let block_set = machine.memory_bus.paula.intreqr() & 2 != 0;
             machine.step_cck();
-            if address != machine.agnus.dskpt {
-                assert_eq!(machine.agnus.dskpt, address + 2);
+            if address != machine.memory_bus.agnus.dskpt {
+                assert_eq!(machine.memory_bus.agnus.dskpt, address + 2);
                 grants.push((
                     machine.cck,
-                    machine.agnus.hpos,
+                    machine.memory_bus.agnus.hpos,
                     address,
-                    machine.physical_memory.read_chip_word_debug(address),
+                    machine.memory_bus.memory.read_chip_word_debug(address),
                 ));
             }
-            if !block_set && machine.paula.intreqr() & 2 != 0 {
+            if !block_set && machine.memory_bus.paula.intreqr() & 2 != 0 {
                 assert!(completed.replace(machine.cck).is_none());
-                assert!(machine.paula.set_intreq(2));
+                assert!(machine.memory_bus.paula.set_intreq(2));
             }
         }
         assert_eq!(
@@ -114,11 +114,11 @@ fn disk_read_resumes_queued_words_before_and_after_final_assembly() {
             [(650, 9, 0x2004, 0x5aa5), (652, 11, 0x2006, 0x3cc3)]
         );
         assert_eq!(completed, Some(652));
-        assert_eq!(machine.paula.intreqr() & 2, 0);
-        assert_eq!(machine.agnus.dskpt, 0x2008);
-        assert_eq!(machine.physical_memory.read_chip_word_debug(0x2008), 0);
-        assert_eq!(machine.paula.disk.buffered_words(), 0);
-        assert!(!machine.paula.dma_active);
+        assert_eq!(machine.memory_bus.paula.intreqr() & 2, 0);
+        assert_eq!(machine.memory_bus.agnus.dskpt, 0x2008);
+        assert_eq!(machine.memory_bus.memory.read_chip_word_debug(0x2008), 0);
+        assert_eq!(machine.memory_bus.paula.disk.buffered_words(), 0);
+        assert!(!machine.memory_bus.paula.dma_active);
     }
     assert_eq!(original.save_state(), restored.save_state());
 }
@@ -152,7 +152,7 @@ fn canonical_bytes(value: &Value, expected: &[u8], field: &str) {
 #[test]
 fn snapshot_after_video_handoff_keeps_the_current_partial_image_and_continuation() {
     let mut machine = A500Machine::new(A500Config::default());
-    let frame = &mut machine.denise.frame_builder;
+    let frame = &mut machine.memory_bus.denise.frame_builder;
     frame.set_field_mode(true, false);
     frame.write_pixel_pair(0, 0, [0xffff_0000; 2]);
     frame.write_pixel_pair(0, 2, [0xff88_0000; 2]);
@@ -174,17 +174,18 @@ fn snapshot_after_video_handoff_keeps_the_current_partial_image_and_continuation
     let restored = SaveState::from_json(&saved.to_json().unwrap()).unwrap();
     let mut resumed = A500Machine::new(A500Config::default());
     resumed.load_state(&restore_synthetic(restored));
-    assert_eq!(machine.denise, resumed.denise);
+    assert_eq!(machine.memory_bus.denise, resumed.memory_bus.denise);
     for target in [&mut machine, &mut resumed] {
         target
+            .memory_bus
             .denise
             .frame_builder
             .write_pixel_pair(0, 3, [0xff00_0088; 2]);
-        target.denise.frame_builder.finish_field(2);
+        target.memory_bus.denise.frame_builder.finish_field(2);
         target.step_cycles(300);
     }
     assert_eq!(machine.cck, resumed.cck);
-    assert_eq!(machine.denise, resumed.denise);
+    assert_eq!(machine.memory_bus.denise, resumed.memory_bus.denise);
     assert_eq!(published[720], 0xff00_0000);
 }
 
@@ -265,7 +266,8 @@ fn file_restore_validates_external_media_before_producing_a_machine() -> Result<
     let rom = image("fixture.rom", patterned_bytes(ROM_BYTES, 25));
     let locator = "fixture.adf";
     machine
-        .physical_memory
+        .memory_bus
+        .memory
         .write_bytes_debug(config::address_map::KICKSTART_BASE, &rom.bytes)
         .unwrap();
     let mut sources = RestoreSources {
@@ -390,7 +392,7 @@ fn test_save_state_metadata_and_header() {
 fn screenshot_preserves_the_complete_fixed_rectangle_for_each_standard() {
     for (standard, height) in [(VideoStandard::Pal, 568), (VideoStandard::Ntsc, 480)] {
         let mut machine = A500Machine::new(A500Config::standard_1mb(standard));
-        let frame = &mut machine.denise.frame_builder;
+        let frame = &mut machine.memory_bus.denise.frame_builder;
         assert_eq!([frame.width, frame.height], [720, height]);
         assert_eq!(frame.row_stride(), 720);
         for (y, row) in frame.frame_buffer_mut().chunks_exact_mut(720).enumerate() {
@@ -468,7 +470,7 @@ fn test_save_state_file_persistence() -> Result<(), String> {
 
     let rom = image("original.rom", patterned_bytes(ROM_BYTES, 25));
     machine.set_boot_overlay(false);
-    let memory = &mut machine.physical_memory;
+    let memory = &mut machine.memory_bus.memory;
     memory
         .write_bytes_debug(config::address_map::KICKSTART_BASE, &rom.bytes)
         .unwrap();
@@ -476,7 +478,7 @@ fn test_save_state_file_persistence() -> Result<(), String> {
     let slow = patterned_bytes(512 * 1024, 0xad);
     memory.write_bytes_debug(0, &chip).unwrap();
     memory.write_bytes_debug(0xc0_0000, &slow).unwrap();
-    let frame = &mut machine.denise.frame_builder;
+    let frame = &mut machine.memory_bus.denise.frame_builder;
     let full_frame: Vec<_> = (0..720 * 568)
         .map(|index| [0xa1b2_c3d4u32, 0x12e3_709f, 0xff20_4080][index % 3])
         .collect();
@@ -680,7 +682,8 @@ fn file_keeps_every_configured_bank_and_full_frame_through_restore_and_resave() 
                 bytes[..4].copy_from_slice(&marker);
                 bytes[size - 4..].copy_from_slice(&[0xfe, 0xdc, 0xba, 0x98]);
                 machine
-                    .physical_memory
+                    .memory_bus
+                    .memory
                     .write_bytes_debug(address, &bytes)
                     .unwrap();
                 bytes
@@ -693,7 +696,7 @@ fn file_keeps_every_configured_bank_and_full_frame_through_restore_and_resave() 
             pixels[720 * height] = 0xff0a_91c2;
             pixels[720 * 568 - 1] = 0xa1b2_c3d4;
         }
-        let frame = &mut machine.denise.frame_builder;
+        let frame = &mut machine.memory_bus.denise.frame_builder;
         *frame = frame.clone().map_storage(|_| pixels.clone().into());
         // Initialize a reused spare with different unused NTSC bytes. Capturing
         // midway through the following row must preserve both ends of storage.
@@ -982,15 +985,15 @@ fn invalid_current_fields_fail_both_file_readers() -> Result<(), String> {
 fn dma_registers_roundtrip_in_their_single_owner() {
     let mut machine = A500Machine::new(A500Config::bare_512k(VideoStandard::Pal));
     machine.cpu.state.set_stopped(true);
-    assert!(machine.agnus.set_dmacon(0x8300));
-    assert!(machine.agnus.set_bplcon0(0x2004));
-    assert!(machine.agnus.set_ddfstrt(0x0039));
-    assert!(machine.agnus.set_ddfstop(0x00d3));
+    assert!(machine.memory_bus.agnus.set_dmacon(0x8300));
+    assert!(machine.memory_bus.agnus.set_bplcon0(0x2004));
+    assert!(machine.memory_bus.agnus.set_ddfstrt(0x0039));
+    assert!(machine.memory_bus.agnus.set_ddfstop(0x00d3));
     for _ in 0..4 {
         machine.step_cck();
     }
-    assert_eq!(machine.agnus.read_dmaconr() & 0x07ff, 0x0300);
-    assert_eq!(machine.agnus.dma.planecount(), 2);
+    assert_eq!(machine.memory_bus.agnus.read_dmaconr() & 0x07ff, 0x0300);
+    assert_eq!(machine.memory_bus.agnus.dma.planecount(), 2);
     let saved = capture_synthetic(&machine);
     let json = serde_json::to_value(&saved).unwrap();
     for (name, value) in [
@@ -1016,35 +1019,49 @@ fn dma_registers_roundtrip_in_their_single_owner() {
 fn file_roundtrip_resumes_an_undelivered_rga_event() {
     let mut machine = A500Machine::new(A500Config::bare_512k(VideoStandard::Pal));
     machine.cpu.state.set_stopped(true);
-    machine.agnus.vpos = 100;
+    machine.memory_bus.agnus.vpos = 100;
     machine.step_cck();
     assert_eq!(
-        machine.denise.pins.incoming.as_ref().unwrap().rga_strobe,
+        machine
+            .memory_bus
+            .denise
+            .pins
+            .incoming
+            .as_ref()
+            .unwrap()
+            .rga_strobe,
         Some(config::custom_reg::denise::REGISTER_STRHOR)
     );
     let mut restored = A500Machine::new(A500Config::default());
     restored.load_state(&roundtrip_synthetic(&machine));
     assert_eq!(machine.save_state(), restored.save_state());
-    assert!(!restored.denise.sync.synchronized);
+    assert!(!restored.memory_bus.denise.sync.synchronized);
     for _ in 0..8 {
         machine.step_cck();
         restored.step_cck();
         assert_eq!(machine.save_state(), restored.save_state());
     }
-    assert!(restored.denise.sync.synchronized);
+    assert!(restored.memory_bus.denise.sync.synchronized);
 }
 
 #[test]
 fn file_roundtrip_rebuilds_sprite_comparisons_with_an_active_vertical_latch() {
     let mut machine = A500Machine::new(A500Config::bare_512k(VideoStandard::Pal));
     machine.cpu.state.set_stopped(true);
-    machine.agnus.vpos = 100;
-    machine.agnus.hpos = 20;
-    machine.agnus.dma.write_dmacon(0x8220);
-    machine.agnus.sprite_dma.set_position(0, 0x6440);
-    machine.agnus.sprite_dma.set_control(0, 0x6500);
+    machine.memory_bus.agnus.vpos = 100;
+    machine.memory_bus.agnus.hpos = 20;
+    machine.memory_bus.agnus.dma.write_dmacon(0x8220);
+    machine.memory_bus.agnus.sprite_dma.set_position(0, 0x6440);
+    machine.memory_bus.agnus.sprite_dma.set_control(0, 0x6500);
     machine.step_cck();
-    assert!(machine.agnus.sprite_dma.state().sprite_dma_active[0]);
+    assert!(
+        machine
+            .memory_bus
+            .agnus
+            .sprite_dma
+            .state()
+            .sprite_dma_active[0]
+    );
 
     let mut restored = A500Machine::new(A500Config::bare_512k(VideoStandard::Pal));
     restored.load_state(&roundtrip_synthetic(&machine));
@@ -1053,7 +1070,14 @@ fn file_roundtrip_rebuilds_sprite_comparisons_with_an_active_vertical_latch() {
         machine.step_cck();
         restored.step_cck();
     }
-    assert!(!machine.agnus.sprite_dma.state().sprite_dma_active[0]);
+    assert!(
+        !machine
+            .memory_bus
+            .agnus
+            .sprite_dma
+            .state()
+            .sprite_dma_active[0]
+    );
     assert_eq!(machine.save_state(), restored.save_state());
 }
 
@@ -1068,33 +1092,34 @@ fn file_roundtrip_resumes_a_partial_copper_instruction_after_a_denied_fetch() {
             .enumerate()
         {
             machine
-                .physical_memory
+                .memory_bus
+                .memory
                 .write_chip_byte_debug(((0) as u32).wrapping_add(offset as u32), byte);
         }
-        machine.agnus.dma.write_dmacon(0x8280);
-        machine.agnus.copper.set_dma_enabled(true);
-        machine.agnus.copper.restart_list1();
-        machine.agnus.hpos = 0x3F;
-        machine.agnus.vpos = 100;
+        machine.memory_bus.agnus.dma.write_dmacon(0x8280);
+        machine.memory_bus.agnus.copper.set_dma_enabled(true);
+        machine.memory_bus.agnus.copper.restart_list1();
+        machine.memory_bus.agnus.hpos = 0x3F;
+        machine.memory_bus.agnus.vpos = 100;
         machine.step_cck();
-        assert_eq!(machine.agnus.copper.cop_pc, 2);
-        assert_eq!(machine.agnus.pending_copper_write, None);
+        assert_eq!(machine.memory_bus.agnus.copper.cop_pc, 2);
+        assert_eq!(machine.memory_bus.agnus.pending_copper_write, None);
 
         // A four-plane hires fetch denies the second Copper word.
-        machine.agnus.dma.write_dmacon(0x8100);
-        machine.agnus.dma.set_bplcon0(0xC000);
+        machine.memory_bus.agnus.dma.write_dmacon(0x8100);
+        machine.memory_bus.agnus.dma.set_bplcon0(0xC000);
         machine.step_cck();
-        assert_eq!(machine.agnus.copper.cop_pc, 2);
+        assert_eq!(machine.memory_bus.agnus.copper.cop_pc, 2);
         let mut restored = A500Machine::new(A500Config::default());
         restored.load_state(&roundtrip_synthetic(&machine));
-        machine.agnus.dma.write_dmacon(0x0100);
-        restored.agnus.dma.write_dmacon(0x0100);
+        machine.memory_bus.agnus.dma.write_dmacon(0x0100);
+        restored.memory_bus.agnus.dma.write_dmacon(0x0100);
         for _ in 0..12 {
             machine.step_cck();
             restored.step_cck();
             assert_eq!(machine.save_state(), restored.save_state());
         }
-        assert_eq!(restored.denise.color[0], 0x0F00);
+        assert_eq!(restored.memory_bus.denise.color[0], 0x0F00);
     }
 }
 
@@ -1103,9 +1128,9 @@ fn file_roundtrip_resumes_blitter_source_carry_and_pending_destination() {
     for standard in [VideoStandard::Pal, VideoStandard::Ntsc] {
         let mut machine = A500Machine::new(A500Config::bare_512k(standard));
         machine.cpu.state.set_stopped(true);
-        machine.agnus.hpos = 0x3f;
-        machine.agnus.dma.write_dmacon(0x8640);
-        let b = &mut machine.agnus.blitter;
+        machine.memory_bus.agnus.hpos = 0x3f;
+        machine.memory_bus.agnus.dma.write_dmacon(0x8640);
+        let b = &mut machine.memory_bus.agnus.blitter;
         b.bltcon0 = 0x49f0;
         b.bltafwm = 0xffff;
         b.bltalwm = 0xffff;
@@ -1114,15 +1139,16 @@ fn file_roundtrip_resumes_blitter_source_carry_and_pending_destination() {
         b.trigger_blit(0x0042);
         for (offset, byte) in [0x12, 0x34, 0x56, 0x78].iter().copied().enumerate() {
             machine
-                .physical_memory
+                .memory_bus
+                .memory
                 .write_chip_byte_debug(((0) as u32).wrapping_add(offset as u32), byte);
         }
         for _ in 0..4 {
             machine.step_cck();
         }
-        assert_eq!(machine.agnus.blitter.bltapt, 4);
-        assert_eq!(machine.agnus.blitter.bltdpt, 16);
-        assert!(machine.agnus.blitter.is_busy);
+        assert_eq!(machine.memory_bus.agnus.blitter.bltapt, 4);
+        assert_eq!(machine.memory_bus.agnus.blitter.bltdpt, 16);
+        assert!(machine.memory_bus.agnus.blitter.is_busy);
         let mut restored = A500Machine::new(A500Config::default());
         restored.load_state(&roundtrip_synthetic(&machine));
         for _ in 0..8 {
@@ -1133,13 +1159,14 @@ fn file_roundtrip_resumes_blitter_source_carry_and_pending_destination() {
         assert_eq!(
             &(16..20)
                 .map(|address| restored
-                    .physical_memory
+                    .memory_bus
+                    .memory
                     .read_chip_byte_debug(address as u32))
                 .collect::<Vec<_>>(),
             &[0x01, 0x23, 0x45, 0x67]
         );
-        assert!(!restored.agnus.blitter.is_busy);
-        assert_ne!(restored.paula.interrupts.intreq & 0x0040, 0);
+        assert!(!restored.memory_bus.agnus.blitter.is_busy);
+        assert_ne!(restored.memory_bus.paula.interrupts.intreq & 0x0040, 0);
     }
 }
 
@@ -1150,7 +1177,8 @@ fn file_roundtrip_preserves_drawn_pixels_and_resumes_active_display() {
     machine.set_boot_overlay(false);
     for (offset, byte) in program.iter().copied().enumerate() {
         machine
-            .physical_memory
+            .memory_bus
+            .memory
             .write_chip_byte_debug(0x1000 + offset as u32, byte);
     }
     machine.cpu.state.set_sr(0x2700);
@@ -1160,24 +1188,29 @@ fn file_roundtrip_preserves_drawn_pixels_and_resumes_active_display() {
     }
     for _ in 0..(313 * 228) {
         machine.step_cck();
-        if machine.agnus.vpos == 120 && machine.agnus.hpos == 100 {
+        if machine.memory_bus.agnus.vpos == 120 && machine.memory_bus.agnus.hpos == 100 {
             break;
         }
     }
-    assert_eq!((machine.agnus.vpos, machine.agnus.hpos), (120, 100));
+    assert_eq!(
+        (machine.memory_bus.agnus.vpos, machine.memory_bus.agnus.hpos),
+        (120, 100)
+    );
     let row = (120 - 28) * 2;
     let not_yet_drawn = (360..440)
-        .map(|x| machine.denise.frame_builder.get_pixel(x, row))
+        .map(|x| machine.memory_bus.denise.frame_builder.get_pixel(x, row))
         .collect::<Vec<_>>();
     assert_ne!(
         machine
+            .memory_bus
             .denise
             .frame_builder
             .get_pixel(300 - 196, (100 - 28) * 2),
         0xff000000
     );
-    assert!(machine.denise.bpl_armed);
+    assert!(machine.memory_bus.denise.bpl_armed);
     assert!(machine
+        .memory_bus
         .denise
         .pipeline_pixels_valid
         .iter()
@@ -1185,19 +1218,27 @@ fn file_roundtrip_preserves_drawn_pixels_and_resumes_active_display() {
     let mut restored = A500Machine::new(A500Config::default());
     restored.load_state(&roundtrip_synthetic(&machine));
     assert!(restored.save_state() == machine.save_state());
-    assert_eq!(machine.denise.frame_builder, restored.denise.frame_builder);
+    assert_eq!(
+        machine.memory_bus.denise.frame_builder,
+        restored.memory_bus.denise.frame_builder
+    );
     for _ in 0..64 {
         machine.step_cck();
         restored.step_cck();
-        assert_eq!(machine.denise, restored.denise);
-        assert_eq!(machine.agnus, restored.agnus);
+        assert_eq!(machine.memory_bus.denise, restored.memory_bus.denise);
+        assert_eq!(machine.memory_bus.agnus, restored.memory_bus.agnus);
     }
     assert_ne!(
-        restored.denise.frame_builder.get_pixel(600 - 196, row),
+        restored
+            .memory_bus
+            .denise
+            .frame_builder
+            .get_pixel(600 - 196, row),
         0xff000000
     );
     assert!(
         (360..440).zip(not_yet_drawn).any(|(x, old)| restored
+            .memory_bus
             .denise
             .frame_builder
             .get_pixel(x, row)
@@ -1212,7 +1253,7 @@ fn file_roundtrip_preserves_drawn_pixels_and_resumes_active_display() {
 #[test]
 fn file_roundtrip_resumes_uart_transmit_and_partial_receive_shifters() {
     let mut machine = A500Machine::new(A500Config::default());
-    let serial = &mut machine.paula.serial_port;
+    let serial = &mut machine.memory_bus.paula.serial_port;
     serial.write_serper(3);
     serial.write_serdat(0x0155);
     // Start bit and three data bits of $A6, with the transmitter running too.
@@ -1226,23 +1267,35 @@ fn file_roundtrip_resumes_uart_transmit_and_partial_receive_shifters() {
     let mut received = 0;
     for high in [false, false, true, false, true, true] {
         for _ in 0..4 {
-            let request = machine.paula.serial_port.step_cck(high, false);
+            let request = machine.memory_bus.paula.serial_port.step_cck(high, false);
             received |= request;
-            assert_eq!(restored.paula.serial_port.step_cck(high, false), request);
-            assert_eq!(machine.paula.serial_port, restored.paula.serial_port);
+            assert_eq!(
+                restored.memory_bus.paula.serial_port.step_cck(high, false),
+                request
+            );
+            assert_eq!(
+                machine.memory_bus.paula.serial_port,
+                restored.memory_bus.paula.serial_port
+            );
         }
     }
     assert_eq!(received & 0x0800, 0x0800);
     assert_eq!(
-        restored.paula.serial_port.read_status(true) & 0x03ff,
+        restored.memory_bus.paula.serial_port.read_status(true) & 0x03ff,
         0x01a6
     );
     // The first CCK loaded TX; finish the final stop-bit interval as well.
-    assert_eq!(machine.paula.serial_port.step_cck(true, true), 0);
-    assert_eq!(restored.paula.serial_port.step_cck(true, true), 0);
-    assert_eq!(machine.paula.serial_port, restored.paula.serial_port);
+    assert_eq!(machine.memory_bus.paula.serial_port.step_cck(true, true), 0);
     assert_eq!(
-        restored.paula.serial_port.read_status(true) & 0x3000,
+        restored.memory_bus.paula.serial_port.step_cck(true, true),
+        0
+    );
+    assert_eq!(
+        machine.memory_bus.paula.serial_port,
+        restored.memory_bus.paula.serial_port
+    );
+    assert_eq!(
+        restored.memory_bus.paula.serial_port.read_status(true) & 0x3000,
         0x3000
     );
 }
@@ -1250,53 +1303,56 @@ fn file_roundtrip_resumes_uart_transmit_and_partial_receive_shifters() {
 #[test]
 fn file_roundtrip_resumes_cia_serial_bits_timer_outputs_and_pc_pulses() {
     let mut machine = A500Machine::new(A500Config::default());
-    machine.cia_a.ta_latch = 1;
-    machine.cia_a.ta_counter = 1;
-    assert!(machine.cia_a.set_cra(0x47));
+    machine.memory_bus.cia_a.ta_latch = 1;
+    machine.memory_bus.cia_a.ta_counter = 1;
+    assert!(machine.memory_bus.cia_a.set_cra(0x47));
     for _ in 0..2 {
-        machine.cia_a.step_cck();
+        machine.memory_bus.cia_a.step_cck();
     }
-    assert!(machine.cia_a.set_sdr(0xa6));
+    assert!(machine.memory_bus.cia_a.set_sdr(0xa6));
     for _ in 0..33 {
-        machine.cia_a.step_cck();
+        machine.memory_bus.cia_a.step_cck();
     }
     // Three bits received and a Port B access still in the PC pipeline.
     for high in [true, false, true] {
-        machine.cia_b.receive_serial_pins(high, false);
-        machine.cia_b.step_cck();
-        machine.cia_b.receive_serial_pins(high, true);
-        machine.cia_b.step_cck();
+        machine.memory_bus.cia_b.receive_serial_pins(high, false);
+        machine.memory_bus.cia_b.step_cck();
+        machine.memory_bus.cia_b.receive_serial_pins(high, true);
+        machine.memory_bus.cia_b.step_cck();
     }
-    machine.cia_b.prb();
+    machine.memory_bus.cia_b.prb();
     let mut restored = A500Machine::new(A500Config::default());
     restored.load_state(&roundtrip_synthetic(&machine));
     for high in [false, false, true, true, false] {
         for cnt in [false, true] {
-            for chip in [&mut machine.cia_b, &mut restored.cia_b] {
+            for chip in [
+                &mut machine.memory_bus.cia_b,
+                &mut restored.memory_bus.cia_b,
+            ] {
                 chip.receive_serial_pins(high, cnt);
                 chip.step_cck();
             }
-            assert_eq!(machine.cia_b, restored.cia_b);
+            assert_eq!(machine.memory_bus.cia_b, restored.memory_bus.cia_b);
         }
     }
-    assert_eq!(restored.cia_b.sdr(), 0xa6);
-    assert_eq!(restored.cia_b.icr() & 8, 8);
+    assert_eq!(restored.memory_bus.cia_b.sdr(), 0xa6);
+    assert_eq!(restored.memory_bus.cia_b.icr() & 8, 8);
     for _ in 0..200 {
-        machine.cia_a.step_cck();
-        restored.cia_a.step_cck();
-        assert_eq!(machine.cia_a, restored.cia_a);
+        machine.memory_bus.cia_a.step_cck();
+        restored.memory_bus.cia_a.step_cck();
+        assert_eq!(machine.memory_bus.cia_a, restored.memory_bus.cia_a);
     }
-    assert_eq!(restored.cia_a.icr() & 8, 8);
-    restored.cia_a.reset();
-    assert!(restored.cia_a.pins.sp_output_high);
-    assert!(restored.cia_a.pins.cnt_output_high);
-    assert!(restored.cia_a.pins.pc_high);
+    assert_eq!(restored.memory_bus.cia_a.icr() & 8, 8);
+    restored.memory_bus.cia_a.reset();
+    assert!(restored.memory_bus.cia_a.pins.sp_output_high);
+    assert!(restored.memory_bus.cia_a.pins.cnt_output_high);
+    assert!(restored.memory_bus.cia_a.pins.pc_high);
 }
 
 #[test]
 fn file_roundtrip_resumes_disk_write_fifo_and_partial_bit_cell() {
     let mut machine = A500Machine::new(A500Config::default());
-    let paula = &mut machine.paula;
+    let paula = &mut machine.memory_bus.paula;
     assert!(paula.set_dmacon(0x8210));
     assert!(paula.set_adkcon(0x8100));
     assert!(paula.set_dsklen(0xc003));
@@ -1316,19 +1372,22 @@ fn file_roundtrip_resumes_disk_write_fifo_and_partial_bit_cell() {
     restored.load_state(&roundtrip_synthetic(&machine));
     let mut transitions = 0;
     for _ in 0..350 {
-        machine.paula.step_cck();
-        restored.paula.step_cck();
-        assert_eq!(machine.paula, restored.paula);
-        transitions += usize::from(!restored.paula.pins.disk_write_high);
+        machine.memory_bus.paula.step_cck();
+        restored.memory_bus.paula.step_cck();
+        assert_eq!(machine.memory_bus.paula, restored.memory_bus.paula);
+        transitions += usize::from(!restored.memory_bus.paula.pins.disk_write_high);
     }
     assert_eq!(
         transitions, 24,
         "26 set bits minus two emitted before the snapshot"
     );
-    assert_eq!(restored.paula.disk.buffered_words(), 0);
-    assert!(!restored.paula.pins.disk_write_enable);
-    restored.paula.reset();
-    assert_eq!(restored.paula, machine_loop::paula::Paula::default());
+    assert_eq!(restored.memory_bus.paula.disk.buffered_words(), 0);
+    assert!(!restored.memory_bus.paula.pins.disk_write_enable);
+    restored.memory_bus.paula.reset();
+    assert_eq!(
+        restored.memory_bus.paula,
+        machine_loop::paula::Paula::default()
+    );
 }
 
 #[test]
@@ -1500,7 +1559,7 @@ fn only_full_memory_restores_a_guest_pulse_in_the_track_gap() {
 #[test]
 fn malformed_mutation_queue_is_a_load_error_without_defaulting_or_runtime_overflow() {
     let mut machine = A500Machine::new(A500Config::default());
-    assert!(machine.paula.set_audper(0, 0x1234));
+    assert!(machine.memory_bus.paula.set_audper(0, 0x1234));
     let before = machine.save_state();
     let original = serde_json::to_value(capture_synthetic(&machine)).unwrap();
     let mut wrong_type = original.clone();
@@ -1518,6 +1577,6 @@ fn malformed_mutation_queue_is_a_load_error_without_defaulting_or_runtime_overfl
         loaded.unwrap(),
         Err(SaveStateError::DeserializationFailed(_))
     ));
-    assert_eq!(machine.paula.mutations.len(), 1);
+    assert_eq!(machine.memory_bus.paula.mutations.len(), 1);
     assert_eq!(machine.save_state(), before);
 }

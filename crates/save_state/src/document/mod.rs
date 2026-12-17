@@ -13,9 +13,7 @@ use machine_loop::denise::{
     frame_builder::{FrameBuilder, FRAME_BUFFER_CAPACITY},
     Denise,
 };
-use machine_loop::physical_memory::{
-    PhysicalMemory, CHIP_RAM_SIZE_512K, MAX_FAST_RAM_SIZE, SLOW_RAM_SIZE,
-};
+use machine_loop::memory_bus::{MemoryState, CHIP_RAM_SIZE_512K, MAX_FAST_RAM_SIZE, SLOW_RAM_SIZE};
 use machine_loop::{A500Machine, A500State};
 use references::RomReference;
 pub use references::SavedDrive;
@@ -86,7 +84,7 @@ pub fn replace_description(bytes: &[u8], text: &str) -> Result<Vec<u8>, SaveStat
     serde_json::to_vec(&document).map_err(serialization_error)
 }
 
-type FileMemory = PhysicalMemory<
+type FileMemory = MemoryState<
     Bytes<CHIP_RAM_SIZE_512K>,
     Optional<Bytes<SLOW_RAM_SIZE>>,
     Optional<Bytes<MAX_FAST_RAM_SIZE>>,
@@ -167,7 +165,7 @@ impl std::error::Error for SaveStateError {}
 impl SaveState {
     /// Captures a preview and current guest state using validated source metadata.
     pub fn capture(machine: &A500Machine, sources: &MediaSources) -> Result<Self, SaveStateError> {
-        let display = machine.denise.clone();
+        let display = machine.memory_bus.denise.clone();
         let frame = &display.frame_builder;
         let screenshot_png = encode_screenshot_png(
             &frame.frame_buffer(),
@@ -176,11 +174,11 @@ impl SaveState {
             frame.row_stride(),
         );
         let rom = RomReference::capture(
-            machine.physical_memory.kickstart_rom(),
+            machine.memory_bus.memory.kickstart_rom(),
             sources.rom.as_ref(),
         )?;
         let floppy = capture_floppy(machine, sources)?;
-        let memory = machine.physical_memory.clone().map_storage(
+        let memory = machine.memory_bus.memory.clone().map_storage(
             Bytes,
             |bank| Optional(bank.map(Bytes)),
             |bank| Optional(bank.map(Bytes)),

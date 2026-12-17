@@ -1,6 +1,6 @@
 ---
 title: "Physical Memory"
-aliases: ["Amiga 500 Physical Memory", "PhysicalMemory", "Memory Bank Map"]
+aliases: ["Amiga 500 Physical Memory", "MemoryState", "Memory Bank Map"]
 tags: ["amiga", "design", "physical_memory", "chip_ram", "memory_map"]
 category: "Design"
 subsystem: "physical_memory"
@@ -9,23 +9,23 @@ created: 2026-10-12
 updated: 2026-12-16
 related: ["[General Architecture.md](General%20Architecture.md)", "[MemoryBus.md](MemoryBus.md)", "[Configuration.md](Configuration.md)", "[Machine Loop.md](Machine%20Loop.md)", "[DMA.md](DMA.md)", "[RTC.md](RTC.md)", "[Platform Quirks and Invariants Catalog.md](Platform%20Quirks%20and%20Invariants%20Catalog.md)"]
 tracked_paths:
-  - "crates/physical_memory"
+  - "crates/memory_bus"
 ---
 # Physical Memory
 
-The [physical-memory component, `PhysicalMemory`](../../../crates/physical_memory/src/physical_memory.rs),
+The [physical-memory component, `MemoryState`](../../../crates/memory_bus/src/memory_state.rs),
 owns the Amiga 500's RAM and Kickstart ROM buffers, the saved boot overlay
 level and the current CPU memory-contention flag. It provides byte and big-endian word storage
 operations.
 
-The [machine loop](Machine%20Loop.md) owns the storage component and coordinates
-its use by the CPU and Agnus. The [motherboard router](MemoryBus.md) handles
-live CIA, RTC, and custom-register access. Physical memory holds no direct
-device references.
+The [motherboard bus](MemoryBus.md) owns the live copy of these buffers
+alongside its bank table and devices. The [machine loop](Machine%20Loop.md)
+coordinates access by the CPU and Agnus. The stored memory values can also
+be captured for inspection and save states.
 
 ## Installed storage and address decoding
 
-The [preset definitions](../../../crates/physical_memory/src/presets.rs)
+The [preset definitions](../../../crates/memory_bus/src/presets.rs)
 assign the 256 banks of 64 KiB for each [configuration](Configuration.md).
 The [live board map](MemoryBus.md#a-cpu-access-through-the-router) uses
 these assignments to bind each CPU transfer to a device or storage
@@ -39,12 +39,12 @@ and leaves the live devices untouched.
 | `$080000-$1FFFFF` | Open bus; the current presets do not install extended Chip RAM. |
 | `$200000-$5FFFFF` | 4 MB Fast RAM only in `ExpandedPowerUser`; open bus otherwise. No Chip RAM contention check. |
 | `$600000-$9FFFFF` | Open bus in the current presets. |
-| `$A00000-$BFFFFF` | CIA classification for direct physical-memory access; `MemoryBus` decodes the live CIA byte lanes. |
+| `$A00000-$BFFFFF` | CIA classification for direct physical-memory access; `MachineBus` decodes the live CIA byte lanes. |
 | `$C00000-$C7FFFF` | 512 KB Slow RAM in `Standard1Mb` and `ExpandedPowerUser`; open bus in `Bare512k`. |
 | `$C80000-$DBFFFF` | Open bus. |
-| `$DC0000-$DCFFFF` | RTC classification when installed, otherwise open bus. `MemoryBus` routes only `$DC0000-$DC003F` to the live [RTC](RTC.md). |
+| `$DC0000-$DCFFFF` | RTC classification when installed, otherwise open bus. `MachineBus` routes only `$DC0000-$DC003F` to the live [RTC](RTC.md). |
 | `$DD0000-$DDFFFF` | Open bus. |
-| `$DE0000-$DFFFFF` | Custom-chip classification; `MemoryBus` routes the live register bank. |
+| `$DE0000-$DFFFFF` | Custom-chip classification; `MachineBus` routes the live register bank. |
 | `$E00000-$F7FFFF` | Open bus; expansion and diagnostic ROM regions are not installed by these presets. |
 | `$F80000-$FFFFFF` | Kickstart ROM. The fixed 256 KiB image repeats across this 512 KiB window. CPU writes do not modify ROM. |
 
@@ -67,7 +67,7 @@ reset vectors at `$000000` and `$000004` from ROM.
 Until a queued CIA-A `PRA` or `DDRA` write commits, the previous overlay
 mapping stays in effect. On commitment, CIA-A reports a generic port change
 and the [machine loop](Machine%20Loop.md) passes it through the motherboard
-router. [`MemoryBus`](MemoryBus.md#cia-and-boot-overlay) applies the PA0 level in
+router. [`MachineBus`](MemoryBus.md#cia-and-boot-overlay) applies the PA0 level in
 that same phase, with no extra propagation stage. The pull-up keeps PA0 high
 when it is an input. A high OVL level selects Kickstart ROM, and a low level
 selects Chip RAM.
@@ -112,7 +112,7 @@ Before the CPU step, the machine loop copies Agnus's arbitration result
 into `chip_ram_blocked`. While the flag is set, the Chip RAM and installed
 Slow RAM handlers return `BusResult::WaitState`. The CPU keeps its bus
 micro-step pending until a later grant. Fast RAM, ROM, and open-bus handlers
-work independently of the flag. `PhysicalMemory` enforces the result it
+work independently of the flag. `MemoryState` enforces the result it
 receives. The DMA specification defines who owns the slot, and
 machine-coordinated DMA bypasses this CPU wait state through direct Chip RAM
 word operations. [Machine loop](Machine%20Loop.md) and [DMA](DMA.md)
@@ -142,7 +142,7 @@ to inspect live peripheral registers.
 ## References
 
 - [Amiga Hardware Reference Manual: Appendix D](../Reference/Hardware%20Reference%20Manual/12%20-%20Appendix%20D%20-%20System%20Memory%20Map.md): Hardware address reservations and expansion ranges against which the implemented presets can be compared.
-- [`physical_memory.rs`](../../../crates/physical_memory/src/physical_memory.rs): Storage ownership, overlay and reset transitions, DMA access, and debug entry points.
-- [`presets.rs`](../../../crates/physical_memory/src/presets.rs) and [`map.rs`](../../../crates/physical_memory/src/map.rs): Exact installed bank ranges and byte/word handler behavior.
+- [`memory_state.rs`](../../../crates/memory_bus/src/memory_state.rs): Storage ownership, overlay and reset transitions, DMA access, and debug entry points.
+- [`presets.rs`](../../../crates/memory_bus/src/presets.rs) and [`storage_banks.rs`](../../../crates/memory_bus/src/storage_banks.rs): Exact installed bank ranges and byte/word handler behavior.
 - [`memory_bus.rs`](../../../crates/memory_bus/src/memory_bus.rs): Production CPU routing for CIA, RTC, and custom registers and the CIA-A overlay control.
-- [`test_physical_memory_bus_and_overlay.rs`](../../../crates/physical_memory/tests/test_physical_memory_bus_and_overlay.rs) and [`test_map.rs`](../../../crates/physical_memory/tests/test_map.rs): Component checks for overlay, contention, RAM access, ROM mapping, and unmapped values.
+- [`test_physical_memory_bus_and_overlay.rs`](../../../crates/memory_bus/tests/test_physical_memory_bus_and_overlay.rs) and [`test_map.rs`](../../../crates/memory_bus/tests/test_map.rs): Component checks for overlay, contention, RAM access, ROM mapping, and unmapped values.

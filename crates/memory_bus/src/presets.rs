@@ -3,8 +3,8 @@
 //! Maps physical address space topologies for Bare 512 KB, Standard 1 MB (+ Slow RAM + RTC),
 //! and Expanded Power User (1 MB + 4 MB Fast RAM + RTC) configurations at compile time.
 
-use super::map::{
-    BankHandler, CHIP_RAM_HANDLER, CIA_HANDLER, CUSTOM_CHIPS_HANDLER, FAST_RAM_HANDLER,
+use crate::storage_banks::{
+    StorageBank, CHIP_RAM_HANDLER, CIA_HANDLER, CUSTOM_CHIPS_HANDLER, FAST_RAM_HANDLER,
     KICKSTART_ROM_HANDLER, OPEN_BUS_HANDLER, RTC_HANDLER, SLOW_RAM_HANDLER,
 };
 use config::address_map::{CIA_BANK_FIRST, CIA_BANK_LAST, CUSTOM_BANK_FIRST, CUSTOM_BANK_LAST};
@@ -15,7 +15,7 @@ const RTC_BANK: usize = 0xDC;
 /// Precalculates the 256-entry 64 KB memory bank dispatch table for a given preset at compile time
 pub const fn build_preset_bank_map(
     preset: A500Preset,
-) -> [BankHandler; config::address_map::MEMORY_BANK_COUNT] {
+) -> [StorageBank; config::address_map::MEMORY_BANK_COUNT] {
     let mut map = [OPEN_BUS_HANDLER; config::address_map::MEMORY_BANK_COUNT];
 
     // 1. Chip RAM: 512 KB occupies banks 0x00..=0x07 (8 banks of 64 KB)
@@ -79,21 +79,21 @@ pub const fn build_preset_bank_map(
 }
 
 /// Static compile-time bank dispatch table for Preset 1 (Bare Stock 512 KB)
-pub static BANK_MAP_BARE: [BankHandler; config::address_map::MEMORY_BANK_COUNT] =
+pub static BANK_MAP_BARE: [StorageBank; config::address_map::MEMORY_BANK_COUNT] =
     build_preset_bank_map(A500Preset::Bare512k);
 
 /// Static compile-time bank dispatch table for Preset 2 (Standard 1 MB + RTC)
-pub static BANK_MAP_STANDARD: [BankHandler; config::address_map::MEMORY_BANK_COUNT] =
+pub static BANK_MAP_STANDARD: [StorageBank; config::address_map::MEMORY_BANK_COUNT] =
     build_preset_bank_map(A500Preset::Standard1Mb);
 
 /// Static compile-time bank dispatch table for Preset 3 (Expanded Power User: 1 MB + 4 MB Fast + RTC)
-pub static BANK_MAP_EXPANDED: [BankHandler; config::address_map::MEMORY_BANK_COUNT] =
+pub static BANK_MAP_EXPANDED: [StorageBank; config::address_map::MEMORY_BANK_COUNT] =
     build_preset_bank_map(A500Preset::ExpandedPowerUser);
 
 /// Returns a reference to the static compile-time bank dispatch table for the given preset
 pub const fn get_preset_bank_map(
     preset: A500Preset,
-) -> &'static [BankHandler; config::address_map::MEMORY_BANK_COUNT] {
+) -> &'static [StorageBank; config::address_map::MEMORY_BANK_COUNT] {
     match preset {
         A500Preset::Bare512k => &BANK_MAP_BARE,
         A500Preset::Standard1Mb => &BANK_MAP_STANDARD,
@@ -104,6 +104,6 @@ pub const fn get_preset_bank_map(
 /// Returns the 256-entry 64 KB memory bank dispatch table based on active configuration
 pub fn build_bank_map(
     config: &A500Config,
-) -> [BankHandler; config::address_map::MEMORY_BANK_COUNT] {
+) -> [StorageBank; config::address_map::MEMORY_BANK_COUNT] {
     *get_preset_bank_map(config.active_preset())
 }

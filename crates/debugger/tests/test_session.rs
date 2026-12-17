@@ -62,7 +62,8 @@ fn test_debugger_session_full_lifecycle() {
     assert!(!session.machine.running);
     assert!(session
         .machine
-        .physical_memory
+        .memory_bus
+        .memory
         .is_low_memory_overlay_active());
 
     // Cold reset
@@ -72,7 +73,8 @@ fn test_debugger_session_full_lifecycle() {
     assert_eq!(session.studio.debugger.trace.len(), 0);
     assert!(session
         .machine
-        .physical_memory
+        .memory_bus
+        .memory
         .is_low_memory_overlay_active());
 }
 
@@ -99,7 +101,7 @@ fn test_session_traces_unsigned_compare_and_exchange_and_stops_before_sentinel()
         session.load_binary(0x1000, &code, true).unwrap();
         session.machine.cpu.state.set_a_long(0, DATA_ADDRESS);
         session.machine.cpu.state.set_d_long(2, INITIAL_D2);
-        let memory = &mut session.machine.physical_memory;
+        let memory = &mut session.machine.memory_bus.memory;
         memory.write_word_debug(DATA_ADDRESS, input[0]);
         memory.write_word_debug(DATA_ADDRESS + 2, input[1]);
 
@@ -159,7 +161,8 @@ fn test_debugger_session_reset_and_overlay_lifecycle() {
     // Default session creation begins with cold reset -> overlay active
     assert!(session
         .machine
-        .physical_memory
+        .memory_bus
+        .memory
         .is_low_memory_overlay_active());
 
     // Loading binary via inject_binary().unwrap() disengages boot overlay for synthetic test execution
@@ -167,28 +170,32 @@ fn test_debugger_session_reset_and_overlay_lifecycle() {
     session.load_binary(0x001000, &code, true).unwrap();
     assert!(!session
         .machine
-        .physical_memory
+        .memory_bus
+        .memory
         .is_low_memory_overlay_active());
 
     // Warm reset re-engages overlay per hardware reality
     session.reset_warm();
     assert!(session
         .machine
-        .physical_memory
+        .memory_bus
+        .memory
         .is_low_memory_overlay_active());
 
     // Loading another binary disengages overlay again
     session.load_binary(0x001000, &code, true).unwrap();
     assert!(!session
         .machine
-        .physical_memory
+        .memory_bus
+        .memory
         .is_low_memory_overlay_active());
 
     // Cold reset re-engages overlay per hardware reality
     session.reset();
     assert!(session
         .machine
-        .physical_memory
+        .memory_bus
+        .memory
         .is_low_memory_overlay_active());
 }
 

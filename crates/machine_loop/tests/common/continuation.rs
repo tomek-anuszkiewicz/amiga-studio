@@ -32,7 +32,8 @@ pub fn rom_machine(code: &[u16]) -> A500Machine {
         rom[0x1000 + index * 2..0x1002 + index * 2].copy_from_slice(&word.to_be_bytes());
     }
     machine
-        .physical_memory
+        .memory_bus
+        .memory
         .write_bytes_debug(0xF80000, &rom)
         .unwrap();
     machine.reset();
@@ -56,7 +57,7 @@ pub fn retire(machine: &mut A500Machine, next_pc: u32) {
 }
 
 pub fn assert_boot_entry(machine: &A500Machine) {
-    assert!(machine.physical_memory.is_low_memory_overlay_active());
+    assert!(machine.memory_bus.memory.is_low_memory_overlay_active());
     assert_eq!(machine.cck, 0);
     assert_eq!(machine.cpu.cycle_counter(), 0);
     assert_eq!(machine.cpu.state.sr(), 0x2700);
@@ -87,12 +88,12 @@ pub fn execute_boot(machine: &mut A500Machine) {
         assert_eq!(machine.cpu.state.a_long(7), BOOT_SSP);
         if next_pc >= BOOT_PC + 8 {
             assert_eq!(
-                &machine.physical_memory.slow_ram.as_ref().unwrap()[RAM_MARKER..RAM_MARKER + 2],
+                &machine.memory_bus.memory.slow_ram.as_ref().unwrap()[RAM_MARKER..RAM_MARKER + 2],
                 &[0, 42]
             );
         }
         if next_pc >= BOOT_PC + 18 {
-            assert_eq!(machine.denise.color[0], COLOR_MARKER);
+            assert_eq!(machine.memory_bus.denise.color[0], COLOR_MARKER);
         }
     }
     assert_eq!(machine.cpu.state.d_long(0), 43);
@@ -100,7 +101,7 @@ pub fn execute_boot(machine: &mut A500Machine) {
     // A second reset would clear COLOR00 even if the CPU kept progressing.
     for _ in 0..8 {
         retire(machine, BOOT_PC + 22);
-        assert_eq!(machine.denise.color[0], COLOR_MARKER);
+        assert_eq!(machine.memory_bus.denise.color[0], COLOR_MARKER);
         assert_eq!(machine.cpu.state.d_long(0), 43);
     }
 }

@@ -157,10 +157,10 @@ impl Playback {
             // A stalled host may catch up at most one presentation interval.
             deadline = deadline.max(now - presentation_period);
         }
-        let frame = machine.denise.frame_builder.frame_number;
-        if self.field_span == 0 && !machine.denise.sync.field_started() {
+        let frame = machine.memory_bus.denise.frame_builder.frame_number;
+        if self.field_span == 0 && !machine.memory_bus.denise.sync.field_started() {
             // Start the input schedule at the receiver origin when synchronization allows it.
-            let limit = machine.agnus.field_ccks() / DELIVERIES_PER_FIELD;
+            let limit = machine.memory_bus.agnus.field_ccks() / DELIVERIES_PER_FIELD;
             let Some(alignment_ccks) = machine.advance_to_receiver_field_start(limit, &mut advance)
             else {
                 self.reset_timing();
@@ -176,7 +176,7 @@ impl Playback {
             self.delivery_index = 0;
         }
         if self.delivery_index == 0 {
-            self.field_span = machine.agnus.field_ccks();
+            self.field_span = machine.memory_bus.agnus.field_ccks();
             self.field_origin = cck;
         }
         if self.delivery_index < DELIVERIES_PER_FIELD {
@@ -202,6 +202,7 @@ impl Playback {
             return true;
         }
         let fields = machine
+            .memory_bus
             .denise
             .frame_builder
             .frame_number

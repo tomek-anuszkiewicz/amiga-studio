@@ -103,7 +103,7 @@ fn record_ram_digests(
     digests: &mut CaptureDigests,
     [chip_name, slow_name]: [&'static str; 2],
 ) {
-    let (chip, slow, _, _) = machine.physical_memory.storage();
+    let (chip, slow, _, _) = machine.memory_bus.memory.storage();
     let slow = slow.as_deref().expect("Missing slow RAM");
     assert_eq!((chip.len(), slow.len()), (RAM_BYTES, RAM_BYTES));
     digests.insert(chip_name, CaptureDigest::from_bytes(chip));
@@ -111,7 +111,7 @@ fn record_ram_digests(
 }
 
 fn frame_rgb(machine: &A500Machine) -> Vec<u8> {
-    let frame = &machine.denise.frame_builder;
+    let frame = &machine.memory_bus.denise.frame_builder;
     assert_eq!(
         (frame.width as usize, frame.height as usize),
         (WIDTH, HEIGHT)
@@ -143,24 +143,29 @@ fn capture(machine: &mut A500Machine, dir: &Path, title_fields_after_read: u32) 
     let mut read_number = 0u16;
     let mut game_end = None;
     let mut firmware_seen = false;
-    let mut last_field = machine.denise.frame_builder.frame_number;
+    let mut last_field = machine.memory_bus.denise.frame_builder.frame_number;
     let limit = u64::from(VideoStandard::Pal.color_clock_hz()) * 48;
 
     while machine.cck < limit {
-        let address = machine.agnus.dskpt;
-        let source = machine.paula.disk_dma_word();
-        let armed = machine.paula.dma_armed;
+        let address = machine.memory_bus.agnus.dskpt;
+        let source = machine.memory_bus.paula.disk_dma_word();
+        let armed = machine.memory_bus.paula.dma_armed;
         let instruction = machine.cpu.state.instruction_pc();
         machine.step_cck();
 
         if let Some(value) = source {
-            let read_slot = machine.agnus.hpos.checked_sub(dmal::FIRST_DISK_TRANSFER);
+            let read_slot = machine
+                .memory_bus
+                .agnus
+                .hpos
+                .checked_sub(dmal::FIRST_DISK_TRANSFER);
             let valid_slot = read_slot.is_some_and(|slot| {
                 slot < dmal::PAIR_BITS * dmal::DISK_SLOT_COUNT as u16
                     && slot % dmal::PAIR_BITS == 0
-                    && !machine.agnus.disk_dma_write[usize::from(slot / dmal::PAIR_BITS)]
+                    && !machine.memory_bus.agnus.disk_dma_write[usize::from(slot / dmal::PAIR_BITS)]
             });
             let pointer_written = machine
+                .memory_bus
                 .agnus
                 .mutations
                 .due()
@@ -171,13 +176,13 @@ fn capture(machine: &mut A500Machine, dir: &Path, title_fields_after_read: u32) 
                 "A guest register write overlaps a disk read slot at CCK {}",
                 machine.cck
             );
-            if address != machine.agnus.dskpt && !pointer_written {
-                let actual = machine.physical_memory.read_chip_word_debug(address);
+            if address != machine.memory_bus.agnus.dskpt && !pointer_written {
+                let actual = machine.memory_bus.memory.read_chip_word_debug(address);
                 assert!(
                     active.is_some()
                         && valid_slot
-                        && machine.agnus.chip_ram_blocked
-                        && machine.agnus.dskpt == (address.wrapping_add(2) & MASK_OCS_DMA_ADDRESS)
+                        && machine.memory_bus.agnus.chip_ram_blocked
+                        && machine.memory_bus.agnus.dskpt == (address.wrapping_add(2) & MASK_OCS_DMA_ADDRESS)
                         && actual == value,
                     "Ambiguous DMA write at CCK {} to ${address:06X}. FIFO ${value:04X}, RAM ${actual:04X}.",
                     machine.cck
@@ -194,14 +199,14 @@ fn capture(machine: &mut A500Machine, dir: &Path, title_fields_after_read: u32) 
             }
         }
 
-        if let Some(read) = active.take_if(|_| !machine.paula.dma_active) {
+        if let Some(read) = active.take_if(|_| !machine.memory_bus.paula.dma_active) {
             assert_eq!(
-                machine.paula.dsklen & COUNT_MASK,
+                machine.memory_bus.paula.dsklen & COUNT_MASK,
                 0,
                 "Read {read_number} stopped early"
             );
             assert_ne!(
-                machine.paula.interrupts.intreq & DISK_BLOCK_IRQ,
+                machine.memory_bus.paula.interrupts.intreq & DISK_BLOCK_IRQ,
                 0,
                 "Read {read_number} ended without DSKBLK"
             );
@@ -214,7 +219,7 @@ fn capture(machine: &mut A500Machine, dir: &Path, title_fields_after_read: u32) 
             {
                 assert_eq!(writes.len(), expected_count, "{name} write count");
                 for (address, value) in writes {
-                    let actual = machine.physical_memory.read_chip_word_debug(address);
+                    let actual = machine.memory_bus.memory.read_chip_word_debug(address);
                     assert_eq!(actual, value, "{name} completion RAM ${address:06X}");
                 }
                 println!(
@@ -224,30 +229,35 @@ fn capture(machine: &mut A500Machine, dir: &Path, title_fields_after_read: u32) 
                 if name == "firmware" {
                     firmware_seen = true;
                 } else {
-                    game_end = Some((machine.denise.frame_builder.frame_number, machine.cck));
+                    game_end = Some((
+                        machine.memory_bus.denise.frame_builder.frame_number,
+                        machine.cck,
+                    ));
                 }
                 record_ram_digests(machine, &mut digests, ram);
             }
         }
 
-        let start = machine
-            .paula
-            .mutations
-            .due()
-            .iter()
-            .find_map(|&(register, value)| {
-                (register == REGISTER_DSKLEN
-                    && armed
-                    && value & (DMA_ENABLE | WRITE_DIRECTION) == DMA_ENABLE)
-                    .then_some(value)
-            });
+        let start =
+            machine
+                .memory_bus
+                .paula
+                .mutations
+                .due()
+                .iter()
+                .find_map(|&(register, value)| {
+                    (register == REGISTER_DSKLEN
+                        && armed
+                        && value & (DMA_ENABLE | WRITE_DIRECTION) == DMA_ENABLE)
+                        .then_some(value)
+                });
         if let Some(length) = start {
             assert!(
                 active.is_none() && game_end.is_none(),
                 "Unexpected DMA read at CCK {}",
                 machine.cck
             );
-            assert!(machine.paula.dma_active, "Read did not activate");
+            assert!(machine.memory_bus.paula.dma_active, "Read did not activate");
             read_number += 1;
             let drive = &machine.floppy.drive(0);
             let surface = 2 * drive.cylinder + drive.side;
@@ -255,7 +265,7 @@ fn capture(machine: &mut A500Machine, dir: &Path, title_fields_after_read: u32) 
                 instruction,
                 length,
                 surface,
-                machine.agnus.dskpt,
+                machine.memory_bus.agnus.dskpt,
                 drive.selected,
             ) {
                 (0xFEA22E, 0x9CBE, 0, 0x2064, true) => Some(("firmware", FIRMWARE_RAM, 7357)),
@@ -273,7 +283,7 @@ fn capture(machine: &mut A500Machine, dir: &Path, title_fields_after_read: u32) 
             });
         }
 
-        let field = machine.denise.frame_builder.frame_number;
+        let field = machine.memory_bus.denise.frame_builder.frame_number;
         if field != last_field {
             last_field = field;
             if let Some((end_field, end_cck)) = game_end {
@@ -332,9 +342,9 @@ fn run(input_root: &Path, title_fields_after_read: u32) -> (PathBuf, CaptureDige
     .prepare()
     .unwrap()
     .machine;
-    machine.rtc.set_time(RTC_UTC);
+    machine.memory_bus.rtc.set_time(RTC_UTC);
     machine.floppy.drive_mut(0).write_protected = true;
-    let (chip, slow, fast, _) = machine.physical_memory.storage();
+    let (chip, slow, fast, _) = machine.memory_bus.memory.storage();
     assert_eq!(machine.cck, 0);
     assert!(fast.is_none());
     let slow = slow.as_deref().unwrap();

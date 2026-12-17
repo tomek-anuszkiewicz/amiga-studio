@@ -26,7 +26,7 @@ pub fn machine(standard: VideoStandard) -> A500Machine {
 }
 
 fn input(machine: &mut A500Machine, field: u64) {
-    let line = machine.agnus.vpos;
+    let line = machine.memory_bus.agnus.vpos;
     if line % 16 == 0 {
         if let PortDevice::Mouse(mouse) = machine.game_ports.port1_mut() {
             let direction = if field % 64 < 32 { 1 } else { -1 };
@@ -52,7 +52,7 @@ fn input(machine: &mut A500Machine, field: u64) {
 
 fn drain_audio(machine: &mut A500Machine) -> u64 {
     let mut nonzero = 0;
-    while let Some(sample) = machine.paula.audio.pop_sample() {
+    while let Some(sample) = machine.memory_bus.paula.audio.pop_sample() {
         nonzero += u64::from(sample.left != 0 || sample.right != 0);
         std::hint::black_box(sample);
     }
@@ -65,7 +65,7 @@ pub fn run_field(machine: &mut A500Machine, field: u64) {
         input(machine, field);
         machine.step_line();
         drain_audio(machine);
-        if machine.agnus.vpos == 0 {
+        if machine.memory_bus.agnus.vpos == 0 {
             break;
         }
     }
@@ -97,14 +97,14 @@ pub struct Activity {
 pub fn audit_field(machine: &mut A500Machine, field: u64, activity: &mut Activity) {
     loop {
         input(machine, field);
-        let line = machine.agnus.vpos;
+        let line = machine.memory_bus.agnus.vpos;
         loop {
             let keyboard_clock = machine.keyboard.pins.clock_high;
             activity.instructions += u64::from(machine.step_cck());
             activity.ccks += 1;
             activity.keyboard_edges +=
                 u64::from(keyboard_clock != machine.keyboard.pins.clock_high);
-            match machine.agnus.dma.current_owner {
+            match machine.memory_bus.agnus.dma.current_owner {
                 DmaChannel::Refresh => activity.refresh += 1,
                 DmaChannel::Disk => activity.disk += 1,
                 DmaChannel::Audio(index) => activity.audio[usize::from(index)] += 1,
@@ -115,19 +115,26 @@ pub fn audit_field(machine: &mut A500Machine, field: u64, activity: &mut Activit
                 DmaChannel::Cpu => activity.cpu_or_unclaimed += 1,
                 DmaChannel::None => activity.unassigned += 1,
             }
-            activity.blitter_busy += u64::from(machine.agnus.blitter.is_busy);
-            for (index, channel) in machine.denise.sprites.channels().iter().enumerate() {
+            activity.blitter_busy += u64::from(machine.memory_bus.agnus.blitter.is_busy);
+            for (index, channel) in machine
+                .memory_bus
+                .denise
+                .sprites
+                .channels()
+                .iter()
+                .enumerate()
+            {
                 if channel.pixel_counter != 0 {
                     activity.sprite_output_mask |= 1 << index;
                 }
             }
-            activity.collisions |= machine.denise.clxdat_debug();
-            if machine.agnus.vpos != line {
+            activity.collisions |= machine.memory_bus.denise.clxdat_debug();
+            if machine.memory_bus.agnus.vpos != line {
                 break;
             }
         }
         activity.nonzero_audio_samples += drain_audio(machine);
-        if machine.agnus.vpos == 0 {
+        if machine.memory_bus.agnus.vpos == 0 {
             break;
         }
     }
@@ -148,7 +155,7 @@ pub struct GuestProgress {
 }
 
 pub fn progress(machine: &A500Machine) -> GuestProgress {
-    let word = |offset| machine.physical_memory.read_word_debug(STATS + offset);
+    let word = |offset| machine.memory_bus.memory.read_word_debug(STATS + offset);
     let long = |offset| (u32::from(word(offset)) << 16) | u32::from(word(offset + 2));
     GuestProgress {
         fields: long(0),
@@ -227,8 +234,8 @@ pub fn benchmark(
         "guest_before": before,
         "guest_after": after,
         "activity": null,
-        "width": machine.denise.frame_builder.width,
-        "height": machine.denise.frame_builder.height,
+        "width": machine.memory_bus.denise.frame_builder.width,
+        "height": machine.memory_bus.denise.frame_builder.height,
         "pc": machine.cpu.state.instruction_pc(),
         "halted": machine.cpu.state.is_halted(),
         "stopped": machine.cpu.state.is_stopped(),
@@ -246,14 +253,15 @@ pub fn peak(
         run_field(machine, field);
     }
     let mut trace = field_trace::FieldTrace::default();
-    trace.record(machine.denise.frame_builder.frame_number, now()?)?;
+    trace.record(machine.memory_bus.denise.frame_builder.frame_number, now()?)?;
     let before = progress(machine);
     let initial_cck = machine.cck;
     let mut field = WARMUP_FIELDS;
     let mut checkpoint = None;
     loop {
         run_field(machine, field);
-        let complete = trace.record(machine.denise.frame_builder.frame_number, now()?)?;
+        let complete =
+            trace.record(machine.memory_bus.denise.frame_builder.frame_number, now()?)?;
         field += 1;
         if machine.cpu.state.is_halted() {
             return Err("The Mixed Load FPS guest CPU halted".into());
@@ -263,8 +271,8 @@ pub fn peak(
                 "fields": BENCH_FIELDS,
                 "emulated_ccks": machine.cck - initial_cck,
                 "guest": progress(machine),
-                "height": machine.denise.frame_builder.height,
-                "width": machine.denise.frame_builder.width,
+                "height": machine.memory_bus.denise.frame_builder.height,
+                "width": machine.memory_bus.denise.frame_builder.width,
                 "pc": machine.cpu.state.instruction_pc(),
             }));
         }

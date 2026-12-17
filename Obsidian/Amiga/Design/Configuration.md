@@ -25,7 +25,7 @@ All presets use the same CIA banks `$A0-$BF` and custom banks `$DE-$DF`.
 The physical memory code and the production router both import the same
 [address bounds](../../../crates/config/src/address_map.rs) to classify
 addresses. These constants define address ranges only. During a transaction,
-[MemoryBus](MemoryBus.md#cia-and-boot-overlay) selects the register and decides
+[MachineBus](MemoryBus.md#cia-and-boot-overlay) selects the register and decides
 whether to accept the access.
 
 Configuration provides hardware presets, register definitions, the shared
@@ -67,7 +67,7 @@ configurations follow the
 The emulator core is independent of the host system and its filesystem. The
 host must supply ROMs and disk images as external byte slices (`&[u8]`).
 
-- **Kickstart ROM Injection** accepts exactly 256 KiB (262144 bytes) in every preset, matching the factory Kickstart 1.2/1.3 configuration. `PhysicalMemory::write_bytes_debug()` rejects every other image length before it changes memory. The debugger and GUI pass along that error. Larger upgraded ROMs are outside the supported configuration.
+- **Kickstart ROM Injection** accepts exactly 256 KiB (262144 bytes) in every preset, matching the factory Kickstart 1.2/1.3 configuration. `MemoryState::write_bytes_debug()` rejects every other image length before it changes memory. The debugger and GUI pass along that error. Larger upgraded ROMs are outside the supported configuration.
 - **Floppy ADF Injection** supplies raw byte slices `&[u8]` to the disk drives. The same interface works in native environments and WebAssembly canvas contexts.
 - **Zero Host I/O in Core** keeps `std::fs` operations outside the core emulation engine.
 
@@ -171,7 +171,7 @@ be replaced even at full capacity. The overflow report includes capacity,
 occupancy, register, value, requested delay, mode and the source location of
 the failure.
 CIA captures writes at its own falling-E boundary. Custom-register delays and
-routing belong to [MemoryBus](MemoryBus.md#custom-registers-and-specialized-chips).
+routing belong to [MachineBus](MemoryBus.md#custom-registers-and-specialized-chips).
 
 At each tick the queue selects all due writes before the chip applies any of
 them. Any writes staged while the chip applies them must wait for a later

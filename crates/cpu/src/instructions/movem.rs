@@ -294,7 +294,7 @@ pub fn execute_movem_transfer(cpu: &mut Cpu, bus: &mut dyn CpuBus) -> BusResult<
 
     // 2. Dummy read at conclusion of mem-to-reg transfer
     if dummy_read_active {
-        let addr = cpu.state.micro().ea_addr & physical_memory::MASK_PHYSICAL_ADDRESS;
+        let addr = cpu.state.micro().ea_addr & config::cpu_bus::MASK_PHYSICAL_ADDRESS;
         if !is_cck2 {
             // CCK1: read word from memory
             match bus.read_word(addr) {
@@ -329,7 +329,7 @@ pub fn execute_movem_transfer(cpu: &mut Cpu, bus: &mut dyn CpuBus) -> BusResult<
                     cpu.state.micro().ea_addr
                 } else {
                     cpu.state.micro().ea_addr.wrapping_add(2)
-                } & physical_memory::MASK_PHYSICAL_ADDRESS;
+                } & config::cpu_bus::MASK_PHYSICAL_ADDRESS;
 
                 if !is_cck2 {
                     // CCK1: read word from bus
@@ -392,7 +392,7 @@ pub fn execute_movem_transfer(cpu: &mut Cpu, bus: &mut dyn CpuBus) -> BusResult<
                         (reg_val & 0xFFFF) as u16,
                     )
                 };
-                let addr_masked = addr & physical_memory::MASK_PHYSICAL_ADDRESS;
+                let addr_masked = addr & config::cpu_bus::MASK_PHYSICAL_ADDRESS;
 
                 if !is_cck2 {
                     // CCK1: idle bus setup
@@ -453,7 +453,7 @@ pub fn execute_movem_transfer(cpu: &mut Cpu, bus: &mut dyn CpuBus) -> BusResult<
             // 5. Conclude transfers
             if !is_reg_to_mem {
                 // Start dummy read on CCK1
-                let addr = cpu.state.micro().ea_addr & physical_memory::MASK_PHYSICAL_ADDRESS;
+                let addr = cpu.state.micro().ea_addr & config::cpu_bus::MASK_PHYSICAL_ADDRESS;
                 match bus.read_word(addr) {
                     BusResult::WaitState => {
                         cpu.state.micro_mut().movem_state = ((u32::from(REGISTER_MASK_BITS)

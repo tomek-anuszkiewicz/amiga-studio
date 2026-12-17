@@ -5,7 +5,7 @@ use super::SaveStateError;
 use crate::machine::{DiskSource, PreparedDisk, SourceImage};
 use machine_loop::config::VideoStandard;
 use machine_loop::floppy::{Track, TRACKS_PER_DISK};
-use machine_loop::physical_memory::{validate_kickstart_size, KickstartBytes, KICKSTART_ROM_SIZE};
+use machine_loop::memory_bus::{validate_kickstart_size, KickstartBytes, KICKSTART_ROM_SIZE};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 

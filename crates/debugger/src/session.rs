@@ -1,8 +1,8 @@
 //! An owned machine and Studio controls for headless diagnostic sessions.
 
 use config::A500Config;
+use machine_loop::memory_bus::MemoryState;
 use machine_loop::{floppy::MagneticRecordings, A500Machine, A500State};
-use physical_memory::PhysicalMemory;
 use save_state::MediaSources;
 
 use crate::studio::{Studio, StudioControl};
@@ -64,8 +64,8 @@ impl DebuggerSession {
     }
 
     /// Direct reference to the machine's physical memory
-    pub fn bus(&self) -> &PhysicalMemory {
-        &self.machine.physical_memory
+    pub fn bus(&self) -> &MemoryState {
+        &self.machine.memory_bus.memory
     }
 }
 

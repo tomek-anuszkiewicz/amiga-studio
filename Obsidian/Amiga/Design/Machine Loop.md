@@ -20,11 +20,10 @@ peripheral pin levels and other modeled signals. It routes signals between
 components without direct calls between them. Each component handles the
 effects locally.
 
-The machine owns the CPU, physical memory, Agnus, Denise, Paula, both CIAs,
-the RTC, floppy controller, keyboard, and game ports. Its `cck` field counts
-executed Color Clock steps. It creates a temporary router over the owned
-components for CPU accesses and Copper custom-register writes. That router
-is [`MemoryBus`](MemoryBus.md).
+The machine owns the CPU, [`MachineBus`](MemoryBus.md), floppy controller,
+keyboard, and game ports. The bus owns the bank table, RAM, ROM, Agnus,
+Denise, Paula, both CIAs, and the RTC. The machine's `cck` field counts
+executed Color Clock steps.
 
 [Agnus](Agnus.md) determines Chip RAM contention and DMA activity. The
 [DMA specification](DMA.md) defines its slot schedule and arbitration.
@@ -38,8 +37,8 @@ is [`MemoryBus`](MemoryBus.md).
    subsystems.
 2. If the delivered motherboard keyboard reset input is asserted, perform a
    warm reset and return `false` without stepping the CPU in that call.
-3. Otherwise, record the CPU's current `RESET` output, create a `MemoryBus`
-   over the machine components, and advance the CPU by one CCK phase.
+3. Otherwise, record the CPU's current `RESET` output and advance the CPU
+   by one CCK phase using the owned `MachineBus`.
 4. If the CPU newly asserted `RESET` during that phase, reset the external devices
    while preserving the CPU's registers and program counter.
 

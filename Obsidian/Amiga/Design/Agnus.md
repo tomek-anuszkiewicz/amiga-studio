@@ -77,7 +77,7 @@ existing scheduling rules while a configuration write waits. Committing the
 write updates enables before later engine steps. The engines themselves
 reload and increment their pointers.
 
-The [MemoryBus specification](MemoryBus.md#custom-registers-and-specialized-chips)
+The [MachineBus specification](MemoryBus.md#custom-registers-and-specialized-chips)
 defines the shared propagation rules and provisional delays.
 The 64-entry queue has room for two accepted CPU/Copper writes per CCK over
 the maximum four-CCK delay (eight entries). An attempted overflow stops the
@@ -109,7 +109,7 @@ each channel's request. Agnus grants a slot when the request meets the
 [DMA scheduling rules](DMA.md#arbitration-and-complete-exchange-requirements).
 
 After a grant, `pending_dma_write` holds the audio, sprite or disk RGA/data
-word until MemoryBus accepts it for every recipient in the common issue
+word until MachineBus accepts it for every recipient in the common issue
 phase after the custom chips step. Pending bitplane and Copper outputs keep
 their established routes. These outputs are included in serialized state
 until delivery, and reset cancels them. A receiver queue overflow stops the

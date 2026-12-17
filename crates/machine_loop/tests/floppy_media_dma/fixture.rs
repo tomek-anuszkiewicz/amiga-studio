@@ -59,36 +59,36 @@ pub fn sector_dma_phase(standard: VideoStandard, uniform_phase: u16, trailing_bi
 
 pub fn start_dma(m: &mut A500Machine, address: u16, length: u16, sync: u16) {
     assert!(m
-        .memory_bus()
+        .memory_bus
         .write_custom_word(custom_reg::agnus::REGISTER_DSKPTL, address));
-    assert!(m.paula.set_dsksync(sync));
-    assert!(m.paula.set_adkcon(0x8500));
+    assert!(m.memory_bus.paula.set_dsksync(sync));
+    assert!(m.memory_bus.paula.set_adkcon(0x8500));
     assert!(m
-        .memory_bus()
+        .memory_bus
         .write_custom_word(custom_reg::agnus::REGISTER_DMACON, 0x8210));
-    assert!(m.paula.set_dsklen(length));
+    assert!(m.memory_bus.paula.set_dsklen(length));
     m.step_cycles(3);
-    assert!(!m.paula.dma_active);
-    assert!(m.paula.set_dsklen(length));
+    assert!(!m.memory_bus.paula.dma_active);
+    assert!(m.memory_bus.paula.set_dsklen(length));
     m.step_cycles(3);
-    assert!(m.paula.dma_active);
-    assert_ne!(m.paula.peek_dskbytr() & 0x4000, 0);
+    assert!(m.memory_bus.paula.dma_active);
+    assert_ne!(m.memory_bus.paula.peek_dskbytr() & 0x4000, 0);
 }
 
 pub fn complete(machine: &mut A500Machine) -> Vec<(u64, u16)> {
     let mut transfers = Vec::new();
-    let mut pointer = machine.agnus.dskpt;
+    let mut pointer = machine.memory_bus.agnus.dskpt;
     for _ in 0..800_000 {
         machine.step_cck();
-        if machine.agnus.dskpt != pointer {
-            assert_eq!(machine.agnus.dskpt, pointer + 2);
+        if machine.memory_bus.agnus.dskpt != pointer {
+            assert_eq!(machine.memory_bus.agnus.dskpt, pointer + 2);
             transfers.push((
                 machine.cck,
-                machine.physical_memory.read_chip_word_debug(pointer),
+                machine.memory_bus.memory.read_chip_word_debug(pointer),
             ));
             pointer += 2;
         }
-        if !machine.paula.dma_active {
+        if !machine.memory_bus.paula.dma_active {
             return transfers;
         }
     }
@@ -97,7 +97,7 @@ pub fn complete(machine: &mut A500Machine) -> Vec<(u64, u16)> {
 
 pub fn write_sector(m: &mut A500Machine, raw: &[u8]) {
     for (i, bytes) in raw.chunks_exact(2).enumerate() {
-        m.physical_memory.write_chip_word_debug(
+        m.memory_bus.memory.write_chip_word_debug(
             0x2000 + 2 * i as u32,
             u16::from_be_bytes([bytes[0], bytes[1]]),
         );

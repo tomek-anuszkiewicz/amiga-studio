@@ -24,24 +24,26 @@ fn test_blitter_copy_and_interrupt_propagation() {
     for (i, &w) in pattern.iter().enumerate() {
         harness
             .machine
-            .physical_memory
+            .memory_bus
+            .memory
             .write_word_debug(src_addr + (i as u32) * 2, w);
         // Ensure destination is zeroed
         harness
             .machine
-            .physical_memory
+            .memory_bus
+            .memory
             .write_word_debug(dst_addr + (i as u32) * 2, 0x0000);
     }
 
     // 2. Enable Master DMA + Blitter DMA in DMACON ($DFF096): $8240
     harness
         .machine
-        .memory_bus()
+        .memory_bus
         .write_custom_word(custom_reg::agnus::REGISTER_DMACON, 0x8240);
     // Enable Paula Blitter IRQ in INTENA ($DFF09A): Master + Blit IRQ bit 6 -> $C040
     harness
         .machine
-        .memory_bus()
+        .memory_bus
         .write_custom_word(custom_reg::paula::REGISTER_INTENA, 0xC040);
     harness.step_cck(2); // Commit pipeline mutations
 
@@ -49,46 +51,46 @@ fn test_blitter_copy_and_interrupt_propagation() {
     // BLTCON0 ($040): USEA (bit 11), USED (bit 8), minterm $F0 (copy A to D) -> $09F0
     harness
         .machine
-        .memory_bus()
+        .memory_bus
         .write_custom_word(custom_reg::agnus::REGISTER_BLTCON0, 0x09F0);
     // BLTCON1 ($042): 0
     harness
         .machine
-        .memory_bus()
+        .memory_bus
         .write_custom_word(custom_reg::agnus::REGISTER_BLTCON1, 0x0000);
     // BLTAFWM / BLTALWM ($044 / $046): $FFFF
     harness
         .machine
-        .memory_bus()
+        .memory_bus
         .write_custom_word(custom_reg::agnus::REGISTER_BLTAFWM, 0xFFFF);
     harness
         .machine
-        .memory_bus()
+        .memory_bus
         .write_custom_word(custom_reg::agnus::REGISTER_BLTALWM, 0xFFFF);
     // Modulos ($064, $066): 0
     harness
         .machine
-        .memory_bus()
+        .memory_bus
         .write_custom_word(custom_reg::agnus::REGISTER_BLTAMOD, 0x0000);
     harness
         .machine
-        .memory_bus()
+        .memory_bus
         .write_custom_word(custom_reg::agnus::REGISTER_BLTDMOD, 0x0000);
     // BLTAPTH / BLTAPTL ($050 / $052)
     harness
         .machine
-        .memory_bus()
+        .memory_bus
         .write_custom_word(custom_reg::agnus::REGISTER_BLTAPTH, (src_addr >> 16) as u16);
-    harness.machine.memory_bus().write_custom_word(
+    harness.machine.memory_bus.write_custom_word(
         custom_reg::agnus::REGISTER_BLTAPTL,
         (src_addr & 0xFFFF) as u16,
     );
     // BLTDPTH / BLTDPTL ($054 / $056)
     harness
         .machine
-        .memory_bus()
+        .memory_bus
         .write_custom_word(custom_reg::agnus::REGISTER_BLTDPTH, (dst_addr >> 16) as u16);
-    harness.machine.memory_bus().write_custom_word(
+    harness.machine.memory_bus.write_custom_word(
         custom_reg::agnus::REGISTER_BLTDPTL,
         (dst_addr & 0xFFFF) as u16,
     );
@@ -99,16 +101,16 @@ fn test_blitter_copy_and_interrupt_propagation() {
     // HSIZE in bits 5..0 (4), VSIZE in bits 15..6 (4) -> (4 << 6) | 4 = $0104
     harness
         .machine
-        .memory_bus()
+        .memory_bus
         .write_custom_word(custom_reg::agnus::REGISTER_BLTSIZE, 0x0104);
     harness.step_cck(2);
 
     // Assert Blitter is running
-    assert!(harness.machine.agnus.blitter.is_busy);
+    assert!(harness.machine.memory_bus.agnus.blitter.is_busy);
 
     // 5. Step machine loop until Blitter finishes
     let mut cck_count = 0;
-    while harness.machine.agnus.blitter.is_busy {
+    while harness.machine.memory_bus.agnus.blitter.is_busy {
         harness.machine.step_cck();
         cck_count += 1;
         assert!(
@@ -121,7 +123,8 @@ fn test_blitter_copy_and_interrupt_propagation() {
     for (i, &expected_word) in pattern.iter().enumerate() {
         let actual = harness
             .machine
-            .physical_memory
+            .memory_bus
+            .memory
             .read_word_debug(dst_addr + (i as u32) * 2);
         assert_eq!(
             actual, expected_word,
@@ -135,12 +138,12 @@ fn test_blitter_copy_and_interrupt_propagation() {
 
     // 8. Assert Paula INTREQ bit 6 is set and CPU IPL resolves to Level 3
     assert_eq!(
-        harness.machine.paula.interrupts.intreq & 0x0040,
+        harness.machine.memory_bus.paula.interrupts.intreq & 0x0040,
         0x0040,
         "Paula INTREQ bit 6 (_BLITINT) was not asserted upon Blitter completion"
     );
     assert_eq!(
-        harness.machine.paula.pending_interrupt_level(),
+        harness.machine.memory_bus.paula.pending_interrupt_level(),
         3,
         "CPU IPL should be 3 following Blitter completion"
     );
@@ -157,14 +160,15 @@ fn test_blitter_fill_operation_mutates_ram() {
     for i in 0..word_count {
         harness
             .machine
-            .physical_memory
+            .memory_bus
+            .memory
             .write_word_debug(dst_addr + i * 2, 0x0000);
     }
 
     // Enable Master DMA + Blitter DMA
     harness
         .machine
-        .memory_bus()
+        .memory_bus
         .write_custom_word(custom_reg::agnus::REGISTER_DMACON, 0x8240);
     harness.step_cck(2);
 
@@ -172,21 +176,21 @@ fn test_blitter_fill_operation_mutates_ram() {
     // BLTCON0: USED (bit 8), LF = $FF -> $01FF
     harness
         .machine
-        .memory_bus()
+        .memory_bus
         .write_custom_word(custom_reg::agnus::REGISTER_BLTCON0, 0x01FF);
     harness
         .machine
-        .memory_bus()
+        .memory_bus
         .write_custom_word(custom_reg::agnus::REGISTER_BLTCON1, 0x0000);
     harness
         .machine
-        .memory_bus()
+        .memory_bus
         .write_custom_word(custom_reg::agnus::REGISTER_BLTDMOD, 0x0000); // D modulo = 0
     harness
         .machine
-        .memory_bus()
+        .memory_bus
         .write_custom_word(custom_reg::agnus::REGISTER_BLTDPTH, (dst_addr >> 16) as u16);
-    harness.machine.memory_bus().write_custom_word(
+    harness.machine.memory_bus.write_custom_word(
         custom_reg::agnus::REGISTER_BLTDPTL,
         (dst_addr & 0xFFFF) as u16,
     );
@@ -195,13 +199,13 @@ fn test_blitter_fill_operation_mutates_ram() {
     // Start Blit: 2 rows of 4 words
     harness
         .machine
-        .memory_bus()
+        .memory_bus
         .write_custom_word(custom_reg::agnus::REGISTER_BLTSIZE, 0x0084);
     harness.step_cck(2);
 
     // Step until complete
     let mut cck = 0;
-    while harness.machine.agnus.blitter.is_busy {
+    while harness.machine.memory_bus.agnus.blitter.is_busy {
         harness.machine.step_cck();
         cck += 1;
         assert!(cck < 500, "Blitter fill timed out");
@@ -211,7 +215,8 @@ fn test_blitter_fill_operation_mutates_ram() {
     for i in 0..word_count {
         let actual = harness
             .machine
-            .physical_memory
+            .memory_bus
+            .memory
             .read_word_debug(dst_addr + i * 2);
         assert_eq!(actual, 0xFFFF, "Blitter fill mismatch at word {}", i);
     }

@@ -14,23 +14,23 @@ fn live_and_debug_reads_preserve_physical_drive_activity() {
     common::cia::write_byte(m, 0xbfd100, 0x77);
     m.step_cycles(2);
     assert!(m.floppy.drive(0).selected && m.floppy.drive(0).motor_on);
-    m.paula.dskbytr = 0x805a;
+    m.memory_bus.paula.dskbytr = 0x805a;
     for _ in 0..2 {
         assert_eq!(
-            m.memory_bus()
+            m.memory_bus
                 .read_custom_word_debug(custom_reg::paula::REGISTER_DSKBYTR)
                 & 0x80ff,
             0x805a
         );
     }
     assert_eq!(
-        m.memory_bus()
+        m.memory_bus
             .read_custom_word(custom_reg::paula::REGISTER_DSKBYTR)
             & 0x80ff,
         0x805a
     );
     assert_eq!(
-        m.memory_bus()
+        m.memory_bus
             .read_custom_word(custom_reg::paula::REGISTER_DSKBYTR)
             & 0x80ff,
         0x005a
@@ -50,10 +50,10 @@ fn cpu_byte_consumption_acknowledges_the_byte_without_a_drive_event() {
     harness.load_cpu_code(0x1000, &[0x3039, 0x00df, 0xf01a, 0x60fe]); // MOVE.W DSKBYTR,D0
     let m = &mut harness.machine;
     // Present one byte without changing the live CPU/bus consumption path.
-    m.paula.dskbytr = 0x8001;
+    m.memory_bus.paula.dskbytr = 0x8001;
     for _ in 0..100 {
         m.step_cck();
-        if m.paula.dskbytr & 0x8000 == 0 {
+        if m.memory_bus.paula.dskbytr & 0x8000 == 0 {
             assert_eq!(m.floppy.take_activity(), [false; 4]);
             return;
         }
@@ -70,17 +70,17 @@ fn serialized_words_with_no_medium_leave_drives_idle() {
     common::cia::write_byte(m, 0xbfd100, 0x77);
     m.step_cycles(3);
     assert!(m
-        .memory_bus()
+        .memory_bus
         .write_custom_word(custom_reg::agnus::REGISTER_DSKPTL, 0x2000));
     assert!(m
-        .memory_bus()
+        .memory_bus
         .write_custom_word(custom_reg::agnus::REGISTER_DMACON, 0x8210));
-    assert!(m.paula.set_dsklen(0xc002));
+    assert!(m.memory_bus.paula.set_dsklen(0xc002));
     m.step_cycles(3);
-    assert!(m.paula.set_dsklen(0xc002));
+    assert!(m.memory_bus.paula.set_dsklen(0xc002));
     m.step_cycles(3000);
     assert_eq!(m.floppy.take_activity(), [false; 4]);
-    assert!(!m.paula.pins.disk_write_enable);
+    assert!(!m.memory_bus.paula.pins.disk_write_enable);
     m.step_cycles(1000);
     assert_eq!(m.floppy.take_activity(), [false; 4]);
 }
@@ -142,9 +142,9 @@ fn ddrb_release_and_timer_selection_leave_drives_idle() {
 }
 
 fn consume_byte(m: &mut machine_loop::A500Machine) {
-    m.paula.dskbytr = 0x8001;
+    m.memory_bus.paula.dskbytr = 0x8001;
     assert_ne!(
-        m.memory_bus()
+        m.memory_bus
             .read_custom_word(custom_reg::paula::REGISTER_DSKBYTR)
             & 0x8000,
         0
@@ -177,14 +177,14 @@ fn captured_selection_does_not_relabel_the_same_cck_cpu_read_and_snapshot_resume
         }
         harness.load_cpu_code(0x1000, &[0x3039, 0x00df, 0xf01a, 0x60fe]);
         let initial = harness.machine.save_state();
-        harness.machine.paula.dskbytr = 0x8001;
+        harness.machine.memory_bus.paula.dskbytr = 0x8001;
         let mut until_read = 0;
-        while harness.machine.paula.dskbytr & 0x8000 != 0 {
+        while harness.machine.memory_bus.paula.dskbytr & 0x8000 != 0 {
             harness.machine.step_cck();
             until_read += 1;
             assert!(until_read < 100);
         }
-        if harness.machine.cia_b.eclock_phase == 2 {
+        if harness.machine.memory_bus.cia_b.eclock_phase == 2 {
             coincident = Some((initial, until_read));
             break;
         }
@@ -194,9 +194,9 @@ fn captured_selection_does_not_relabel_the_same_cck_cpu_read_and_snapshot_resume
     harness.machine.load_state(&initial);
     harness.machine.step_cycles(until_read - 1);
     let m = &mut harness.machine;
-    assert_eq!(m.cia_b.eclock_phase, 1);
-    assert!(m.cia_b.set_prb(0x6f));
-    m.paula.dskbytr = 0x8001;
+    assert_eq!(m.memory_bus.cia_b.eclock_phase, 1);
+    assert!(m.memory_bus.cia_b.set_prb(0x6f));
+    m.memory_bus.paula.dskbytr = 0x8001;
     assert_eq!(m.floppy.take_activity(), [false; 4]);
     let mut subsystems = m.clone();
     subsystems.step_subsystems_cck();
@@ -208,8 +208,8 @@ fn captured_selection_does_not_relabel_the_same_cck_cpu_read_and_snapshot_resume
     assert_eq!(subsystems.floppy.take_activity(), [false; 4]);
 
     m.step_cck();
-    assert_eq!(m.cia_b.port_b_output_pins(), 0x6f);
-    assert_eq!(m.paula.dskbytr & 0x8000, 0);
+    assert_eq!(m.memory_bus.cia_b.port_b_output_pins(), 0x6f);
+    assert_eq!(m.memory_bus.paula.dskbytr & 0x8000, 0);
     assert!(m.floppy.drive(0).selected); // New controls are still captured for n+1.
     assert!(!m.floppy.drive(1).selected);
     assert_eq!(m.floppy.take_activity(), [false; 4]);

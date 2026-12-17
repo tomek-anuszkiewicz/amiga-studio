@@ -112,8 +112,9 @@ impl StudioControl<'_> {
     /// Captures a 256-byte snapshot of memory around `base_addr` for diff highlighting
     pub fn capture_memory_snapshot(&mut self, base_addr: u32) {
         for i in 0..MEMORY_DIFF_BYTES {
-            let addr = base_addr.wrapping_add(i as u32) & physical_memory::MASK_PHYSICAL_ADDRESS;
-            self.studio.prev_hex_bytes[i] = self.machine.physical_memory.read_byte_debug(addr);
+            let addr =
+                base_addr.wrapping_add(i as u32) & machine_loop::memory_bus::MASK_PHYSICAL_ADDRESS;
+            self.studio.prev_hex_bytes[i] = self.machine.memory_bus.memory.read_byte_debug(addr);
         }
         self.studio.prev_hex_base = base_addr;
     }
@@ -167,7 +168,7 @@ impl StudioControl<'_> {
         let (disasm, _) = self
             .studio
             .debugger
-            .disassemble_at(pc, &mut self.machine.physical_memory);
+            .disassemble_at(pc, &mut self.machine.memory_bus.memory);
         self.studio.debugger.trace.record(
             self.machine.cck,
             pc,
@@ -215,7 +216,7 @@ impl StudioControl<'_> {
             .iter()
             .any(|bp| bp.enabled);
         let pause_at_field = self.machine.pause_at_field;
-        let field = self.machine.denise.frame_builder.frame_number;
+        let field = self.machine.memory_bus.denise.frame_builder.frame_number;
         let mut retired = 0;
         let budget = if budget != 0 && self.machine.cpu.state.is_halted() {
             self.machine.stop();
@@ -243,7 +244,7 @@ impl StudioControl<'_> {
                 }
             }
             let line_finished = self.studio.step == Some(StepBoundary::Line)
-                && self.machine.agnus.next_cck_rolls_line();
+                && self.machine.memory_bus.agnus.next_cck_rolls_line();
             let previous = self.machine.cck;
             let completed = self.machine.step_cck();
             self.machine.instruction_started = !completed;
@@ -267,7 +268,7 @@ impl StudioControl<'_> {
                 self.machine.stop();
                 break;
             }
-            if self.machine.denise.frame_builder.frame_number != field {
+            if self.machine.memory_bus.denise.frame_builder.frame_number != field {
                 if pause_at_field {
                     self.machine.stop();
                 }

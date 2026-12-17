@@ -63,7 +63,7 @@ its owner and identifies functional effects outside the model.
 ## Modeled interfaces and timing
 
 The map covers the supported PAL 8371 and NTSC 8370 Agnus, with OCS 8362 Denise
-and 8364 Paula. ECS/AGA registers are outside its scope. The [current MemoryBus map](MemoryBus.md#a-cpu-access-through-the-router)
+and 8364 Paula. ECS/AGA registers are outside its scope. The [current MachineBus map](MemoryBus.md#a-cpu-access-through-the-router)
 selects bank `$DF` and uses the low nine address bits to mirror register
 offsets across the bank. A0 selects the byte lane within the register for a
 byte read. A word access uses one aligned offset. On a byte write to either
@@ -73,12 +73,12 @@ The router acknowledges writes to reserved or unlisted offsets without queuing
 an event. Dummy early reads, reads without a modeled response and `NO-OP(NULL)`
 return the fixed `$FFFF` placeholder. To establish whether these reads are safe
 on a physical Amiga, check their responses and side effects on the board.
-The [MemoryBus specification](MemoryBus.md#cia-and-boot-overlay)
+The [MachineBus specification](MemoryBus.md#cia-and-boot-overlay)
 also describes Gary bank selection, CIA aliases, dual selection and lane behavior.
 
 The production router dispatches accesses through
 [`custom_registers.rs`](../../../crates/memory_bus/src/custom_registers.rs).
-The [MemoryBus specification](MemoryBus.md#custom-registers-and-specialized-chips)
+The [MachineBus specification](MemoryBus.md#custom-registers-and-specialized-chips)
 defines each recipient's delay, Pipeline mode,
 how a write reaches multiple recipients as one operation, and when the machine
 issues an access. These rules are the user-approved emulator model policy of
@@ -441,6 +441,6 @@ Engine behavior and the effects on silicon still need separate checks.
 
 - The address order, names, access directions, chip listings and brief functions come from [Hardware Reference Manual, Appendix B](../Reference/Hardware%20Reference%20Manual/10%20-%20Appendix%20B%20-%20Register%20Summary%20%28Address%20Order%29.md).
 - The manual describes cautions for opposite-direction access, the clear-on-read effects of `CLXDAT` and `DSKBYTR`, Copper jump strobes and Agnus refresh strobes. [Hardware Reference Manual, Appendix A](../Reference/Hardware%20Reference%20Manual/09%20-%20Appendix%20A%20-%20Register%20Summary%20%28Alphabetical%29.md)
-- The shared contract covers selection, acknowledgment, queue order, byte lanes and when an access issues. [MemoryBus](MemoryBus.md)
+- The shared contract covers selection, acknowledgment, queue order, byte lanes and when an access issues. [MachineBus](MemoryBus.md)
 - The current private implementations apply writes and handle reads behind the documented interfaces. [Agnus register application](../../../crates/agnus/src/register_apply.rs), [Denise access](../../../crates/denise/src/registers.rs), [Paula access](../../../crates/paula/src/registers.rs)
 - The manual demonstrates how a CPU read of `COPJMP1` reloads the Copper program counter. [Hardware Reference Manual, Chapter 2](../Reference/Hardware%20Reference%20Manual/02%20-%20Chapter%202%20-%20Coprocessor%20Hardware.md)

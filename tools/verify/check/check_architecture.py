@@ -18,7 +18,7 @@ LINE_COUNT_EXCEPTIONS = (
     "sub.rs", "and.rs", "or.rs",
 )
 CORE_EMULATION_CRATES = (
-    "cpu", "physical_memory", "memory_bus", "config", "rtc", "disassembler",
+    "cpu", "memory_bus", "config", "rtc", "disassembler",
     "debugger", "agnus", "frame_builder", "denise", "floppy", "paula",
     "keyboard", "game_ports", "cia", "machine_loop",
 )
@@ -26,7 +26,7 @@ MAX_AGENTS_MD_BYTES = 24_576
 REQUIRED_MULTI_MODULE_TESTS = {
     "disassembler": ("test_align.rs", "test_alu.rs", "test_branch.rs", "test_data.rs", "test_ea.rs"),
     "config": ("test_config.rs", "test_mutation.rs"),
-    "physical_memory": ("test_address_bus.rs", "test_map.rs", "test_physical_memory_bus_and_overlay.rs", "test_presets.rs"),
+    "memory_bus": ("test_address_bus.rs", "test_map.rs", "test_physical_memory_bus_and_overlay.rs", "test_presets.rs"),
 }
 
 # These FPS files live outside crates/ but keep their previous checker roles.
@@ -65,14 +65,14 @@ APPROVED_CRATE_DEPENDENCIES = {
     "blep_generator": {},
     "cia": {"normal": {"config"}},
     "config": {},
-    "cpu": {"normal": {"physical_memory", "config"}},
+    "cpu": {"normal": {"config"}, "dev": {"memory_bus"}},
     "debugger": {
-        "normal": {"config", "cpu", "disassembler", "machine_loop", "physical_memory", "save_state"},
+        "normal": {"config", "cpu", "disassembler", "machine_loop", "save_state"},
     },
     "denise": {"normal": {"config", "frame_builder"}},
     "disassembler": {},
     "exchange": {"normal": {"config", "cpu", "debugger", "keyboard", "machine_loop",
-                            "physical_memory", "rtc", "save_state"}},
+                            "rtc", "save_state"}},
     "floppy": {"normal": {"config"}},
     "floppy_image": {"normal": {"config"}, "dev": {"machine_loop"}},
     "frame_builder": {"normal": {"config"}},
@@ -81,15 +81,14 @@ APPROVED_CRATE_DEPENDENCIES = {
     "keyboard": {},
     "machine_loop": {"normal": {
         "agnus", "cia", "config", "cpu", "denise", "floppy", "game_ports",
-        "keyboard", "memory_bus", "paula", "physical_memory", "rtc",
+        "keyboard", "memory_bus", "paula", "rtc",
     }, "dev": {"floppy_image"}},
-    "memory_bus": {"normal": {"agnus", "cia", "config", "denise", "paula", "physical_memory", "rtc"}},
+    "memory_bus": {"normal": {"agnus", "cia", "config", "denise", "paula", "rtc"}},
     "paula": {"normal": {"config"}},
-    "physical_memory": {"normal": {"config", "rtc"}},
     "rtc": {"normal": {"config"}},
     "save_state": {"normal": {"machine_loop"}, "dev": {"config"}},
     "cpu_tests": {"dev": {
-        "agnus", "cia", "cpu", "denise", "disassembler", "memory_bus", "paula", "physical_memory", "rtc",
+        "agnus", "cia", "cpu", "denise", "disassembler", "memory_bus", "paula", "rtc",
     }},
 }
 

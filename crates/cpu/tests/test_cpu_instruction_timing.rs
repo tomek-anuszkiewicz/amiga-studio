@@ -16,11 +16,11 @@ mod common;
 
 use common::{run_instruction, run_next_instruction, Access, RecordingBus};
 use cpu::Cpu;
-use physical_memory::PhysicalMemory;
+use memory_bus::MemoryState;
 
-/// Helper to set up a test CPU and PhysicalMemory with mapped Chip RAM and initialized prefetch pipeline
-fn setup_test_machine(base_pc: u32) -> (Cpu, PhysicalMemory) {
-    let mut bus = PhysicalMemory::new();
+/// Helper to set up a test CPU and MemoryState with mapped Chip RAM and initialized prefetch pipeline
+fn setup_test_machine(base_pc: u32) -> (Cpu, MemoryState) {
+    let mut bus = MemoryState::new();
     bus.map_chip_ram_to_low_memory();
 
     let mut cpu = Cpu::new();
@@ -31,7 +31,7 @@ fn setup_test_machine(base_pc: u32) -> (Cpu, PhysicalMemory) {
 }
 
 /// Initializes CPU prefetch queue from memory at `base_pc`
-fn prime_prefetch(cpu: &mut Cpu, bus: &mut PhysicalMemory) {
+fn prime_prefetch(cpu: &mut Cpu, bus: &mut MemoryState) {
     let pc = cpu.state.pc();
     cpu.state.set_ir(bus.read_word_debug(pc));
     cpu.state
@@ -841,7 +841,7 @@ fn test_status_change_refill_waits_preserve_both_queue_words() {
 
 #[test]
 fn test_move_instruction() {
-    let mut bus = PhysicalMemory::new();
+    let mut bus = MemoryState::new();
     bus.map_chip_ram_to_low_memory();
 
     let mut cpu = Cpu::new();
@@ -865,7 +865,7 @@ fn test_move_instruction() {
 
 #[test]
 fn test_add_sub_ccr() {
-    let mut bus = PhysicalMemory::new();
+    let mut bus = MemoryState::new();
     bus.map_chip_ram_to_low_memory();
 
     let mut cpu = Cpu::new();
@@ -886,7 +886,7 @@ fn test_add_sub_ccr() {
 
 #[test]
 fn test_nop_and_branch() {
-    let mut bus = PhysicalMemory::new();
+    let mut bus = MemoryState::new();
     bus.map_chip_ram_to_low_memory();
 
     let mut cpu = Cpu::new();
@@ -910,7 +910,7 @@ fn test_nop_and_branch() {
 
 #[test]
 fn test_logic_and_shifts() {
-    let mut bus = PhysicalMemory::new();
+    let mut bus = MemoryState::new();
     bus.map_chip_ram_to_low_memory();
 
     let mut cpu = Cpu::new();
@@ -937,7 +937,7 @@ fn test_logic_and_shifts() {
 
 #[test]
 fn test_bit_manipulation() {
-    let mut bus = PhysicalMemory::new();
+    let mut bus = MemoryState::new();
     bus.map_chip_ram_to_low_memory();
 
     let mut cpu = Cpu::new();

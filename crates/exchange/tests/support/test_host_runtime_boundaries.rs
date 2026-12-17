@@ -25,6 +25,7 @@ fn color_owner(color: u32, ccks: u64) -> MachineOwner {
     session.machine.step_cycles(ccks);
     session
         .machine
+        .memory_bus
         .denise
         .frame_builder
         .frame_buffer_mut()

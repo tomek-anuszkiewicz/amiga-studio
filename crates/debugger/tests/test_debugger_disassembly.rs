@@ -1,11 +1,11 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use debugger::disassemble;
-use physical_memory::PhysicalMemory;
+use machine_loop::memory_bus::MemoryState;
 
 #[test]
 fn test_disassembler_primitives() {
-    let mut bus = PhysicalMemory::new();
+    let mut bus = MemoryState::new();
     bus.map_chip_ram_to_low_memory();
 
     // 1. NOP ($4E71)

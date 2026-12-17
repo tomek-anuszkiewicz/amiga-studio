@@ -4,7 +4,7 @@ use crate::breakpoints::BreakpointManager;
 use crate::trace::TraceRingBuffer;
 use crate::{disassemble, Disassembly};
 use cpu::Cpu;
-use physical_memory::PhysicalMemory;
+use machine_loop::memory_bus::MemoryState;
 
 /// Fine-grained execution stepping modes
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -31,12 +31,12 @@ impl Debugger {
     }
 
     /// Disassembles one instruction at the specified address from memory without side effects
-    pub(crate) fn disassemble_at(&self, addr: u32, bus: &PhysicalMemory) -> (Disassembly, u32) {
+    pub(crate) fn disassemble_at(&self, addr: u32, bus: &MemoryState) -> (Disassembly, u32) {
         disassemble(addr, |a| bus.read_word_debug(a))
     }
 
     /// Steps exactly one M68000 instruction, recording to trace history, and returns instruction clocks
-    pub fn step_instruction(&mut self, cpu: &mut Cpu, bus: &mut PhysicalMemory) -> u32 {
+    pub fn step_instruction(&mut self, cpu: &mut Cpu, bus: &mut MemoryState) -> u32 {
         let pc = cpu.state.instruction_pc(); // Address of opcode currently in IR
         let (disasm, _) = self.disassemble_at(pc, bus);
 
@@ -61,7 +61,7 @@ impl Debugger {
     pub fn run_until_breakpoint(
         &mut self,
         cpu: &mut Cpu,
-        bus: &mut PhysicalMemory,
+        bus: &mut MemoryState,
         max_instructions: usize,
     ) -> usize {
         for steps in 0..max_instructions {

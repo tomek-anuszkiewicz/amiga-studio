@@ -1,9 +1,9 @@
 //! Runtime transfers and explicit side-effect-free physical inspection.
 
-use crate::PhysicalMemory;
+use crate::MemoryState;
 use config::chip_ram::{ChipRamAccess, MASK_OCS_DMA_ADDRESS};
 
-impl PhysicalMemory {
+impl MemoryState {
     pub fn chip_ram_len(&self) -> usize {
         self.chip_ram.len()
     }

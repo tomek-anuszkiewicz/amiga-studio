@@ -29,7 +29,7 @@ pub fn alu_movep_l_disp_dn(state: &mut CpuState, _reg_src: u8, reg_dst: u8) {
 /// CCK1: Appends one byte and advances the spaced address only after a successful read.
 fn step_movep_read_byte(cpu: &mut Cpu, bus: &mut dyn CpuBus) -> BusResult<()> {
     let addr = cpu.state.micro().ea_addr;
-    match bus.read_byte(addr & physical_memory::MASK_PHYSICAL_ADDRESS) {
+    match bus.read_byte(addr & config::cpu_bus::MASK_PHYSICAL_ADDRESS) {
         BusResult::WaitState => BusResult::WaitState,
         BusResult::Ready(data) => {
             cpu.state.micro_mut().source = (cpu.state.micro().source << 8) | data as u32;
@@ -43,7 +43,7 @@ fn step_movep_read_byte(cpu: &mut Cpu, bus: &mut dyn CpuBus) -> BusResult<()> {
 fn step_movep_write_byte(cpu: &mut Cpu, bus: &mut dyn CpuBus) -> BusResult<()> {
     let addr = cpu.state.micro().ea_addr;
     let data = (cpu.state.micro().destination >> 24) as u8;
-    match bus.write_byte(addr & physical_memory::MASK_PHYSICAL_ADDRESS, data) {
+    match bus.write_byte(addr & config::cpu_bus::MASK_PHYSICAL_ADDRESS, data) {
         BusResult::WaitState => BusResult::WaitState,
         BusResult::Ready(()) => {
             cpu.state.micro_mut().destination <<= 8;

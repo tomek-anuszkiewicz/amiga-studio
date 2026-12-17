@@ -1,11 +1,11 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use config::cpu_bus::BusResult;
-use physical_memory::{KickstartSizeError, PhysicalMemory};
+use memory_bus::{KickstartSizeError, MemoryState};
 
 #[test]
 fn rom_loading_rejects_other_sizes_before_writing() {
-    let mut memory = PhysicalMemory::new();
+    let mut memory = MemoryState::new();
     let original = memory.clone();
     for size in [0, 262143, 262145, 524288] {
         for address in [0xF80000, 0xFC0000, 0x1FC0000] {
@@ -25,7 +25,7 @@ fn rom_loading_rejects_other_sizes_before_writing() {
 
 #[test]
 fn fixed_rom_is_mirrored_and_debug_patches_never_resize_it() {
-    let mut memory = PhysicalMemory::new();
+    let mut memory = MemoryState::new();
     let mut rom = vec![0; 262144];
     rom[..2].copy_from_slice(&[0x12, 0x34]);
     rom[262143] = 0x56;

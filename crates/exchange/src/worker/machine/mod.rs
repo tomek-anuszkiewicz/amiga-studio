@@ -132,7 +132,7 @@ impl MachineOwner {
         let generation = 1;
         let disks = PlayerDisks::new(&machine);
         machine.floppy.enable_floppy_recording_observer();
-        let video_layout = Some((generation, machine.denise.frame_builder.layout));
+        let video_layout = Some((generation, machine.memory_bus.denise.frame_builder.layout));
         Self {
             machine,
             drive_sequences: [0; FLOPPY_DRIVE_COUNT],
@@ -270,10 +270,10 @@ impl MachineOwner {
             cck: self.machine.cck,
             input_deliveries: self.playback.input_deliveries,
             last_input_cck: self.playback.last_input_cck,
-            input_poll_seconds: f64::from(self.machine.agnus.field_ccks())
+            input_poll_seconds: f64::from(self.machine.memory_bus.agnus.field_ccks())
                 / f64::from(self.machine.config.video_standard().color_clock_hz())
                 / f64::from(crate::input::DELIVERIES_PER_FIELD),
-            field_number: self.machine.denise.frame_builder.frame_number,
+            field_number: self.machine.memory_bus.denise.frame_builder.frame_number,
             publication: self.publication,
             running: self.machine.running,
             manually_paused: self.manually_paused,
@@ -283,8 +283,8 @@ impl MachineOwner {
             fps: self.playback.fps(),
             #[cfg(feature = "fps-benchmark")]
             fps_peak_ready: self.fps_peak.as_ref().is_some_and(|peak| !peak.observing()),
-            battery: RtcBattery::from_core(self.machine.rtc.battery_data()),
-            rtc_time: self.machine.rtc.time(),
+            battery: RtcBattery::from_core(self.machine.memory_bus.rtc.battery_data()),
+            rtc_time: self.machine.memory_bus.rtc.time(),
             shutdown: self.shutdown,
             halted: self.machine.cpu.state.is_halted(),
             stopped: self.machine.cpu.state.is_stopped(),
@@ -441,7 +441,11 @@ impl MachineOwner {
     }
 
     pub(super) fn release_previous_pixels(&mut self) {
-        self.machine.denise.frame_builder.resolve_pixels();
+        self.machine
+            .memory_bus
+            .denise
+            .frame_builder
+            .resolve_pixels();
     }
 
     pub(super) fn has_requested_picture(&self) -> bool {
@@ -496,10 +500,12 @@ impl MachineOwner {
                 self.run();
                 return Ok(HostValue::PlayerReset(self.association.mounted.clone()));
             }
-            HostCommand::SupplyUtc(utc) => self.machine.rtc.supply_host_utc(utc),
-            HostCommand::LoadRtcBattery(battery) => {
-                self.machine.rtc.load_battery(battery.into_core())
-            }
+            HostCommand::SupplyUtc(utc) => self.machine.memory_bus.rtc.supply_host_utc(utc),
+            HostCommand::LoadRtcBattery(battery) => self
+                .machine
+                .memory_bus
+                .rtc
+                .load_battery(battery.into_core()),
             HostCommand::Shutdown => {
                 self.machine.stop();
                 self.release_gameplay();
@@ -589,12 +595,14 @@ impl MachineOwner {
                     .reuse_floppy_recording_observer(&mut self.machine.floppy);
                 replacement
                     .machine
+                    .memory_bus
                     .rtc
                     .supply_host_utc(crate::clock::utc_now());
                 replacement
                     .machine
+                    .memory_bus
                     .rtc
-                    .load_battery(self.machine.rtc.battery_data());
+                    .load_battery(self.machine.memory_bus.rtc.battery_data());
                 self.machine = replacement.machine;
                 self.sources = replacement.sources;
                 self.reset_drive_activity();
@@ -666,10 +674,10 @@ impl MachineOwner {
             return;
         }
         if self.machine.running && !self.shutdown {
-            let previous_field = self.machine.denise.frame_builder.frame_number;
+            let previous_field = self.machine.memory_bus.denise.frame_builder.frame_number;
             let slice = self.advance_playback(now, &elapsed);
             #[cfg(feature = "fps-benchmark")]
-            if self.machine.denise.frame_builder.frame_number != previous_field
+            if self.machine.memory_bus.denise.frame_builder.frame_number != previous_field
                 && self.fps_peak.as_ref().is_some_and(|peak| peak.observing())
             {
                 let boundary = Duration::try_from_secs_f64(now + elapsed())
@@ -679,7 +687,7 @@ impl MachineOwner {
                 }
             }
             self.present_image |= slice;
-            let frame = &self.machine.denise.frame_builder;
+            let frame = &self.machine.memory_bus.denise.frame_builder;
             if frame.frame_number != previous_field {
                 if let Some(field) = frame.completed_field {
                     let compatible = field.layout == frame.layout && field.uniform;
@@ -698,7 +706,7 @@ impl MachineOwner {
             if self.playback.reset_seen {
                 self.reset_drive_activity();
             }
-            if self.machine.denise.frame_builder.frame_number != previous_field
+            if self.machine.memory_bus.denise.frame_builder.frame_number != previous_field
                 || !self.machine.running
             {
                 self.collect_drive_activity();

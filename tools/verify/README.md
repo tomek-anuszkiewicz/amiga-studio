@@ -986,7 +986,7 @@ with the file count when at least 124 JSON files are present.
 
 ## 2. Ordinary CPU Wait-State Verification
 
-The CPU crate suites use PhysicalMemory and a small AddressBus wrapper. The
+The CPU crate suites use MemoryState and a small CpuBus wrapper. The
 wrapper records transfers and can allow a specified transfer immediately, refuse
 it once or refuse it repeatedly. The tests check that reads wait at CCK1, writes
 wait at CCK2 and idle phases issue no accesses. During a refusal, latches or

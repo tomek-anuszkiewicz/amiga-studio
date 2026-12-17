@@ -1,13 +1,13 @@
 #![allow(clippy::unwrap_used)]
 
 use cpu::Cpu;
-use physical_memory::PhysicalMemory;
+use memory_bus::MemoryState;
 
 // Continuation is a relative invariant: restoring at T must preserve every future
 // CPU value and memory write, independently of absolute instruction timing.
 #[test]
 fn redirected_branch_survives_every_cck_snapshot() {
-    let mut memory = PhysicalMemory::new();
+    let mut memory = MemoryState::new();
     memory.map_chip_ram_to_low_memory();
     memory.write_bytes_debug(0x1000, &[0x66, 0xfe]).unwrap();
     let mut cpu = Cpu::new();
@@ -112,7 +112,7 @@ fn branches_exceptions_early_prefetch_and_partial_transfers_continue_exactly() {
 
 #[derive(Clone)]
 struct TracedBus {
-    memory: PhysicalMemory,
+    memory: MemoryState,
     cck: u64,
     trace: Vec<(u64, u32, bool, u16, bool)>,
 }
@@ -162,7 +162,7 @@ fn accepted_interrupt_entry_restores_with_waits_and_exact_future_transfers() {
 }
 impl TracedBus {
     fn new() -> Self {
-        let mut memory = PhysicalMemory::new();
+        let mut memory = MemoryState::new();
         memory.map_chip_ram_to_low_memory();
         Self {
             memory,

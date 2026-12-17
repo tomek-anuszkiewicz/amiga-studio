@@ -82,8 +82,8 @@ pub fn install_rom(
     machine: &mut A500Machine,
     sources: &mut MediaSources,
     source: SourceImage,
-) -> Result<(), machine_loop::physical_memory::KickstartSizeError> {
-    machine.physical_memory.write_bytes_debug(
+) -> Result<(), machine_loop::memory_bus::KickstartSizeError> {
+    machine.memory_bus.memory.write_bytes_debug(
         machine_loop::config::address_map::KICKSTART_BASE,
         &source.bytes,
     )?;

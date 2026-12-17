@@ -15,15 +15,24 @@ use common::continuation::{
 fn snapshots_preserve_pending_queues_without_replaying_last_ticks_writes() {
     let mut machine = A500Machine::new(A500Config::default());
     machine.cpu.state.set_stopped(true);
-    assert!(machine.denise.set_color(0, 0x123));
-    assert!(machine.agnus.set_bplcon0(0x2000));
-    assert!(machine.paula.set_dmacon(0x8200));
-    assert!(machine.cia_a.set_pra(0x42));
+    assert!(machine.memory_bus.denise.set_color(0, 0x123));
+    assert!(machine.memory_bus.agnus.set_bplcon0(0x2000));
+    assert!(machine.memory_bus.paula.set_dmacon(0x8200));
+    assert!(machine.memory_bus.cia_a.set_pra(0x42));
     machine.step_cck();
-    assert_eq!(machine.denise.mutations.due(), [(0x180, 0x123)]);
-    assert_eq!(machine.agnus.mutations.pending()[0].remaining_cck, 3);
-    assert_eq!(machine.paula.mutations.pending()[0].remaining_cck, 1);
-    assert_eq!(machine.cia_a.mutations.pending()[0].remaining_cck, 1);
+    assert_eq!(machine.memory_bus.denise.mutations.due(), [(0x180, 0x123)]);
+    assert_eq!(
+        machine.memory_bus.agnus.mutations.pending()[0].remaining_cck,
+        3
+    );
+    assert_eq!(
+        machine.memory_bus.paula.mutations.pending()[0].remaining_cck,
+        1
+    );
+    assert_eq!(
+        machine.memory_bus.cia_a.mutations.pending()[0].remaining_cck,
+        1
+    );
 
     let snapshot = machine.save_state();
     assert!(snapshot.denise.mutations.due().is_empty());
@@ -34,19 +43,19 @@ fn snapshots_preserve_pending_queues_without_replaying_last_ticks_writes() {
     assert_eq!(snapshot, decoded);
     let mut restored = A500Machine::new(A500Config::default());
     restored.load_state(&decoded);
-    assert!(restored.denise.mutations.due().is_empty());
+    assert!(restored.memory_bus.denise.mutations.due().is_empty());
     for _ in 0..5 {
         machine.step_cck();
         restored.step_cck();
         assert_eq!(machine.save_state(), restored.save_state());
-        assert!(restored.denise.mutations.due().is_empty());
+        assert!(restored.memory_bus.denise.mutations.due().is_empty());
     }
 }
 
 #[test]
 fn snapshots_reject_mutation_queues_that_cannot_keep_the_occupied_prefix_valid() {
     let mut machine = A500Machine::new(A500Config::default());
-    assert!(machine.agnus.set_bplcon0(0x1000));
+    assert!(machine.memory_bus.agnus.set_bplcon0(0x1000));
     let encoded = serde_json::to_value(machine.save_state()).unwrap();
     let mut zero_delay = encoded.clone();
     zero_delay["agnus"]["mutations"][0]["remaining_cck"] = serde_json::json!(0);
@@ -62,16 +71,16 @@ fn snapshots_reject_mutation_queues_that_cannot_keep_the_occupied_prefix_valid()
 fn snapshot_between_field_strobe_and_hblank_finishes_the_previous_display_row() {
     for standard in [VideoStandard::Pal, VideoStandard::Ntsc] {
         let mut machine = A500Machine::new(A500Config::standard_1mb(standard));
-        machine.denise.color[0] = 0x0f00;
+        machine.memory_bus.denise.color[0] = 0x0f00;
         machine
-            .memory_bus()
+            .memory_bus
             .write_custom_word(custom_reg::denise::REGISTER_BPLCON0, 4);
         let mut boundary = false;
         for _ in 0..(3 * 313 * 228) {
             machine.step_subsystems_cck();
-            if machine.denise.sync.field_odd
-                && machine.denise.sync.vpos == 0
-                && machine.denise.sync.hpos == 9
+            if machine.memory_bus.denise.sync.field_odd
+                && machine.memory_bus.denise.sync.vpos == 0
+                && machine.memory_bus.denise.sync.hpos == 9
             {
                 boundary = true;
                 break;
@@ -81,8 +90,8 @@ fn snapshot_between_field_strobe_and_hblank_finishes_the_previous_display_row() 
             boundary,
             "the machine did not reach the pending field boundary"
         );
-        assert_eq!(machine.denise.frame_builder.frame_number, 0);
-        assert!(!machine.denise.frame_builder.field_odd);
+        assert_eq!(machine.memory_bus.denise.frame_builder.frame_number, 0);
+        assert!(!machine.memory_bus.denise.frame_builder.field_odd);
         let json = serde_json::to_string(&machine.save_state()).unwrap();
         let state = serde_json::from_str::<A500State>(&json).unwrap();
         let mut restored = A500Machine::new(A500Config::standard_1mb(standard));
@@ -90,12 +99,18 @@ fn snapshot_between_field_strobe_and_hblank_finishes_the_previous_display_row() 
         for _ in 0..10 {
             machine.step_subsystems_cck();
             restored.step_subsystems_cck();
-            assert_eq!(restored.denise.frame_builder, machine.denise.frame_builder);
-            assert_eq!(restored.denise.frame_cursor, machine.denise.frame_cursor);
+            assert_eq!(
+                restored.memory_bus.denise.frame_builder,
+                machine.memory_bus.denise.frame_builder
+            );
+            assert_eq!(
+                restored.memory_bus.denise.frame_cursor,
+                machine.memory_bus.denise.frame_cursor
+            );
         }
-        assert_eq!(machine.denise.frame_builder.frame_number, 1);
-        assert!(machine.denise.frame_builder.field_odd);
-        let frame = &machine.denise.frame_builder;
+        assert_eq!(machine.memory_bus.denise.frame_builder.frame_number, 1);
+        assert!(machine.memory_bus.denise.frame_builder.field_odd);
+        let frame = &machine.memory_bus.denise.frame_builder;
         let height = if standard == VideoStandard::Pal {
             568
         } else {
@@ -143,36 +158,37 @@ fn snapshots_resume_reset_stop_and_a_refused_second_operand_half() {
                 assert!(machine.cpu.state.is_reset_line_asserted());
                 // The pulse edge has already reset peripherals. A restore in the
                 // asserted interval must not manufacture a second assertion edge.
-                machine.denise.color[0] = 0x0F00;
+                machine.memory_bus.denise.color[0] = 0x0F00;
             }
             1 => {
                 retire(&mut machine, boot_pc);
                 assert!(machine.cpu.state.is_stopped());
                 // Vector 27 lives in the ROM overlay; handler clears Paula's source.
-                machine.physical_memory.write_word_debug(0xF8006C, 0x00F8);
-                machine.physical_memory.write_word_debug(0xF8006E, 0x2000);
+                machine.memory_bus.memory.write_word_debug(0xF8006C, 0x00F8);
+                machine.memory_bus.memory.write_word_debug(0xF8006E, 0x2000);
                 for (index, word) in [0x5282, 0x33FC, 0x0040, 0x00DF, 0xF09C, 0x4E73]
                     .into_iter()
                     .enumerate()
                 {
                     machine
-                        .physical_memory
+                        .memory_bus
+                        .memory
                         .write_word_debug(0xF82000 + index as u32 * 2, word);
                 }
             }
             _ => {
                 machine.cpu.state.set_a_long(0, 0xC41000);
-                machine.physical_memory.write_word_debug(0xC41000, 0x1234);
-                machine.physical_memory.write_word_debug(0xC41002, 0x5678);
+                machine.memory_bus.memory.write_word_debug(0xC41000, 0x1234);
+                machine.memory_bus.memory.write_word_debug(0xC41002, 0x5678);
                 // Complete the high half in an idle slot, then refuse the low
                 // half at a production DRAM refresh slot (HPOS 1).
-                machine.agnus.hpos = 49;
+                machine.memory_bus.agnus.hpos = 49;
                 assert!(!machine.step_cck());
                 assert!(!machine.step_cck());
                 let step = machine.cpu.state.micro().micro_step;
-                machine.agnus.hpos = 0;
+                machine.memory_bus.agnus.hpos = 0;
                 assert!(!machine.step_cck());
-                assert!(machine.physical_memory.chip_ram_blocked);
+                assert!(machine.memory_bus.memory.chip_ram_blocked);
                 assert_eq!(machine.cpu.state.micro().micro_step, step);
                 assert_eq!(machine.cpu.state.d_long(2), 0);
                 assert_eq!(machine.cpu.state.micro().source, 0x1234_0000);
@@ -189,10 +205,10 @@ fn snapshots_resume_reset_stop_and_a_refused_second_operand_half() {
         if boundary == 1 {
             for target in [&mut machine, &mut restored] {
                 target
-                    .memory_bus()
+                    .memory_bus
                     .write_custom_word(custom_reg::paula::REGISTER_INTENA, 0xC040);
                 target
-                    .memory_bus()
+                    .memory_bus
                     .write_custom_word(custom_reg::paula::REGISTER_INTREQ, 0x8040);
             }
         }
@@ -208,9 +224,12 @@ fn snapshots_resume_reset_stop_and_a_refused_second_operand_half() {
                 machine.cpu.state, restored.cpu.state,
                 "CPU diverged at tick {tick}"
             );
-            assert_eq!(machine.denise.color[0], restored.denise.color[0]);
+            assert_eq!(
+                machine.memory_bus.denise.color[0],
+                restored.memory_bus.denise.color[0]
+            );
             if boundary == 0 && tick == 0 {
-                assert_eq!(restored.denise.color[0], 0x0F00);
+                assert_eq!(restored.memory_bus.denise.color[0], 0x0F00);
             }
             if original_done && machine.cpu.state.instruction_pc() == boot_pc + 22 {
                 finished = true;
@@ -232,16 +251,16 @@ fn snapshots_resume_reset_stop_and_a_refused_second_operand_half() {
             assert_eq!(machine.cpu.state.a_long(0), 0xC41004);
         }
         assert_eq!(machine.cpu.state.ssp(), BOOT_SSP);
-        assert_eq!(machine.denise.color[0], COLOR_MARKER);
+        assert_eq!(machine.memory_bus.denise.color[0], COLOR_MARKER);
         assert_eq!(
-            &machine.physical_memory.slow_ram.as_ref().unwrap()[RAM_MARKER..RAM_MARKER + 2],
+            &machine.memory_bus.memory.slow_ram.as_ref().unwrap()[RAM_MARKER..RAM_MARKER + 2],
             &[0, 42]
         );
         assert!(!machine.cpu.state.is_reset_line_asserted() && !machine.cpu.state.is_stopped());
         for _ in 0..4 {
             retire(&mut machine, boot_pc + 22);
             retire(&mut restored, boot_pc + 22);
-            assert_eq!(restored.denise.color[0], COLOR_MARKER);
+            assert_eq!(restored.memory_bus.denise.color[0], COLOR_MARKER);
         }
         assert_eq!(machine.save_state(), restored.save_state());
     }
@@ -257,12 +276,13 @@ fn test_save_state_deterministic_stepping_roundtrip() {
     let code = [0x4E, 0x71, 0x60, 0xFE]; // NOP; BRA *-0
     machine.set_boot_overlay(false);
     machine
-        .physical_memory
+        .memory_bus
+        .memory
         .write_bytes_debug(0x001000, &code)
         .unwrap();
     machine
         .cpu
-        .set_pc_and_prime_prefetch(0x001000, &mut machine.physical_memory);
+        .set_pc_and_prime_prefetch(0x001000, &mut machine.memory_bus.memory);
 
     // 1. Advance machine by 300 CCKs
     machine.step_cycles(300);
@@ -318,7 +338,7 @@ fn test_save_state_deterministic_stepping_roundtrip() {
     );
     assert_eq!(
         state_a.physical_memory, state_b.physical_memory,
-        "PhysicalMemory buffers must match"
+        "MemoryState buffers must match"
     );
     assert_eq!(state_a, state_b);
 }
@@ -332,7 +352,8 @@ fn test_save_state_restores_kickstart_rom_unconditionally() {
     // Synthetic Kickstart ROM
     let dummy_rom = vec![0x42; 256 * 1024];
     machine
-        .physical_memory
+        .memory_bus
+        .memory
         .write_bytes_debug(0xF80000, &dummy_rom)
         .unwrap();
 
@@ -343,12 +364,12 @@ fn test_save_state_restores_kickstart_rom_unconditionally() {
         A500Preset::Bare512k,
         VideoStandard::Pal,
     ));
-    assert!(target_machine.physical_memory.kickstart_rom()[8..]
+    assert!(target_machine.memory_bus.memory.kickstart_rom()[8..]
         .iter()
         .all(|&b| b == 0xFF));
 
     target_machine.load_state(&state);
-    assert_eq!(target_machine.physical_memory.kickstart_rom(), dummy_rom);
+    assert_eq!(target_machine.memory_bus.memory.kickstart_rom(), dummy_rom);
 }
 
 #[test]
@@ -364,10 +385,10 @@ fn test_save_state_adopts_configuration_and_memory() {
         A500Preset::Bare512k,
         VideoStandard::Pal,
     ));
-    assert!(machine_512k.physical_memory.slow_ram.is_none());
+    assert!(machine_512k.memory_bus.memory.slow_ram.is_none());
 
     machine_512k.load_state(&state_1mb);
 
     assert_eq!(machine_512k.config, state_1mb.config);
-    assert!(machine_512k.physical_memory.slow_ram.is_some());
+    assert!(machine_512k.memory_bus.memory.slow_ram.is_some());
 }

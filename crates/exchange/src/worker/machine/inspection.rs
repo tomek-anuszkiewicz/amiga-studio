@@ -64,7 +64,7 @@ impl HostInspection {
         let history = &studio.temporal;
         Self {
             cpu: CpuInspection::capture(&machine.cpu.state),
-            memory: MemoryInspection(machine.physical_memory.clone()),
+            memory: MemoryInspection(machine.memory_bus.memory.clone()),
             microcode: MicrocodeInspection::capture(&machine.cpu.state),
             trace: (0..studio.debugger.trace.len())
                 .filter_map(|index| studio.debugger.trace.get(index))

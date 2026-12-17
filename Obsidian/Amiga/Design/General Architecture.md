@@ -143,11 +143,10 @@ independently persisted battery offset stay outside the snapshot. [Save format a
 
 ## Machine ownership
 
-The machine loop owns the CPU, physical memory, the custom chips, both CIAs
-and the peripherals. It steps those components, maintains the master CCK
-counter and coordinates resets. The machine owns the live CPU bank table with its
-physical memory. For CPU accesses and Copper writes it creates a temporary
-`MemoryBus` over the components. Each recipient handles
+The machine loop owns the CPU, the motherboard bus, and the peripherals.
+The `MachineBus` owns the memory buffers and bank table together with Agnus,
+Denise, Paula, the CIAs, and the RTC. The machine loop steps the components,
+maintains the master CCK counter and coordinates resets. Each recipient handles
 the effects of the signals and register accesses it receives. For example,
 Paula selects the highest pending and enabled interrupt priority (levels
 1–6), and the machine loop delivers it before the CPU step for that CCK.
@@ -169,11 +168,11 @@ the memory address in both directions. The 8370 and 8371 Agnus models use
 [Agnus address generation](Agnus.md), [DMA transfers](DMA.md),
 [Agnus pins and buses](../Reference/A500%20A2000%20Technical%20Reference%20Manual/11%20-%20Section%206%20-%20Fat%20Agnus%20Chip.md)
 
-In the emulator, the machine loop and `MemoryBus` model those connections.
+In the emulator, the machine loop and `MachineBus` model those connections.
 CPU, Agnus, Denise, Paula and both CIAs must communicate through those
 coordinators. They must never hold a direct reference or callback to another
 chip or call a peer's mutating methods. Denise and Paula own their data
-latches and have no direct view of Chip RAM or reference to `PhysicalMemory`.
+latches and have no direct view of Chip RAM or reference to `MemoryState`.
 Paula encodes disk and audio requests on the DMAL line, and Agnus samples
 them to decide when to grant the transfer. Agnus owns the beam counters.
 Denise and Paula synchronize on delivered RGA strobes and keep their own
@@ -185,7 +184,7 @@ Blitter-finished signal and floppy connector levels after the producers step.
 Each recipient samples those inputs in its next CCK phase and detects its
 own edges. The route delivers the pin level or strobe so the receiving chip
 can decide its effect. For queued RGA/data transfers the source retains the
-word until all required recipients accept it. `MemoryBus` routes register
+word until all required recipients accept it. `MachineBus` routes register
 accesses, handling accepted reads and address strobes immediately and
 delivering data writes at the selected delay. CIA accesses follow their own
 E-clock boundary. Those phases specify the emulator's delivery order.
@@ -212,7 +211,7 @@ When DMA owns the needed Chip RAM slot, the active CPU bus phase waits.
 Consult the signal catalog for delivery phases and their exceptions and the
 register matrix for access and ownership before changing a route.
 [CPU bus interface](CPU%20Motorola%20M68000.md),
-[MemoryBus arbitration](MemoryBus.md),
+[MachineBus arbitration](MemoryBus.md),
 [cross-chip signals](Cross-Chip%20Signals%20and%20Action%20Dispatch%20Catalog.md),
 [custom-register matrix](Custom%20Chip%20Register%20Ownership%20and%20Access%20Matrix.md)
 
@@ -250,7 +249,7 @@ have its own chapter even when its source is a module of the owner.
 | Responsibility | Where to start |
 | --- | --- |
 | Host interface and worker | `crates/gui` and `crates/exchange` |
-| Board clock, bus, storage and configuration | `crates/machine_loop`, `crates/memory_bus`, `crates/physical_memory` and `crates/config` |
+| Board clock, bus, storage and configuration | `crates/machine_loop`, `crates/memory_bus` and `crates/config` |
 | CPU and custom chips | `crates/cpu`, `crates/agnus`, `crates/denise`, `crates/frame_builder`, `crates/paula` and `crates/cia` |
 | Peripherals | `crates/floppy`, `crates/game_ports`, `crates/keyboard` and `crates/rtc` |
 | Disk images and save documents | `crates/floppy_image` and `crates/save_state` |

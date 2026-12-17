@@ -11,27 +11,27 @@ fn keyboard_serial_pins_and_host_acknowledgment_cross_the_motherboard() {
     machine.keyboard.pins.clock_high = false;
     machine.keyboard.pins.data_high = false;
     machine.step_cck();
-    assert!(machine.cia_a.pins.cnt_input_high);
+    assert!(machine.memory_bus.cia_a.pins.cnt_input_high);
     machine.step_cck();
-    assert!(!machine.cia_a.pins.cnt_input_high);
-    assert!(!machine.cia_a.pins.sp_input_high);
-    assert_eq!(machine.cia_a.sdr(), 0);
+    assert!(!machine.memory_bus.cia_a.pins.cnt_input_high);
+    assert!(!machine.memory_bus.cia_a.pins.sp_input_high);
+    assert_eq!(machine.memory_bus.cia_a.sdr(), 0);
 
     machine.keyboard.pins.clock_high = true;
     machine.keyboard.pins.data_high = true;
-    assert!(machine.cia_a.set_cra(0x40));
+    assert!(machine.memory_bus.cia_a.set_cra(0x40));
     // Direction changes reset the active serial shifter before the test drives SP.
     machine.step_cycles(6);
-    machine.cia_a.pins.sp_output_high = false;
+    machine.memory_bus.cia_a.pins.sp_output_high = false;
     machine.step_cycles(6);
     assert!(!machine.keyboard.pins.host_data_high);
-    assert!(!machine.cia_a.pins.sp_input_high);
+    assert!(!machine.memory_bus.cia_a.pins.sp_input_high);
     // Release the output via a committed direction change; no byte is injected.
-    assert!(machine.cia_a.set_cra(0));
+    assert!(machine.memory_bus.cia_a.set_cra(0));
     machine.step_cycles(6);
     assert!(machine.keyboard.pins.host_data_high);
-    assert!(machine.cia_a.pins.sp_input_high);
-    assert_eq!(machine.cia_a.sdr(), 0);
+    assert!(machine.memory_bus.cia_a.pins.sp_input_high);
+    assert_eq!(machine.memory_bus.cia_a.sdr(), 0);
 }
 
 #[test]
@@ -40,14 +40,15 @@ fn test_keyboard_ctrl_amiga_amiga_warm_reset_in_machine_loop() {
     machine.reset();
     let dummy_rom = vec![0x55; 256 * 1024];
     machine
-        .physical_memory
+        .memory_bus
+        .memory
         .write_bytes_debug(0xF80000, &dummy_rom)
         .unwrap();
 
     // Disengage overlay (PRA bit 0 = 1)
-    machine.cia_a.set_pra(0x01);
+    machine.memory_bus.cia_a.set_pra(0x01);
     machine.set_boot_overlay(false);
-    assert!(!machine.physical_memory.is_low_memory_overlay_active());
+    assert!(!machine.memory_bus.memory.is_low_memory_overlay_active());
 
     // Trigger Ctrl-Amiga-Amiga
     machine.keyboard.key_down(keyboard::SCANCODE_CTRL);
@@ -59,6 +60,6 @@ fn test_keyboard_ctrl_amiga_amiga_warm_reset_in_machine_loop() {
     machine.step_cycles(2);
 
     // Warm reset re-engages Kickstart overlay
-    assert!(machine.physical_memory.is_low_memory_overlay_active());
+    assert!(machine.memory_bus.memory.is_low_memory_overlay_active());
     assert!(!machine.keyboard.pins.reset_line_asserted);
 }

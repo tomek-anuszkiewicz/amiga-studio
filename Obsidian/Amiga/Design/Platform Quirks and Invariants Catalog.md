@@ -61,7 +61,7 @@ normally presents during refresh slots to synchronize Denise. The manual also
 lists Paula for `STRHOR`. The [register matrix](Custom%20Chip%20Register%20Ownership%20and%20Access%20Matrix.md) records the
 documented function of these strobes and the prohibition on Copper writes.
 
-A CPU write through [MemoryBus](MemoryBus.md) can select the same offsets, so treating them
+A CPU write through [MachineBus](MemoryBus.md) can select the same offsets, so treating them
 as unused storage would discard a possible synchronization effect.
 
 [Hardware Reference Manual, Appendix A](../Reference/Hardware%20Reference%20Manual/09%20-%20Appendix%20A%20-%20Register%20Summary%20%28Alphabetical%29.md#strequ-strhor-strlong-strvbl) establishes the refresh-time strobes.
@@ -87,12 +87,12 @@ without a modeled read. It returns `$FF` for an undriven byte lane and
 The value a particular physical bus cycle returns remains open. A read
 of `COPJMP1` or `COPJMP2` strobes the Copper in the model and also
 returns `$FFFF`.
-[Physical memory](Physical%20Memory.md) and [MemoryBus](MemoryBus.md)
+[Physical memory](Physical%20Memory.md) and [MachineBus](MemoryBus.md)
 
 `BLTDDAT` and `DSKDATR` are early DMA read addresses. Agnus initiates these
 transfers to Chip RAM at the scheduled DMA time. A CPU read of either address
 does not fetch the blitter result or disk DMA word. The manual explicitly
-says that the microprocessor cannot read `BLTDDAT`. The current `MemoryBus`
+says that the microprocessor cannot read `BLTDDAT`. The current `MachineBus`
 returns the fixed open-bus approximation `$FFFF`. The exact value driven
 or retained during a physical CPU read cycle remains open.
 [Hardware Reference Manual, Appendix B](../Reference/Hardware%20Reference%20Manual/10%20-%20Appendix%20B%20-%20Register%20Summary%20%28Address%20Order%29.md)

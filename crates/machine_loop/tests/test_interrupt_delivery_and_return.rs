@@ -24,17 +24,20 @@ fn setup_test_machine() -> A500Machine {
 fn set_vector(machine: &mut A500Machine, vector_num: u32, handler_addr: u32) {
     let vector_addr = vector_num * 4;
     machine
-        .physical_memory
+        .memory_bus
+        .memory
         .write_word_debug(vector_addr, (handler_addr >> 16) as u16);
     machine
-        .physical_memory
+        .memory_bus
+        .memory
         .write_word_debug(vector_addr + 2, (handler_addr & 0xFFFF) as u16);
 }
 
 fn load_code(machine: &mut A500Machine, start_addr: u32, words: &[u16]) {
     for (i, &w) in words.iter().enumerate() {
         machine
-            .physical_memory
+            .memory_bus
+            .memory
             .write_word_debug(start_addr + (i as u32) * 2, w);
     }
 }
@@ -61,12 +64,12 @@ fn test_end_to_end_audio_interrupt_to_cpu_isr_and_rte() {
 
     // 4. Enable Paula interrupts: Master enable (bit 14) + Audio Channel 0 (bit 7)
     // Write INTENA ($DFF09A) = 0xC080 (SET bit 15 | INTEN bit 14 | AUD0 bit 7)
-    machine.paula.set_intena(0xC080);
-    machine.paula.step_cck();
-    assert_eq!(machine.paula.interrupts.intena & 0x4080, 0x4080);
+    machine.memory_bus.paula.set_intena(0xC080);
+    machine.memory_bus.paula.step_cck();
+    assert_eq!(machine.memory_bus.paula.interrupts.intena & 0x4080, 0x4080);
 
     // 5. Trigger the audio channel interrupt output (AUD0IR)
-    machine.paula.audio.channels[0].irq_pending = true;
+    machine.memory_bus.paula.audio.channels[0].irq_pending = true;
 
     // Step machine Color Clocks until CPU completes NOP and enters the ISR at $002000
     let mut cck_count = 0;
@@ -87,7 +90,7 @@ fn test_end_to_end_audio_interrupt_to_cpu_isr_and_rte() {
     assert!(machine.cpu.state.is_supervisor());
 
     // Clear Paula INTREQ bit 7 inside the handler to prevent infinite loop
-    machine.paula.set_intreq(0x0080);
+    machine.memory_bus.paula.set_intreq(0x0080);
 
     // 6. Step through ISR: execute MOVEQ #42, D1
     machine.step_instruction();
@@ -122,18 +125,18 @@ fn test_end_to_end_cia_a_timer_interrupt_to_cpu() {
 
     // Enable Paula PORTS interrupt (Level 2): Master enable (bit 14) + PORTS (bit 3)
     // Write INTENA ($DFF09A) = 0xC008 (SET bit 15 | INTEN bit 14 | PORTS bit 3)
-    machine.paula.set_intena(0xC008);
-    machine.paula.step_cck();
+    machine.memory_bus.paula.set_intena(0xC008);
+    machine.memory_bus.paula.step_cck();
 
     // Trigger CIA-A Timer A underflow
-    machine.cia_a.set_icr(0x81); // Enable Timer A IRQ in ICR
-    machine.cia_a.set_talo(1);
-    machine.cia_a.set_tahi(0);
-    machine.cia_a.set_cra(0x01); // Start Timer A
+    machine.memory_bus.cia_a.set_icr(0x81); // Enable Timer A IRQ in ICR
+    machine.memory_bus.cia_a.set_talo(1);
+    machine.memory_bus.cia_a.set_tahi(0);
+    machine.memory_bus.cia_a.set_cra(0x01); // Start Timer A
 
     // Step machine until CIA underflows and asserts IRQ
     let mut cck_count = 0;
-    while !machine.cia_a.irq_pending() {
+    while !machine.memory_bus.cia_a.irq_pending() {
         machine.step_cck();
         cck_count += 1;
         assert!(cck_count < 200, "Timed out waiting for CIA-A IRQ");
@@ -143,8 +146,8 @@ fn test_end_to_end_cia_a_timer_interrupt_to_cpu() {
     machine.step_cck();
 
     // Verify CIA-A asserts IRQ and Paula reflects PORTS bit 3
-    assert!(machine.cia_a.irq_pending());
-    assert_eq!(machine.paula.interrupts.intreq & 0x0008, 0x0008);
+    assert!(machine.memory_bus.cia_a.irq_pending());
+    assert_eq!(machine.memory_bus.paula.interrupts.intreq & 0x0008, 0x0008);
     assert_eq!(machine.cpu.state.ipl(), 2);
 
     // Step until CPU enters the ISR at $003000
@@ -162,8 +165,8 @@ fn test_end_to_end_cia_a_timer_interrupt_to_cpu() {
     assert_eq!(machine.cpu.state.interrupt_mask(), 2);
 
     // Acknowledge CIA interrupt by reading ICR (clears IRQ line)
-    machine.cia_a.icr();
-    machine.paula.set_intreq(0x0008);
+    machine.memory_bus.cia_a.icr();
+    machine.memory_bus.paula.set_intreq(0x0008);
 
     // Step through ISR: execute MOVEQ #88, D2
     machine.step_instruction();
@@ -191,23 +194,23 @@ fn test_end_to_end_vblank_interrupt_to_cpu() {
 
     // Enable Paula VERTB interrupt: Master enable (bit 14) + VERTB (bit 5)
     // Write INTENA ($DFF09A) = 0xC020 (SET bit 15 | INTEN bit 14 | VERTB bit 5)
-    machine.paula.set_intena(0xC020);
-    machine.paula.step_cck();
+    machine.memory_bus.paula.set_intena(0xC020);
+    machine.memory_bus.paula.step_cck();
 
     // Advance Agnus beam to end of frame so it rolls over into line 0, CCK 0
-    machine.agnus.vpos = 312;
-    machine.agnus.hpos = 226;
+    machine.memory_bus.agnus.vpos = 312;
+    machine.memory_bus.agnus.hpos = 226;
 
     // Step machine until VBlank IRQ is asserted
     let mut cck_count = 0;
-    while (machine.paula.interrupts.intreq & 0x0020) == 0 {
+    while (machine.memory_bus.paula.interrupts.intreq & 0x0020) == 0 {
         machine.step_cck();
         cck_count += 1;
         assert!(cck_count < 200, "Timed out waiting for VBlank INTREQ");
     }
 
     // Verify VBlank asserted
-    assert_eq!(machine.paula.interrupts.intreq & 0x0020, 0x0020);
+    assert_eq!(machine.memory_bus.paula.interrupts.intreq & 0x0020, 0x0020);
     assert_eq!(machine.cpu.state.ipl(), 3);
 
     // Step CPU until it enters the ISR at $004000
@@ -225,7 +228,7 @@ fn test_end_to_end_vblank_interrupt_to_cpu() {
     assert_eq!(machine.cpu.state.interrupt_mask(), 3);
 
     // Clear VERTB request
-    machine.paula.set_intreq(0x0020);
+    machine.memory_bus.paula.set_intreq(0x0020);
 
     // Step through ISR: execute MOVEQ #99, D3
     machine.step_instruction();
@@ -248,11 +251,11 @@ fn test_master_intena_masking_suppresses_cpu_interrupt() {
 
     // Disable Master INTEN (bit 14 = 0), but set AUD0 channel enable (bit 7)
     // Write INTENA ($DFF09A) = 0x8080 (SET bit 15 | AUD0 bit 7, bit 14 INTEN is 0)
-    machine.paula.set_intena(0x8080);
-    machine.paula.step_cck();
+    machine.memory_bus.paula.set_intena(0x8080);
+    machine.memory_bus.paula.step_cck();
 
     // Assert Paula Audio Channel 0 request
-    machine.paula.audio.channels[0].irq_pending = true;
+    machine.memory_bus.paula.audio.channels[0].irq_pending = true;
 
     // Step machine
     for _ in 0..20 {
@@ -260,7 +263,7 @@ fn test_master_intena_masking_suppresses_cpu_interrupt() {
     }
 
     // INTREQ bit 7 is set, but because INTEN is 0, IPL remains 0
-    assert_eq!(machine.paula.interrupts.intreq & 0x0080, 0x0080);
+    assert_eq!(machine.memory_bus.paula.interrupts.intreq & 0x0080, 0x0080);
     assert_eq!(machine.cpu.state.ipl(), 0);
     // CPU continues normal execution without entering ISR
     assert_ne!(machine.cpu.state.instruction_pc(), 0x002000);

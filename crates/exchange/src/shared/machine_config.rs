@@ -3,11 +3,11 @@
 use serde::{Deserialize, Serialize};
 
 pub const FLOPPY_DRIVE_COUNT: usize = config::FLOPPY_DRIVE_COUNT;
-pub const KICKSTART_ROM_SIZE: usize = physical_memory::KICKSTART_ROM_SIZE;
+pub const KICKSTART_ROM_SIZE: usize = machine_loop::memory_bus::KICKSTART_ROM_SIZE;
 pub const KICKSTART_BASE: u32 = config::address_map::KICKSTART_BASE;
 
 pub fn validate_kickstart_size(size: usize) -> Result<(), String> {
-    physical_memory::validate_kickstart_size(size).map_err(|error| error.to_string())
+    machine_loop::memory_bus::validate_kickstart_size(size).map_err(|error| error.to_string())
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

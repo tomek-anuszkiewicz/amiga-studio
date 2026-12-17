@@ -1,7 +1,7 @@
 use super::super::measurement::{measure, Options, Report, Workload};
 use super::{extend_digest, RamImage, DIGEST_START};
 use config::chip_ram::ChipRamAccess;
-use physical_memory::{A500Config, PhysicalMemory, VideoStandard};
+use memory_bus::{A500Config, MemoryState, VideoStandard};
 use serde_json::{json, Value};
 
 pub(super) const CONTIGUOUS: &str = "MEM-01-contiguous";
@@ -28,17 +28,17 @@ impl Work {
     }
 }
 
-fn prepare(image: &RamImage) -> Result<PhysicalMemory, String> {
-    let mut memory = PhysicalMemory::from_config(A500Config::bare_512k(VideoStandard::Pal));
+fn prepare(image: &RamImage) -> Result<MemoryState, String> {
+    let mut memory = MemoryState::from_config(A500Config::bare_512k(VideoStandard::Pal));
     memory.map_chip_ram_to_low_memory();
     image.initialize(&mut memory)?;
     Ok(memory)
 }
 
 fn transfer(
-    memory: &mut PhysicalMemory,
+    memory: &mut MemoryState,
     words: &[(u32, u16)],
-    mut observe: impl FnMut(&PhysicalMemory, u64, u32, u16) -> Result<(), String>,
+    mut observe: impl FnMut(&MemoryState, u64, u32, u16) -> Result<(), String>,
 ) -> Result<Work, String> {
     let mut work = Work {
         reads: 0,

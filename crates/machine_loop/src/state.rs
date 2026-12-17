@@ -3,16 +3,16 @@
 use crate::A500Machine;
 use config::A500Config;
 use cpu::CpuState;
-use physical_memory::PhysicalMemory;
+use memory_bus::MemoryState;
 use serde::{Deserialize, Serialize};
 
 /// Machine progress with resident memory and display and a selectable disk representation.
-pub type MachineProgress<Disk> = A500State<PhysicalMemory, denise::Denise, Disk>;
+pub type MachineProgress<Disk> = A500State<MemoryState, denise::Denise, Disk>;
 
 /// Master state container representing a full Amiga 500 machine snapshot
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct A500State<
-    Memory = PhysicalMemory,
+    Memory = MemoryState,
     Display = denise::Denise,
     Disk = floppy::FloppyController,
 > {
@@ -72,7 +72,11 @@ impl A500Machine {
 
     /// Captures resident memory, ROM and display with the supplied disk storage.
     pub fn capture_progress<Disk>(&self, floppy: Disk) -> MachineProgress<Disk> {
-        self.capture_with_storage(self.physical_memory.clone(), self.denise.clone(), floppy)
+        self.capture_with_storage(
+            self.memory_bus.memory.clone(),
+            self.memory_bus.denise.clone(),
+            floppy,
+        )
     }
 
     /// Captures the motherboard and unaffected components alongside the
@@ -90,11 +94,11 @@ impl A500Machine {
             config: self.config.clone(),
             cpu: self.cpu.state.clone(),
             physical_memory,
-            agnus: self.agnus.clone(),
+            agnus: self.memory_bus.agnus.clone(),
             denise,
-            paula: self.paula.clone(),
-            cia_a: self.cia_a.clone(),
-            cia_b: self.cia_b.clone(),
+            paula: self.memory_bus.paula.clone(),
+            cia_a: self.memory_bus.cia_a.clone(),
+            cia_b: self.memory_bus.cia_b.clone(),
             floppy,
             keyboard: self.keyboard.clone(),
             game_ports: self.game_ports.clone(),
@@ -109,19 +113,18 @@ impl A500Machine {
     /// Installs an owned full snapshot without copying prepared media.
     pub fn load_owned_state(&mut self, state: A500State) {
         self.config = state.config;
-        self.physical_memory = state.physical_memory;
-        self.cpu_banks = memory_bus::build_cpu_bank_map(&self.physical_memory);
+        self.memory_bus.restore_memory(state.physical_memory);
         self.cck = state.cck;
         self.cpu.restore_state(state.cpu);
         // Battery time and register latches remain independent of snapshots.
-        self.rtc.model = self.config.rtc();
-        self.agnus = state.agnus;
-        self.denise = state.denise;
-        self.paula = state.paula;
-        self.cia_a = state.cia_a;
-        self.cia_b = state.cia_b;
+        self.memory_bus.rtc.model = self.config.rtc();
+        self.memory_bus.agnus = state.agnus;
+        self.memory_bus.denise = state.denise;
+        self.memory_bus.paula = state.paula;
+        self.memory_bus.cia_a = state.cia_a;
+        self.memory_bus.cia_b = state.cia_b;
         let mut floppy = floppy::ScheduledFloppy::from_state(state.floppy, self.cck);
-        let pins = &self.cia_a.pins;
+        let pins = &self.memory_bus.cia_a.pins;
         floppy.restore_captured_drive_sense(pins.incoming_port_a.unwrap_or(pins.port_a_input));
         floppy.reuse_floppy_recording_observer(&mut self.floppy);
         self.floppy = floppy;

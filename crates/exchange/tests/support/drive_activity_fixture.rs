@@ -103,7 +103,7 @@ fn write_controls(machine: &mut A500Machine, controls: &[u8]) {
 
 fn write_cia(machine: &mut A500Machine, address: u32, value: u8) {
     while !matches!(
-        machine.memory_bus().write_byte(address, value),
+        machine.memory_bus.write_byte(address, value),
         BusResult::Ready(())
     ) {
         machine.step_cck();

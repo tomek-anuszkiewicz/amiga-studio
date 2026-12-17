@@ -17,7 +17,7 @@ fn start_accelerated_playback(
     let variant = (standard, speed, interlace);
     let mut source = session(standard);
     if interlace {
-        assert!(source.machine.memory_bus().write_custom_word(
+        assert!(source.machine.memory_bus.write_custom_word(
             config::custom_reg::denise::REGISTER_BPLCON0,
             config::mask::bplcon0::BIT_LACE
         ));
@@ -27,9 +27,12 @@ fn start_accelerated_playback(
     // even when a host period is slightly shorter than the guest field period.
     source
         .machine
-        .step_cycles(7 * u64::from(source.machine.agnus.field_ccks()) / 8);
-    assert!(source.machine.denise.sync.field_started(), "{variant:?}");
-    let frame = &source.machine.denise.frame_builder;
+        .step_cycles(7 * u64::from(source.machine.memory_bus.agnus.field_ccks()) / 8);
+    assert!(
+        source.machine.memory_bus.denise.sync.field_started(),
+        "{variant:?}"
+    );
+    let frame = &source.machine.memory_bus.denise.frame_builder;
     assert_eq!(frame.interlaced, interlace, "{variant:?}");
     let first_odd = frame.field_odd;
     let mut owner = MachineOwner::from_debugger(*source, crate::commands::ViewMode::ScreenOnly);
@@ -70,8 +73,13 @@ fn start_accelerated_playback(
 fn completed_interlaced_field_odd(owner: &mut MachineOwner, status: HostStatus) -> bool {
     let machine = &owner.machine;
     assert_eq!(machine.cck, status.cck);
-    assert!(machine.denise.frame_cursor.field_finished);
-    let field = machine.denise.frame_builder.completed_field.unwrap();
+    assert!(machine.memory_bus.denise.frame_cursor.field_finished);
+    let field = machine
+        .memory_bus
+        .denise
+        .frame_builder
+        .completed_field
+        .unwrap();
     assert!(field.interlaced && field.uniform);
     field.odd
 }
@@ -243,7 +251,7 @@ fn the_next_interlaced_publication_contains_the_new_pair_after_skipped_fields() 
             assert_eq!(status.field_number, previous + 1);
             previous = status.field_number;
             // Each following field receives its own literal COLOR00 blue level.
-            assert!(owner.machine.memory_bus().write_custom_word(
+            assert!(owner.machine.memory_bus.write_custom_word(
                 config::custom_reg::denise::REGISTER_COLOR00,
                 ((previous + 1) & 15) as u16
             ));
@@ -294,7 +302,7 @@ impl MachineOwner {
     pub(crate) fn set_test_background_color(&mut self, rgb: u16) {
         assert!(self
             .machine
-            .memory_bus()
+            .memory_bus
             .write_custom_word(config::custom_reg::denise::REGISTER_COLOR00, rgb));
     }
 

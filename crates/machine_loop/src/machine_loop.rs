@@ -13,19 +13,17 @@ pub use floppy;
 pub use game_ports;
 pub use keyboard;
 pub use memory_bus;
-pub use memory_bus::MemoryBus;
+pub use memory_bus::MachineBus;
 pub use paula;
-pub use physical_memory;
-pub use physical_memory::PhysicalMemory;
 pub use rtc;
 pub mod emulator_loop;
 pub mod state;
 pub use state::{A500State, MachineProgress};
 mod signals;
 
-use config::{chip_ram::ChipRamAccess, A500Config};
+use config::chip_ram::ChipRamAccess;
+use config::A500Config;
 use cpu::Cpu;
-use memory_bus::{build_cpu_bank_map, CpuBankMap};
 
 /// Top-level Amiga 500 machine struct orchestrating all subsystems
 #[derive(Debug, Clone)]
@@ -40,19 +38,9 @@ pub struct A500Machine {
     pub instructions: u64,
     pub config: A500Config,
     pub cpu: Cpu,
-    pub physical_memory: PhysicalMemory,
-    cpu_banks: CpuBankMap,
+    pub memory_bus: MachineBus,
     /// Monotonic master 64-bit Color Clock counter (CCK)
     pub cck: u64,
-    /// Real-Time Clock (OKI MSM6242B) at $DC0000..$DC003F
-    pub rtc: rtc::RtcMsm6242b,
-
-    // --- Custom Chipsets ---
-    pub agnus: agnus::Agnus,
-    pub denise: denise::Denise,
-    pub paula: paula::Paula,
-    pub cia_a: cia::Cia,
-    pub cia_b: cia::Cia,
 
     // --- Peripherals & Controller Devices ---
     pub floppy: floppy::ScheduledFloppy,
@@ -63,52 +51,19 @@ pub struct A500Machine {
 impl A500Machine {
     /// Drains generated 44.1 kHz stereo PCM for a host consumer.
     pub fn read_audio_samples(&mut self, destination: &mut [paula::audio::StereoSample]) -> usize {
-        self.paula.audio.read_samples(destination)
+        self.memory_bus.paula.audio.read_samples(destination)
     }
 
     /// Drop buffered host PCM without changing audio synthesis.
     pub fn discard_audio_samples(&mut self) {
-        self.paula.audio.discard_samples();
-    }
-
-    /// Constructs a stack-allocated MemoryBus router spanning all subsystems
-    pub fn memory_bus(&mut self) -> MemoryBus<'_> {
-        self.cpu_and_bus().1
-    }
-
-    /// Borrow the CPU and its board wiring as disjoint parts of the machine.
-    fn cpu_and_bus(&mut self) -> (&mut Cpu, MemoryBus<'_>) {
-        (
-            &mut self.cpu,
-            MemoryBus {
-                mem: &mut self.physical_memory,
-                banks: &mut self.cpu_banks,
-                agnus: &mut self.agnus,
-                denise: &mut self.denise,
-                paula: &mut self.paula,
-                cia_a: &mut self.cia_a,
-                cia_b: &mut self.cia_b,
-                rtc: &mut self.rtc,
-            },
-        )
+        self.memory_bus.paula.audio.discard_samples();
     }
 
     /// Creates and initializes a complete Amiga 500 machine, constructing all
     /// chips, coprocessors, and peripheral devices in a flat structure.
     pub fn new(config: A500Config) -> Self {
         let cpu = Cpu::new();
-        let physical_memory = PhysicalMemory::from_config(config.clone());
-        let cpu_banks = build_cpu_bank_map(&physical_memory);
-        let agnus = agnus::Agnus::new(config.agnus_model());
-        let mut denise = denise::Denise::new(config.denise_model());
-        denise
-            .frame_builder
-            .set_video_standard(config.video_standard());
-        let paula = paula::Paula::new(config.video_standard());
-        let cia_a = cia::Cia::new();
-        let cia_b = cia::Cia::new();
-        let rtc = rtc::RtcMsm6242b::new(config.rtc());
-
+        let memory_bus = MachineBus::new(config.clone());
         let floppy = floppy::ScheduledFloppy::new(config.video_standard());
         let keyboard = keyboard::Keyboard::new(config.video_standard().color_clock_hz());
         let game_ports = game_ports::GamePorts::new();
@@ -122,21 +77,13 @@ impl A500Machine {
             instructions: 0,
             config,
             cpu,
-            physical_memory,
-            cpu_banks,
+            memory_bus,
             cck: 0,
-            rtc,
-            agnus,
-            denise,
-            paula,
-            cia_a,
-            cia_b,
             floppy,
             keyboard,
             game_ports,
         };
-        let (cpu, mut bus) = machine.cpu_and_bus();
-        cpu.reset(&mut bus);
+        machine.cpu.reset(&mut machine.memory_bus);
         machine.route_signal_pins_end_cck();
         machine.deliver_cpu_interrupt_pins();
         machine
@@ -144,26 +91,25 @@ impl A500Machine {
 
     /// Applies the motherboard overlay to CPU routing and physical inspection.
     pub fn set_boot_overlay(&mut self, enabled: bool) {
-        self.memory_bus().set_boot_overlay(enabled);
+        self.memory_bus.set_boot_overlay(enabled);
     }
 
     /// Performs cold reset: zeroes RAM, resets all chips and devices to power-on defaults
     pub fn reset(&mut self) {
         self.keyboard_reset_asserted = false;
         self.disk_activity_generation = self.disk_activity_generation.wrapping_add(1);
-        self.physical_memory.reset();
+        self.memory_bus.memory.reset();
         self.set_boot_overlay(true);
         self.cck = 0;
-        self.agnus.reset();
-        self.denise.reset();
-        self.paula.reset();
-        self.cia_a.reset();
-        self.cia_b.reset();
+        self.memory_bus.agnus.reset();
+        self.memory_bus.denise.reset();
+        self.memory_bus.paula.reset();
+        self.memory_bus.cia_a.reset();
+        self.memory_bus.cia_b.reset();
         self.floppy.reset();
         self.keyboard.reset();
         self.game_ports.reset();
-        let (cpu, mut bus) = self.cpu_and_bus();
-        cpu.reset(&mut bus);
+        self.cpu.reset(&mut self.memory_bus);
         self.route_signal_pins_end_cck();
         self.deliver_cpu_interrupt_pins();
     }
@@ -172,19 +118,18 @@ impl A500Machine {
     pub fn reset_warm(&mut self) {
         self.keyboard_reset_asserted = false;
         self.disk_activity_generation = self.disk_activity_generation.wrapping_add(1);
-        self.physical_memory.reset_warm();
+        self.memory_bus.memory.reset_warm();
         self.set_boot_overlay(true);
         self.cck = 0;
-        self.agnus.reset();
-        self.denise.reset();
-        self.paula.reset();
-        self.cia_a.reset();
-        self.cia_b.reset();
+        self.memory_bus.agnus.reset();
+        self.memory_bus.denise.reset();
+        self.memory_bus.paula.reset();
+        self.memory_bus.cia_a.reset();
+        self.memory_bus.cia_b.reset();
         self.floppy.reset();
         self.keyboard.reset();
         self.game_ports.reset();
-        let (cpu, mut bus) = self.cpu_and_bus();
-        cpu.reset_warm(&mut bus);
+        self.cpu.reset_warm(&mut self.memory_bus);
         self.route_signal_pins_end_cck();
         self.deliver_cpu_interrupt_pins();
     }
@@ -195,11 +140,11 @@ impl A500Machine {
         self.keyboard_reset_asserted = false;
         self.disk_activity_generation = self.disk_activity_generation.wrapping_add(1);
         self.set_boot_overlay(true);
-        self.agnus.reset();
-        self.denise.reset();
-        self.paula.reset();
-        self.cia_a.reset();
-        self.cia_b.reset();
+        self.memory_bus.agnus.reset();
+        self.memory_bus.denise.reset();
+        self.memory_bus.paula.reset();
+        self.memory_bus.cia_a.reset();
+        self.memory_bus.cia_b.reset();
         self.floppy.reset();
         self.floppy.rebase_cck(self.cck);
         self.game_ports.reset();
@@ -214,30 +159,42 @@ impl A500Machine {
         // Start of subsystem CCK: sample inputs before receiver work, even while waiting.
         self.sample_signal_pins_start_cck();
         // 1. Advance Agnus and deliver a granted Paula disk word to Chip RAM.
-        let memory = self.physical_memory.chip_ram_for_dma();
+        let bus = &mut self.memory_bus;
+        let memory = bus.memory.chip_ram_for_dma();
         #[cfg(not(feature = "final"))]
-        let memory = CheckedDmaChipRam {
+        let mut chip_ram = CheckedDmaChipRam {
             memory,
             granted: false,
             transferred: false,
         };
-        step_agnus_and_disk(&mut self.agnus, &mut self.paula, memory);
-        self.physical_memory.chip_ram_blocked = self.agnus.chip_ram_blocked;
+        #[cfg(feature = "final")]
+        let mut chip_ram = memory;
+
+        bus.agnus.step_cck(&mut chip_ram);
+        if let Some(address) = bus.agnus.pending_dsk_dma_slot {
+            if let Some(word) = bus.paula.disk_dma_word() {
+                chip_ram.write_chip_word(address, word);
+                bus.paula.take_disk_dma_word();
+                bus.agnus.complete_disk_read();
+            }
+            bus.agnus.pending_dsk_dma_slot = None;
+        }
+        bus.memory.chip_ram_blocked = bus.agnus.chip_ram_blocked;
 
         // 2. Step Denise using its delivered RGA input and local receiver state.
-        self.denise.step_cck();
+        self.memory_bus.denise.step_cck();
 
         // 3. Step Paula (steps audio, serial_port, and mutation pipeline)
-        self.paula.step_cck();
+        self.memory_bus.paula.step_cck();
         // Common register issue boundary: every receiver has completed this CCK.
-        if let Some((reg, val)) = self.agnus.pending_copper_write {
-            if self.memory_bus().write_custom_word(reg, val) {
-                self.agnus.poll_copper_write();
+        if let Some((reg, val)) = self.memory_bus.agnus.pending_copper_write {
+            if self.memory_bus.write_custom_word(reg, val) {
+                self.memory_bus.agnus.poll_copper_write();
             }
         }
-        if let Some((plane, word)) = self.agnus.pending_bpl_dma {
-            if self.denise.set_bpldat(plane as usize, word) {
-                self.agnus.poll_bpl_dma();
+        if let Some((plane, word)) = self.memory_bus.agnus.pending_bpl_dma {
+            if self.memory_bus.denise.set_bpldat(plane as usize, word) {
+                self.memory_bus.agnus.poll_bpl_dma();
             }
         }
         self.deliver_dma_register();
@@ -249,8 +206,8 @@ impl A500Machine {
         self.keyboard.step_cck();
 
         // 5. Step CIAs
-        self.cia_a.step_cck();
-        self.cia_b.step_cck();
+        self.memory_bus.cia_a.step_cck();
+        self.memory_bus.cia_b.step_cck();
 
         // 6. Route same-CCK outputs and capture pins for the next CCK input phase.
         self.route_signal_pins_end_cck();
@@ -277,8 +234,7 @@ impl A500Machine {
         // Detect the guest RESET assertion edge across the CPU phase.
         let reset_was_asserted = self.cpu.state.is_reset_line_asserted();
 
-        let (cpu, mut bus) = self.cpu_and_bus();
-        let completed = cpu.step_cck(&mut bus);
+        let completed = self.cpu.step_cck(&mut self.memory_bus);
         self.deliver_cpu_reset_pin(reset_was_asserted);
         completed
     }
@@ -309,44 +265,28 @@ impl A500Machine {
 
     /// Executes Color Clocks until the current horizontal scanline completes (beam advances to next line)
     pub fn step_line(&mut self) {
-        let vpos = self.agnus.vpos;
-        self.step_until(|machine, _| machine.agnus.vpos != vpos);
+        let vpos = self.memory_bus.agnus.vpos;
+        self.step_until(|machine, _| machine.memory_bus.agnus.vpos != vpos);
     }
 
     /// Executes Color Clocks until a full vertical video frame completes (VBlank transition)
     pub fn step_frame(&mut self) {
-        if self.agnus.vpos == 0 {
-            self.step_until(|machine, _| machine.agnus.vpos != 0);
+        if self.memory_bus.agnus.vpos == 0 {
+            self.step_until(|machine, _| machine.memory_bus.agnus.vpos != 0);
         }
-        self.step_until(|machine, _| machine.agnus.vpos == 0);
+        self.step_until(|machine, _| machine.memory_bus.agnus.vpos == 0);
     }
 
     /// Test & Debugger helper: Sets CPU PC to `target_pc` and primes prefetch pipeline
     pub fn set_pc_and_prime_prefetch(&mut self, target_pc: u32) {
-        let (cpu, mut bus) = self.cpu_and_bus();
-        cpu.set_pc_and_prime_prefetch(target_pc, &mut bus);
-    }
-}
-
-fn step_agnus_and_disk(
-    agnus: &mut agnus::Agnus,
-    paula: &mut paula::Paula,
-    mut memory: impl ChipRamAccess,
-) {
-    agnus.step_cck(&mut memory);
-    if let Some(address) = agnus.pending_dsk_dma_slot {
-        if let Some(word) = paula.disk_dma_word() {
-            memory.write_chip_word(address, word);
-            paula.take_disk_dma_word();
-            agnus.complete_disk_read();
-        }
-        agnus.pending_dsk_dma_slot = None;
+        self.cpu
+            .set_pc_and_prime_prefetch(target_pc, &mut self.memory_bus);
     }
 }
 
 #[cfg(not(feature = "final"))]
 struct CheckedDmaChipRam<'a> {
-    memory: physical_memory::ChipRam<'a>,
+    memory: memory_bus::ChipRam<'a>,
     granted: bool,
     transferred: bool,
 }

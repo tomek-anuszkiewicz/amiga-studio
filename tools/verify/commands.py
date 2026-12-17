@@ -174,7 +174,7 @@ def select_quality_commands():
 
 TIER1_UNIT_CRATES = [
     "agnus", "cia", "config", "denise", "disassembler", "floppy", "frame_builder",
-    "game_ports", "keyboard", "cpu", "paula", "physical_memory", "rtc",
+    "game_ports", "keyboard", "cpu", "paula", "memory_bus", "rtc",
 ]
 
 TIER2_INTEGRATION_CRATES = ['memory_bus', 'machine_loop', 'debugger', 'gui']

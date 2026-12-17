@@ -6,7 +6,7 @@ mod binary_loader;
 
 use binary_loader::inject_binary;
 use debugger::assemble_instruction;
-use physical_memory::PhysicalMemory;
+use machine_loop::memory_bus::MemoryState;
 
 #[test]
 fn test_roundtrip_assemble_and_disassemble() {
@@ -52,7 +52,7 @@ fn test_roundtrip_assemble_and_disassemble() {
 
 #[test]
 fn test_disassembly_instruction_editing_and_size_invariance() {
-    let mut bus = PhysicalMemory::new();
+    let mut bus = MemoryState::new();
     let mut cpu = Cpu::new();
 
     // Injected at $001000: MOVE.W D0, D1 (0x3200, 2 bytes)

@@ -390,11 +390,11 @@ impl Cpu {
         self.state.set_instruction_pc(target_pc);
         self.state.set_pc(target_pc);
         self.state.set_ir(
-            bus.read_word_untimed(self.state.pc() & physical_memory::MASK_PHYSICAL_ADDRESS),
+            bus.read_word_untimed(self.state.pc() & config::cpu_bus::MASK_PHYSICAL_ADDRESS),
         );
         self.state.set_pc(self.state.pc().wrapping_add(2));
         self.state.set_prefetch(
-            bus.read_word_untimed(self.state.pc() & physical_memory::MASK_PHYSICAL_ADDRESS),
+            bus.read_word_untimed(self.state.pc() & config::cpu_bus::MASK_PHYSICAL_ADDRESS),
         );
         self.state.set_pc(self.state.pc().wrapping_add(2));
         self.state.micro_mut().reset();

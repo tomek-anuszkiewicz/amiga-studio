@@ -7,10 +7,10 @@
 //! trace mode clearing, stack frame layout, STOP awakening, and RTE restoration.
 
 use cpu::Cpu;
-use physical_memory::PhysicalMemory;
+use memory_bus::MemoryState;
 
-fn setup_test_machine() -> (Cpu, PhysicalMemory) {
-    let mut bus = PhysicalMemory::new();
+fn setup_test_machine() -> (Cpu, MemoryState) {
+    let mut bus = MemoryState::new();
     bus.map_chip_ram_to_low_memory();
     let mut cpu = Cpu::new();
     cpu.state.set_sr(0x2000); // Supervisor mode, Interrupt Mask = 0
@@ -18,13 +18,13 @@ fn setup_test_machine() -> (Cpu, PhysicalMemory) {
     (cpu, bus)
 }
 
-fn set_vector(bus: &mut PhysicalMemory, vector_num: u32, handler_addr: u32) {
+fn set_vector(bus: &mut MemoryState, vector_num: u32, handler_addr: u32) {
     let vector_addr = vector_num * 4;
     bus.write_word_debug(vector_addr, (handler_addr >> 16) as u16);
     bus.write_word_debug(vector_addr + 2, (handler_addr & 0xFFFF) as u16);
 }
 
-fn load_code(bus: &mut PhysicalMemory, start_addr: u32, words: &[u16]) {
+fn load_code(bus: &mut MemoryState, start_addr: u32, words: &[u16]) {
     for (i, &w) in words.iter().enumerate() {
         bus.write_word_debug(start_addr + (i as u32) * 2, w);
     }

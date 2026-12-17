@@ -10,11 +10,11 @@ mod common;
 
 use common::{Access, RecordingBus};
 use cpu::Cpu;
-use physical_memory::PhysicalMemory;
+use memory_bus::MemoryState;
 
 fn check_zero_quotient(opcode: u16, clocks: u64) {
     for waits in [0_usize, 1] {
-        let mut memory = PhysicalMemory::new();
+        let mut memory = MemoryState::new();
         memory.map_chip_ram_to_low_memory();
         memory.write_word_debug(0x1000, opcode);
         memory.write_word_debug(0x1002, 0x4e71); // Next opcode.

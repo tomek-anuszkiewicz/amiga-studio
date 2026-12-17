@@ -5,11 +5,11 @@ mod common;
 use common::{Access, RecordingBus};
 use config::cpu_bus::BusResult;
 use cpu::{Cpu, MicroStep};
-use physical_memory::PhysicalMemory;
+use memory_bus::MemoryState;
 
 #[test]
 fn test_clocks_remaining_micro_stepping() {
-    let mut bus = PhysicalMemory::new();
+    let mut bus = MemoryState::new();
     let mut cpu = Cpu::new();
 
     // 4 CPU clocks = 2 CCK steps
@@ -40,7 +40,7 @@ fn test_clocks_remaining_micro_stepping() {
 
 #[test]
 fn test_cycle_counter_monotonic_accumulation() {
-    let mut bus = PhysicalMemory::new();
+    let mut bus = MemoryState::new();
     bus.map_chip_ram_to_low_memory();
     let mut cpu = Cpu::new();
     assert_eq!(cpu.state.cycle_counter(), 0);
@@ -316,7 +316,7 @@ fn test_read_handlers_retain_latches_until_ready() {
     for &(handler, access, latch, expected) in cases {
         for refusals in [0, 1, 3] {
             let mut cpu = transfer_cpu();
-            let mut memory = PhysicalMemory::new();
+            let mut memory = MemoryState::new();
             memory.map_chip_ram_to_low_memory();
             let addr = match access {
                 Access::ReadByte(addr) | Access::ReadWord(addr) => addr,
@@ -453,7 +453,7 @@ fn test_write_handlers_commit_once_after_release() {
     for &(handler, access) in cases {
         for refusals in [0, 1, 3] {
             let mut cpu = transfer_cpu();
-            let mut memory = PhysicalMemory::new();
+            let mut memory = MemoryState::new();
             memory.map_chip_ram_to_low_memory();
             let addr = match access {
                 Access::WriteByte(addr, _) | Access::WriteWord(addr, _) => addr,
@@ -502,7 +502,7 @@ fn test_engine_read_and_write_phases_with_repeated_waits() {
         for refusals in [0, 1, 3] {
             let mut cpu = transfer_cpu();
             cpu.state.micro_mut().current_steps = if is_read { &READ } else { &WRITE };
-            let mut memory = PhysicalMemory::new();
+            let mut memory = MemoryState::new();
             memory.map_chip_ram_to_low_memory();
             memory.write_word_debug(0x2000, 0xDEAD);
             let access = if is_read {
@@ -558,7 +558,7 @@ fn test_engine_does_not_repeat_entry_alu_during_write_retries() {
     for steps in [&FUSED[..], &ZERO_CLOCK[..]] {
         let mut cpu = transfer_cpu();
         cpu.state.micro_mut().current_steps = steps;
-        let mut memory = PhysicalMemory::new();
+        let mut memory = MemoryState::new();
         memory.map_chip_ram_to_low_memory();
         let mut bus = RecordingBus::new(memory, vec![(Access::WriteWord(0x2000, 0x7788), 3)]);
         common::run_instruction(&mut cpu, &mut bus, 4);
@@ -610,7 +610,7 @@ fn test_successful_store_applies_deferred_address_and_pipeline_updates() {
         let mut cpu = transfer_cpu();
         let mut expected = cpu.state.clone();
         complete(&mut expected);
-        let mut memory = PhysicalMemory::new();
+        let mut memory = MemoryState::new();
         memory.map_chip_ram_to_low_memory();
         let mut bus = RecordingBus::new(memory, vec![(access, 3)]);
         for _ in 0..3 {

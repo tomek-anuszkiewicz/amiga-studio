@@ -279,7 +279,7 @@ fn concurrent_exchange_keeps_metadata_pixels_and_publication_order_coherent() {
 #[test]
 fn the_machine_and_two_picture_slots_rotate_exactly_three_raster_allocations() {
     let mut machine = debugger::DebuggerSession::new();
-    let frame = &mut machine.machine.denise.frame_builder;
+    let frame = &mut machine.machine.memory_bus.denise.frame_builder;
     let exchange = VideoExchange::new(vec![0; FRAME_BUFFER_CAPACITY]);
     let mut allocations = std::collections::BTreeSet::new();
     for sequence in 1..=12 {
@@ -313,7 +313,7 @@ fn real_frame_builder_handoff_leaves_published_pixels_and_drawing_independent() 
         (config::VideoStandard::Ntsc, 480),
     ] {
         let mut session = debugger::DebuggerSession::new();
-        let frame = &mut session.machine.denise.frame_builder;
+        let frame = &mut session.machine.memory_bus.denise.frame_builder;
         frame.set_video_standard(standard);
         let exchange = VideoExchange::new(vec![0; FRAME_BUFFER_CAPACITY]);
         frame.set_field_mode(true, false);

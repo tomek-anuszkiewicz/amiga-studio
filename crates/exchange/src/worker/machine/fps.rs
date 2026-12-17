@@ -6,8 +6,8 @@ use crate::fps::{
     FloppyObservation, FloppySampler, FloppyWorkload, FpsCommand, FpsObservation, FpsValue,
     PeakResult, PeakWorkload,
 };
+use machine_loop::memory_bus::MemoryState;
 use machine_loop::A500Machine;
-use physical_memory::PhysicalMemory;
 use std::time::Duration;
 
 impl MachineOwner {
@@ -19,7 +19,7 @@ impl MachineOwner {
     pub(super) fn observe_fps(&self, observation: FpsObservation) -> Result<FpsValue, String> {
         let machine = &self.machine;
         match observation {
-            FpsObservation::MixedLoadBoot => Ok(observe_boot(&machine.physical_memory)),
+            FpsObservation::MixedLoadBoot => Ok(observe_boot(&machine.memory_bus.memory)),
             FpsObservation::Peak => self
                 .fps_peak
                 .as_ref()
@@ -29,7 +29,7 @@ impl MachineOwner {
             FpsObservation::Floppy => {
                 let observed_at = self.floppy_observed_at()?;
                 let drive = machine.floppy.drive(0);
-                let guest = observe_floppy_guest(&machine.physical_memory);
+                let guest = observe_floppy_guest(&machine.memory_bus.memory);
                 Ok(FpsValue::Floppy(FloppyFpsObservation {
                     marker: guest.marker,
                     transfers: guest.transfers,
@@ -38,7 +38,7 @@ impl MachineOwner {
                     ready: drive.selected && drive.is_ready(),
                     observed_at,
                     write_protected: drive.write_protected,
-                    write_gate_open: machine.paula.pins.disk_write_enable,
+                    write_gate_open: machine.memory_bus.paula.pins.disk_write_enable,
                     write_pending: self.disk_write_pending(0),
                 }))
             }
@@ -61,9 +61,9 @@ impl MachineOwner {
             }
             FpsCommand::PauseBetweenFloppyWrites => {
                 validate_floppy_playback(self.status())?;
-                let guest = observe_floppy_guest(&self.machine.physical_memory);
-                let can_pause =
-                    floppy_write_idle(guest)? && !self.machine.paula.pins.disk_write_enable;
+                let guest = observe_floppy_guest(&self.machine.memory_bus.memory);
+                let can_pause = floppy_write_idle(guest)?
+                    && !self.machine.memory_bus.paula.pins.disk_write_enable;
                 if can_pause {
                     self.pause();
                 }
@@ -73,7 +73,7 @@ impl MachineOwner {
     }
 }
 
-fn observe_boot(memory: &PhysicalMemory) -> FpsValue {
+fn observe_boot(memory: &MemoryState) -> FpsValue {
     const PAYLOAD: &[u8] =
         include_bytes!("../../../../../tests/fps/mixed_load_fps/fixtures/program.bin");
     const ENTRY_ADDRESS: u32 = 0x1000;
@@ -103,7 +103,7 @@ fn observe_boot(memory: &PhysicalMemory) -> FpsValue {
     }
 }
 
-fn observe_floppy_guest(memory: &PhysicalMemory) -> FloppyGuest {
+fn observe_floppy_guest(memory: &MemoryState) -> FloppyGuest {
     observe_guest(|address| memory.read_chip_word_debug(address))
 }
 
@@ -157,7 +157,7 @@ impl PeakMeasurement {
         machine: &A500Machine,
         now: Duration,
     ) -> Result<Option<PeakResult>, String> {
-        let field = machine.denise.frame_builder.frame_number;
+        let field = machine.memory_bus.denise.frame_builder.frame_number;
         match &mut self.observer {
             Observer::MixedLoad(trace) => Ok(trace.record(field, now)?.then(|| PeakResult {
                 boundaries: std::mem::take(trace).into_boundaries(),
@@ -170,7 +170,7 @@ impl PeakMeasurement {
                 }
                 let point = FloppyObservation {
                     field,
-                    guest: observe_floppy_guest(&machine.physical_memory),
+                    guest: observe_floppy_guest(&machine.memory_bus.memory),
                     ready: drive.selected && drive.is_ready(),
                 };
                 let Some(sample) = sampler.observe(now, point)? else {

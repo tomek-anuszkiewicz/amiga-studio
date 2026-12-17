@@ -19,7 +19,6 @@ final = ["machine_loop/final"]
 async-channel = "2.5"
 config = { path = "../config" }
 rtc = { path = "../rtc" }
-physical_memory = { path = "../physical_memory" }
 cpu = { path = "../cpu" }
 machine_loop = { workspace = true }
 save_state = { workspace = true }

@@ -1,23 +1,18 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
-//! Integration & Unit Tests for Motherboard MemoryBus Router
+//! Integration & Unit Tests for Motherboard MachineBus Router
 //!
-//! Validates 24-bit physical address routing across PhysicalMemory,
+//! Validates 24-bit physical address routing across MemoryState,
 //! Custom Chips ($DFFxxx), CIAs ($BFDxxx/$BFExxx), and RTC ($DCxxxx).
 
-use agnus::Agnus;
-use cia::Cia;
 use config::cpu_bus::{BusResult, CpuBus};
 use config::{cia_reg, custom_reg};
 use config::{A500Config, A500Preset, RtcModel, VideoStandard};
-use denise::{Denise, DeniseModel};
-use memory_bus::{build_cpu_bank_map, CpuBankMap, MemoryBus};
-use paula::Paula;
-use physical_memory::{MemoryBank, PhysicalMemory};
-use rtc::RtcMsm6242b;
+use memory_bus::BankKind;
+use memory_bus::{MachineBus, RtcMsm6242b};
 
 // These routing tests inspect completed transfers. Phase/retry tests below use raw calls.
-fn clock_cias(bus: &mut MemoryBus<'_>) {
+fn clock_cias(bus: &mut MachineBus) {
     bus.cia_a.step_cck();
     bus.cia_b.step_cck();
     if bus.cia_a.poll_pra_output().is_some() {
@@ -25,11 +20,11 @@ fn clock_cias(bus: &mut MemoryBus<'_>) {
     }
 }
 
-fn read_byte_debug(bus: &MemoryBus<'_>, addr: u32) -> u8 {
+fn read_byte_debug(bus: &MachineBus, addr: u32) -> u8 {
     bus.read_word_debug(addr & !1).to_be_bytes()[(addr & 1) as usize]
 }
 
-fn sync_read_byte(bus: &mut MemoryBus<'_>, addr: u32) -> BusResult<u8> {
+fn sync_read_byte(bus: &mut MachineBus, addr: u32) -> BusResult<u8> {
     for _ in 0..12 {
         if let result @ BusResult::Ready(_) = bus.read_byte(addr) {
             return result;
@@ -39,7 +34,7 @@ fn sync_read_byte(bus: &mut MemoryBus<'_>, addr: u32) -> BusResult<u8> {
     panic!("CIA access did not complete");
 }
 
-fn sync_read_word(bus: &mut MemoryBus<'_>, addr: u32) -> BusResult<u16> {
+fn sync_read_word(bus: &mut MachineBus, addr: u32) -> BusResult<u16> {
     for _ in 0..12 {
         if let result @ BusResult::Ready(_) = bus.read_word(addr) {
             return result;
@@ -49,7 +44,7 @@ fn sync_read_word(bus: &mut MemoryBus<'_>, addr: u32) -> BusResult<u16> {
     panic!("CIA access did not complete");
 }
 
-fn sync_write_byte(bus: &mut MemoryBus<'_>, addr: u32, value: u8) -> BusResult<()> {
+fn sync_write_byte(bus: &mut MachineBus, addr: u32, value: u8) -> BusResult<()> {
     for _ in 0..12 {
         if let result @ BusResult::Ready(_) = bus.write_byte(addr, value) {
             clock_cias(bus);
@@ -60,7 +55,7 @@ fn sync_write_byte(bus: &mut MemoryBus<'_>, addr: u32, value: u8) -> BusResult<(
     panic!("CIA access did not complete");
 }
 
-fn sync_write_word(bus: &mut MemoryBus<'_>, addr: u32, value: u16) -> BusResult<()> {
+fn sync_write_word(bus: &mut MachineBus, addr: u32, value: u16) -> BusResult<()> {
     for _ in 0..12 {
         if let result @ BusResult::Ready(_) = bus.write_word(addr, value) {
             clock_cias(bus);
@@ -71,47 +66,54 @@ fn sync_write_word(bus: &mut MemoryBus<'_>, addr: u32, value: u16) -> BusResult<
     panic!("CIA access did not complete");
 }
 
-struct TestMotherboard {
-    mem: PhysicalMemory,
-    banks: CpuBankMap,
-    agnus: Agnus,
-    denise: Denise,
-    paula: Paula,
-    cia_a: Cia,
-    cia_b: Cia,
-    rtc: RtcMsm6242b,
+#[test]
+fn dma_reaches_every_chip_ram_word_while_cpu_sees_the_boot_rom() {
+    use config::chip_ram::ChipRamAccess;
+    use memory_bus::CHIP_RAM_SIZE_512K;
+
+    let mut bus = MachineBus::new(A500Config::bare_512k(VideoStandard::Pal));
+    let end = CHIP_RAM_SIZE_512K as u32;
+    let value = |address: u32| (address as u16).rotate_left(3) ^ (address >> 16) as u16 ^ 0xa5a5;
+
+    {
+        let mut dma = bus.chip_ram_for_dma();
+        for address in (0..end).step_by(2) {
+            dma.write_chip_word(address, value(address));
+        }
+        for address in (0..end).step_by(2) {
+            assert_eq!(dma.read_chip_word(address), value(address));
+        }
+    }
+    assert_eq!(bus.read_word(0), BusResult::Ready(0x0008));
+    assert_eq!(bus.read_word(end - 2), BusResult::Ready(0xffff));
+
+    bus.set_boot_overlay(false);
+    for address in (0..end).step_by(2) {
+        assert_eq!(bus.read_word(address), BusResult::Ready(value(address)));
+    }
 }
 
 #[test]
 fn shared_bus_refusal_retains_live_read_and_custom_write_effects_until_acceptance() {
-    let mut mb = TestMotherboard::new();
-    mb.mem.chip_ram_blocked = true;
+    let mut mb = test_motherboard(A500Config::standard_1mb(VideoStandard::Pal));
+    mb.memory.chip_ram_blocked = true;
     mb.denise.clxdat = 0x0042;
     for _ in 0..3 {
-        assert_eq!(mb.router().read_word(0xdff00e), BusResult::WaitState);
-        assert_eq!(mb.router().read_byte(0xde000f), BusResult::WaitState);
-        assert_eq!(
-            mb.router().write_word(0xdff180, 0x0abc),
-            BusResult::WaitState
-        );
-        assert_eq!(mb.router().write_byte(0xde0180, 0xab), BusResult::WaitState);
-        assert_eq!(
-            mb.router().write_tas_byte(0xdff180, 0xab),
-            BusResult::WaitState
-        );
+        assert_eq!(mb.read_word(0xdff00e), BusResult::WaitState);
+        assert_eq!(mb.read_byte(0xde000f), BusResult::WaitState);
+        assert_eq!(mb.write_word(0xdff180, 0x0abc), BusResult::WaitState);
+        assert_eq!(mb.write_byte(0xde0180, 0xab), BusResult::WaitState);
+        assert_eq!(mb.write_tas_byte(0xdff180, 0xab), BusResult::WaitState);
         assert_eq!(mb.denise.clxdat, 0x0042);
         assert!(mb.denise.mutations.is_empty());
         assert!(mb.agnus.dma.cpu_request_pending);
         assert_eq!(mb.agnus.dma.cpu_starvation_counter, 1);
     }
-    mb.mem.chip_ram_blocked = false;
-    assert_eq!(mb.router().read_word(0xdff00e), BusResult::Ready(0x0042));
+    mb.memory.chip_ram_blocked = false;
+    assert_eq!(mb.read_word(0xdff00e), BusResult::Ready(0x0042));
     assert_eq!(mb.denise.clxdat, 0);
     assert!(!mb.agnus.dma.cpu_request_pending);
-    assert_eq!(
-        mb.router().write_word(0xdff180, 0x0abc),
-        BusResult::Ready(())
-    );
+    assert_eq!(mb.write_word(0xdff180, 0x0abc), BusResult::Ready(()));
     assert_eq!(mb.denise.mutations.len(), 1);
     mb.denise.step_cck();
     assert_eq!(mb.denise.color[0], 0x0abc);
@@ -119,103 +121,89 @@ fn shared_bus_refusal_retains_live_read_and_custom_write_effects_until_acceptanc
 
 #[test]
 fn ram_handlers_retain_blocked_byte_word_and_tas_transfers() {
-    let mut mb = TestMotherboard::new();
+    let mut mb = test_motherboard(A500Config::standard_1mb(VideoStandard::Pal));
     for addr in [0x001000, 0xc01000] {
-        assert_eq!(mb.router().write_word(addr, 0x1234), BusResult::Ready(()));
-        mb.mem.chip_ram_blocked = true;
-        assert_eq!(mb.router().read_byte(addr), BusResult::WaitState);
+        assert_eq!(mb.write_word(addr, 0x1234), BusResult::Ready(()));
+        mb.memory.chip_ram_blocked = true;
+        assert_eq!(mb.read_byte(addr), BusResult::WaitState);
         assert!(mb.agnus.dma.cpu_request_pending);
-        assert_eq!(mb.router().read_word(addr), BusResult::WaitState);
-        assert_eq!(mb.router().write_byte(addr, 0x56), BusResult::WaitState);
-        assert_eq!(mb.router().write_word(addr, 0x789a), BusResult::WaitState);
-        assert_eq!(mb.router().write_tas_byte(addr, 0xff), BusResult::WaitState);
-        assert_eq!(mb.mem.read_word_debug(addr), 0x1234);
+        assert_eq!(mb.read_word(addr), BusResult::WaitState);
+        assert_eq!(mb.write_byte(addr, 0x56), BusResult::WaitState);
+        assert_eq!(mb.write_word(addr, 0x789a), BusResult::WaitState);
+        assert_eq!(mb.write_tas_byte(addr, 0xff), BusResult::WaitState);
+        assert_eq!(mb.memory.read_word_debug(addr), 0x1234);
         assert_eq!(mb.agnus.dma.cpu_starvation_counter, 1);
 
-        mb.mem.chip_ram_blocked = false;
-        assert_eq!(mb.router().write_tas_byte(addr, 0xff), BusResult::Ready(()));
+        mb.memory.chip_ram_blocked = false;
+        assert_eq!(mb.write_tas_byte(addr, 0xff), BusResult::Ready(()));
         assert!(!mb.agnus.dma.cpu_request_pending);
         assert_eq!(mb.agnus.dma.cpu_starvation_counter, 0);
-        assert_eq!(mb.router().read_word(addr), BusResult::Ready(0x1234));
-        assert_eq!(mb.router().write_byte(addr, 0x56), BusResult::Ready(()));
-        assert_eq!(mb.router().read_byte(addr), BusResult::Ready(0x56));
-        assert_eq!(mb.router().write_word(addr, 0x789a), BusResult::Ready(()));
-        assert_eq!(mb.router().read_word(addr), BusResult::Ready(0x789a));
+        assert_eq!(mb.read_word(addr), BusResult::Ready(0x1234));
+        assert_eq!(mb.write_byte(addr, 0x56), BusResult::Ready(()));
+        assert_eq!(mb.read_byte(addr), BusResult::Ready(0x56));
+        assert_eq!(mb.write_word(addr, 0x789a), BusResult::Ready(()));
+        assert_eq!(mb.read_word(addr), BusResult::Ready(0x789a));
     }
 }
 
 #[test]
 fn kickstart_overlay_uses_rom_access_rules_while_chip_bus_is_blocked() {
-    let mut mb = TestMotherboard::new();
-    mb.mem.write_word_debug(0xf80000, 0xabcd);
-    mb.mem.chip_ram_blocked = true;
-    assert_eq!(mb.router().read_word(0), BusResult::WaitState);
+    let mut mb = test_motherboard(A500Config::standard_1mb(VideoStandard::Pal));
+    mb.memory.write_word_debug(0xf80000, 0xabcd);
+    mb.memory.chip_ram_blocked = true;
+    assert_eq!(mb.read_word(0), BusResult::WaitState);
     assert!(mb.agnus.dma.cpu_request_pending);
 
-    mb.router().set_boot_overlay(true);
+    mb.set_boot_overlay(true);
     for addr in [0, 0xf80000] {
-        assert_eq!(mb.router().read_byte(addr), BusResult::Ready(0xab));
+        assert_eq!(mb.read_byte(addr), BusResult::Ready(0xab));
         assert!(!mb.agnus.dma.cpu_request_pending);
         assert_eq!(mb.agnus.dma.cpu_starvation_counter, 0);
-        assert_eq!(mb.router().read_word(addr), BusResult::Ready(0xabcd));
-        assert_eq!(mb.router().write_byte(addr, 0x56), BusResult::Ready(()));
-        assert_eq!(mb.router().write_word(addr, 0x789a), BusResult::Ready(()));
-        assert_eq!(mb.router().write_tas_byte(addr, 0xff), BusResult::Ready(()));
-        assert_eq!(mb.router().read_word(addr), BusResult::Ready(0xabcd));
+        assert_eq!(mb.read_word(addr), BusResult::Ready(0xabcd));
+        assert_eq!(mb.write_byte(addr, 0x56), BusResult::Ready(()));
+        assert_eq!(mb.write_word(addr, 0x789a), BusResult::Ready(()));
+        assert_eq!(mb.write_tas_byte(addr, 0xff), BusResult::Ready(()));
+        assert_eq!(mb.read_word(addr), BusResult::Ready(0xabcd));
     }
-    mb.router().set_boot_overlay(false);
-    assert_eq!(mb.router().read_word(0), BusResult::WaitState);
+    mb.set_boot_overlay(false);
+    assert_eq!(mb.read_word(0), BusResult::WaitState);
     assert!(mb.agnus.dma.cpu_request_pending);
 }
 
 #[test]
 fn cia_and_rtc_accesses_do_not_wait_for_the_chip_bus() {
-    let mut mb = TestMotherboard::new();
-    mb.mem.chip_ram_blocked = true;
-    assert_eq!(mb.router().read_word(0), BusResult::WaitState);
+    let mut mb = test_motherboard(A500Config::standard_1mb(VideoStandard::Pal));
+    mb.memory.chip_ram_blocked = true;
+    assert_eq!(mb.read_word(0), BusResult::WaitState);
     assert!(mb.agnus.dma.cpu_request_pending);
 
     // CIA still waits for E-clock acceptance, without requesting an Agnus slot.
-    assert_eq!(mb.router().read_byte(0xbfec01), BusResult::WaitState);
+    assert_eq!(mb.read_byte(0xbfec01), BusResult::WaitState);
     assert!(!mb.agnus.dma.cpu_request_pending);
     assert_eq!(mb.agnus.dma.cpu_starvation_counter, 0);
+    assert_eq!(sync_read_byte(&mut mb, 0xbfec01), BusResult::Ready(0));
     assert_eq!(
-        sync_read_byte(&mut mb.router(), 0xbfec01),
-        BusResult::Ready(0)
-    );
-    assert_eq!(
-        sync_write_byte(&mut mb.router(), 0xbfec01, 0x5a),
+        sync_write_byte(&mut mb, 0xbfec01, 0x5a),
         BusResult::Ready(())
     );
-    assert_eq!(
-        sync_read_byte(&mut mb.router(), 0xbfec01),
-        BusResult::Ready(0x5a)
-    );
+    assert_eq!(sync_read_byte(&mut mb, 0xbfec01), BusResult::Ready(0x5a));
     assert!(!mb.agnus.dma.cpu_request_pending);
 
-    assert_eq!(mb.router().write_byte(0xdc003d, 0x05), BusResult::Ready(()));
-    assert_eq!(mb.router().read_byte(0xdc003d), BusResult::Ready(0x05));
-    assert_eq!(
-        mb.router().write_word(0xdc003c, 0x0004),
-        BusResult::Ready(())
-    );
-    assert_eq!(mb.router().read_word(0xdc003c), BusResult::Ready(0xff04));
+    assert_eq!(mb.write_byte(0xdc003d, 0x05), BusResult::Ready(()));
+    assert_eq!(mb.read_byte(0xdc003d), BusResult::Ready(0x05));
+    assert_eq!(mb.write_word(0xdc003c, 0x0004), BusResult::Ready(()));
+    assert_eq!(mb.read_word(0xdc003c), BusResult::Ready(0xff04));
     assert!(!mb.agnus.dma.cpu_request_pending);
-    assert!(mb.mem.chip_ram_blocked);
+    assert!(mb.memory.chip_ram_blocked);
 }
 
 #[test]
 fn granted_custom_dma_write_does_not_use_cpu_contention_guard() {
-    let mut mb = TestMotherboard::new();
-    mb.mem.chip_ram_blocked = true;
-    assert_eq!(
-        mb.router().write_word(0xdff180, 0x0abc),
-        BusResult::WaitState
-    );
+    let mut mb = test_motherboard(A500Config::standard_1mb(VideoStandard::Pal));
+    mb.memory.chip_ram_blocked = true;
+    assert_eq!(mb.write_word(0xdff180, 0x0abc), BusResult::WaitState);
     assert!(mb.agnus.dma.cpu_request_pending);
-    assert!(mb
-        .router()
-        .write_custom_word(custom_reg::denise::REGISTER_COLOR00, 0x0abc));
+    assert!(mb.write_custom_word(custom_reg::denise::REGISTER_COLOR00, 0x0abc));
     assert!(mb.agnus.dma.cpu_request_pending);
     assert_eq!(mb.denise.mutations.len(), 1);
     mb.denise.step_cck();
@@ -224,70 +212,38 @@ fn granted_custom_dma_write_does_not_use_cpu_contention_guard() {
 
 #[test]
 fn private_access_and_debug_reads_do_not_create_shared_bus_requests() {
-    let mut mb = TestMotherboard::with_config(A500Config::from_preset(
+    let mut mb = test_motherboard(A500Config::from_preset(
         config::A500Preset::ExpandedPowerUser,
         VideoStandard::Pal,
     ));
-    mb.mem.chip_ram_blocked = true;
-    assert!(matches!(
-        mb.router().read_word(0x200000),
-        BusResult::Ready(_)
-    ));
-    assert!(matches!(
-        mb.router().read_word(0xf80000),
-        BusResult::Ready(_)
-    ));
+    mb.memory.chip_ram_blocked = true;
+    assert!(matches!(mb.read_word(0x200000), BusResult::Ready(_)));
+    assert!(matches!(mb.read_word(0xf80000), BusResult::Ready(_)));
     mb.denise.clxdat = 0x1234;
-    assert_eq!(mb.router().read_word_debug(0xdff00e), 0x1234);
+    assert_eq!(mb.read_word_debug(0xdff00e), 0x1234);
     assert_eq!(mb.denise.clxdat, 0x1234);
     assert!(!mb.agnus.dma.cpu_request_pending);
     assert_eq!(mb.agnus.dma.cpu_starvation_counter, 0);
-    assert_eq!(mb.router().read_word(0xc00000), BusResult::WaitState);
+    assert_eq!(mb.read_word(0xc00000), BusResult::WaitState);
     assert!(mb.agnus.dma.cpu_request_pending);
 }
 
-impl TestMotherboard {
-    fn step_agnus(&mut self) -> &[(u16, u16)] {
-        self.agnus.step_cck(&mut self.mem.chip_ram_for_dma())
-    }
+fn test_motherboard(config: A500Config) -> MachineBus {
+    let mut bus = MachineBus::new(config);
+    bus.set_boot_overlay(false);
+    bus.denise = denise::Denise::new(denise::DeniseModel::Ocs8362);
+    bus.paula = paula::Paula::default();
+    bus
+}
 
-    fn new() -> Self {
-        Self::with_config(A500Config::standard_1mb(VideoStandard::Pal))
-    }
-
-    fn with_config(config: A500Config) -> Self {
-        let mut mem = PhysicalMemory::from_config(config.clone());
-        mem.map_chip_ram_to_low_memory();
-        Self {
-            banks: build_cpu_bank_map(&mem),
-            mem,
-            agnus: Agnus::new(config.agnus_model()),
-            denise: Denise::new(DeniseModel::Ocs8362),
-            paula: Paula::default(),
-            cia_a: Cia::new(),
-            cia_b: Cia::new(),
-            rtc: RtcMsm6242b::new(config.rtc()),
-        }
-    }
-
-    fn router(&mut self) -> MemoryBus<'_> {
-        MemoryBus {
-            mem: &mut self.mem,
-            banks: &mut self.banks,
-            agnus: &mut self.agnus,
-            denise: &mut self.denise,
-            paula: &mut self.paula,
-            cia_a: &mut self.cia_a,
-            cia_b: &mut self.cia_b,
-            rtc: &mut self.rtc,
-        }
-    }
+fn step_agnus(bus: &mut MachineBus) -> &[(u16, u16)] {
+    bus.agnus.step_cck(&mut bus.memory.chip_ram_for_dma())
 }
 
 #[test]
 fn test_physical_memory_passthrough() {
-    let mut mb = TestMotherboard::new();
-    let mut bus = mb.router();
+    let mut mb = test_motherboard(A500Config::standard_1mb(VideoStandard::Pal));
+    let bus = &mut mb;
 
     // Chip RAM write and read
     let _ = bus.write_word(0x001000, 0x1234);
@@ -305,17 +261,17 @@ fn cia_acceptance_tracks_each_eclock_phase_without_duplicate_writes() {
     // Even CPU-phase entries of vAmiga Agnus::syncWithEClock, in CCK units.
     for (phase, expected_wait) in [(0, 6), (1, 5), (2, 4), (3, 3), (4, 7)] {
         for addr in [cia_reg::cia_a::REGISTER_SDR, cia_reg::cia_b::REGISTER_SDR] {
-            let mut motherboard = TestMotherboard::new();
-            let mut bus = motherboard.router();
+            let mut motherboard = test_motherboard(A500Config::standard_1mb(VideoStandard::Pal));
+            let bus = &mut motherboard;
             for _ in 0..phase {
-                clock_cias(&mut bus);
+                clock_cias(bus);
             }
             assert_eq!(bus.write_byte(addr, 0x5a), BusResult::WaitState);
             for elapsed in 1..=expected_wait {
                 assert!(bus.cia_a.mutations.is_empty());
                 assert!(bus.cia_b.mutations.is_empty());
                 assert_eq!(read_byte_debug(&bus, addr), 0);
-                clock_cias(&mut bus);
+                clock_cias(bus);
                 let expected = if elapsed == expected_wait {
                     BusResult::Ready(())
                 } else {
@@ -331,10 +287,10 @@ fn cia_acceptance_tracks_each_eclock_phase_without_duplicate_writes() {
             assert_eq!(bus.cia_b.eclock_phase, 1);
             assert_eq!(bus.cia_a.mutations.len() + bus.cia_b.mutations.len(), 1);
             assert_eq!(read_byte_debug(&bus, addr), 0);
-            clock_cias(&mut bus);
+            clock_cias(bus);
             assert_eq!(read_byte_debug(&bus, addr), 0x5a);
             for _ in 0..5 {
-                clock_cias(&mut bus);
+                clock_cias(bus);
             }
             assert!(bus.cia_a.mutations.is_empty());
             assert!(bus.cia_b.mutations.is_empty());
@@ -378,7 +334,7 @@ fn each_canonical_cia_write_selects_one_receiver_and_one_capture() {
         (cia_reg::cia_b::REGISTER_CRB, 0x4a),
     ];
     for (addr, expected) in rows {
-        let mut motherboard = TestMotherboard::new();
+        let mut motherboard = test_motherboard(A500Config::standard_1mb(VideoStandard::Pal));
         // Port readback observes pins; this test drives the written latch outward.
         for cia in [&mut motherboard.cia_a, &mut motherboard.cia_b] {
             if addr & 0x0f00 == 0 {
@@ -387,14 +343,14 @@ fn each_canonical_cia_write_selects_one_receiver_and_one_capture() {
                 cia.ddrb = 0xff;
             }
         }
-        let mut bus = motherboard.router();
+        let bus = &mut motherboard;
         assert_eq!(
             bus.write_byte(addr, 0x5a),
             BusResult::WaitState,
             "{addr:06x}"
         );
         for _ in 0..6 {
-            clock_cias(&mut bus);
+            clock_cias(bus);
         }
         assert_eq!(
             bus.write_byte(addr, 0x5a),
@@ -416,10 +372,10 @@ fn each_canonical_cia_write_selects_one_receiver_and_one_capture() {
         assert_eq!(pending.len(), 1, "{addr:06x}");
         assert_eq!(pending[0].reg_offset, ((addr >> 8) & 15) as u16);
         assert_eq!(pending[0].value, 0x5a);
-        clock_cias(&mut bus);
+        clock_cias(bus);
         assert_eq!(read_byte_debug(&bus, addr), expected, "{addr:06x}");
         assert_eq!(
-            sync_read_byte(&mut bus, addr),
+            sync_read_byte(bus, addr),
             BusResult::Ready(expected),
             "{addr:06x}"
         );
@@ -443,53 +399,47 @@ fn alarm_mode_tod_high_read_leaves_subsequent_time_reads_live() {
             cia_b::REGISTER_TODLO,
         ),
     ] {
-        let mut motherboard = TestMotherboard::new();
-        let mut bus = motherboard.router();
-        assert_eq!(sync_write_byte(&mut bus, high, 0x12), BusResult::Ready(()));
-        assert_eq!(sync_write_byte(&mut bus, low, 0x23), BusResult::Ready(()));
-        assert_eq!(
-            sync_write_byte(&mut bus, control, 0x80),
-            BusResult::Ready(())
-        );
+        let mut motherboard = test_motherboard(A500Config::standard_1mb(VideoStandard::Pal));
+        let bus = &mut motherboard;
+        assert_eq!(sync_write_byte(bus, high, 0x12), BusResult::Ready(()));
+        assert_eq!(sync_write_byte(bus, low, 0x23), BusResult::Ready(()));
+        assert_eq!(sync_write_byte(bus, control, 0x80), BusResult::Ready(()));
 
         // The 68000 CLR.B reads the destination before writing zero to it.
-        assert_eq!(sync_read_byte(&mut bus, high), BusResult::Ready(0x12));
-        assert_eq!(sync_write_byte(&mut bus, high, 0), BusResult::Ready(()));
+        assert_eq!(sync_read_byte(bus, high), BusResult::Ready(0x12));
+        assert_eq!(sync_write_byte(bus, high, 0), BusResult::Ready(()));
 
-        assert_eq!(sync_write_byte(&mut bus, control, 0), BusResult::Ready(()));
+        assert_eq!(sync_write_byte(bus, control, 0), BusResult::Ready(()));
         for (address, byte) in [(high, 0x65), (middle, 0x23), (low, 0x41)] {
-            assert_eq!(
-                sync_write_byte(&mut bus, address, byte),
-                BusResult::Ready(())
-            );
+            assert_eq!(sync_write_byte(bus, address, byte), BusResult::Ready(()));
         }
-        assert_eq!(sync_read_byte(&mut bus, high), BusResult::Ready(0x65));
-        assert_eq!(sync_read_byte(&mut bus, middle), BusResult::Ready(0x23));
-        assert_eq!(sync_read_byte(&mut bus, low), BusResult::Ready(0x41));
+        assert_eq!(sync_read_byte(bus, high), BusResult::Ready(0x65));
+        assert_eq!(sync_read_byte(bus, middle), BusResult::Ready(0x23));
+        assert_eq!(sync_read_byte(bus, low), BusResult::Ready(0x41));
     }
 }
 
 #[test]
 fn refused_live_icr_reads_have_no_acknowledgment_effect() {
-    let mut motherboard = TestMotherboard::new();
+    let mut motherboard = test_motherboard(A500Config::standard_1mb(VideoStandard::Pal));
     motherboard.cia_a.icr_data = 0x81;
-    let mut bus = motherboard.router();
+    let bus = &mut motherboard;
     assert_eq!(
         bus.read_byte(cia_reg::cia_a::REGISTER_ICR),
         BusResult::WaitState
     );
     for _ in 0..5 {
-        clock_cias(&mut bus);
+        clock_cias(bus);
         let before_debug = bus.cia_a.clone();
         assert_eq!(read_byte_debug(&bus, cia_reg::cia_a::REGISTER_ICR), 0x81);
-        assert_eq!(*bus.cia_a, before_debug);
+        assert_eq!(bus.cia_a, before_debug);
         assert_eq!(
             bus.read_byte(cia_reg::cia_a::REGISTER_ICR),
             BusResult::WaitState
         );
         assert_eq!(bus.cia_a.icr_debug(), 0x81);
     }
-    clock_cias(&mut bus);
+    clock_cias(bus);
     assert_eq!(
         bus.read_byte(cia_reg::cia_a::REGISTER_ICR),
         BusResult::Ready(0x81)
@@ -503,9 +453,9 @@ fn refused_live_icr_reads_have_no_acknowledgment_effect() {
 
 #[test]
 fn test_custom_register_broadcast_and_routing() {
-    let mut mb = TestMotherboard::new();
+    let mut mb = test_motherboard(A500Config::standard_1mb(VideoStandard::Pal));
     {
-        let mut bus = mb.router();
+        let bus = &mut mb;
         // Write DMACON ($DFF096): set master DMA enable and Copper DMA enable ($8280)
         let _ = bus.write_word(
             0xDFF000 + u32::from(custom_reg::agnus::REGISTER_DMACON),
@@ -525,36 +475,36 @@ fn test_custom_register_broadcast_and_routing() {
     );
 
     // Step 2 CCKs: Agnus mutation matures and enables Copper DMA
-    let _ = mb.step_agnus();
-    let _ = mb.step_agnus();
+    let _ = step_agnus(&mut mb);
+    let _ = step_agnus(&mut mb);
     assert!(mb.agnus.copper.dma_enabled, "Copper DMA must be enabled");
 }
 
 #[test]
 fn test_cia_address_decoding() {
-    let mut mb = TestMotherboard::new();
-    let mut bus = mb.router();
+    let mut mb = test_motherboard(A500Config::standard_1mb(VideoStandard::Pal));
+    let bus = &mut mb;
 
     // CIA-A is at odd byte addresses ($BFE001..$BFEF01)
     // Write CRA (Control Register A) at offset $E -> $BFE001 + ($E << 8) = $BFEE01
-    let _ = sync_write_byte(&mut bus, 0xBFEE01, 0x55);
-    assert_eq!(sync_read_byte(&mut bus, 0xBFEE01), BusResult::Ready(0x45));
+    let _ = sync_write_byte(bus, 0xBFEE01, 0x55);
+    assert_eq!(sync_read_byte(bus, 0xBFEE01), BusResult::Ready(0x45));
 
     // Even byte in CIA-A range returns open bus $FF
-    assert_eq!(sync_read_byte(&mut bus, 0xBFEE00), BusResult::Ready(0xFF));
+    assert_eq!(sync_read_byte(bus, 0xBFEE00), BusResult::Ready(0xFF));
 
     // CIA-B is at even byte addresses ($BFD000..$BFDF00)
     // Write CRB at offset $F -> $BFD000 + ($F << 8) = $BFDF00
-    let _ = sync_write_byte(&mut bus, 0xBFDF00, 0xAA);
-    assert_eq!(sync_read_byte(&mut bus, 0xBFDF00), BusResult::Ready(0xAA));
+    let _ = sync_write_byte(bus, 0xBFDF00, 0xAA);
+    assert_eq!(sync_read_byte(bus, 0xBFDF00), BusResult::Ready(0xAA));
 
     // Odd byte in CIA-B range returns open bus $FF
-    assert_eq!(sync_read_byte(&mut bus, 0xBFDF01), BusResult::Ready(0xFF));
+    assert_eq!(sync_read_byte(bus, 0xBFDF01), BusResult::Ready(0xFF));
 }
 
 #[test]
 fn test_all_cia_addresses_select_their_registers() {
-    let mut mb = TestMotherboard::new();
+    let mut mb = test_motherboard(A500Config::standard_1mb(VideoStandard::Pal));
     // The CIA-B selector pattern enables timer PB6. Establish its high toggle
     // output before populating the address-decoder fixture below.
     assert!(mb.cia_b.set_cra(0x07));
@@ -576,7 +526,7 @@ fn test_all_cia_addresses_select_their_registers() {
         cia.crb = base + 15;
     }
 
-    let bus = mb.router();
+    let bus = &mut mb;
     for (addr, expected) in [
         (cia_reg::cia_a::REGISTER_PRA, 0x20),
         (cia_reg::cia_a::REGISTER_PRB, 0x21),
@@ -615,19 +565,19 @@ fn test_all_cia_addresses_select_their_registers() {
 
 #[test]
 fn test_cia_register_addresses_mirror_on_unused_low_bits() {
-    let mut mb = TestMotherboard::new();
-    let mut bus = mb.router();
+    let mut mb = test_motherboard(A500Config::standard_1mb(VideoStandard::Pal));
+    let bus = &mut mb;
 
-    let _ = sync_write_byte(&mut bus, cia_reg::cia_a::REGISTER_CRA, 0x55);
-    let _ = sync_write_byte(&mut bus, cia_reg::cia_b::REGISTER_CRA, 0x2A);
+    let _ = sync_write_byte(bus, cia_reg::cia_a::REGISTER_CRA, 0x55);
+    let _ = sync_write_byte(bus, cia_reg::cia_b::REGISTER_CRA, 0x2A);
 
     // A7..A1 do not participate in CIA register selection.
     assert_eq!(
-        sync_read_byte(&mut bus, cia_reg::cia_a::REGISTER_CRA + 2),
+        sync_read_byte(bus, cia_reg::cia_a::REGISTER_CRA + 2),
         BusResult::Ready(0x45)
     );
     assert_eq!(
-        sync_read_byte(&mut bus, cia_reg::cia_b::REGISTER_CRA + 2),
+        sync_read_byte(bus, cia_reg::cia_b::REGISTER_CRA + 2),
         BusResult::Ready(0x2A)
     );
     assert_eq!(
@@ -639,62 +589,62 @@ fn test_cia_register_addresses_mirror_on_unused_low_bits() {
         0x2A
     );
 
-    let _ = sync_write_byte(&mut bus, cia_reg::cia_a::REGISTER_CRA + 2, 0x11);
-    let _ = sync_write_byte(&mut bus, cia_reg::cia_b::REGISTER_CRA + 2, 0x12);
+    let _ = sync_write_byte(bus, cia_reg::cia_a::REGISTER_CRA + 2, 0x11);
+    let _ = sync_write_byte(bus, cia_reg::cia_b::REGISTER_CRA + 2, 0x12);
     assert_eq!(
-        sync_read_byte(&mut bus, cia_reg::cia_a::REGISTER_CRA),
+        sync_read_byte(bus, cia_reg::cia_a::REGISTER_CRA),
         BusResult::Ready(0x01)
     );
     assert_eq!(
-        sync_read_byte(&mut bus, cia_reg::cia_b::REGISTER_CRA),
+        sync_read_byte(bus, cia_reg::cia_b::REGISTER_CRA),
         BusResult::Ready(0x02)
     );
 
     // Selector $B is unconnected on both chips.
-    assert_eq!(sync_read_byte(&mut bus, 0xBFEB01), BusResult::Ready(0xFF));
-    assert_eq!(sync_read_byte(&mut bus, 0xBFDB00), BusResult::Ready(0xFF));
+    assert_eq!(sync_read_byte(bus, 0xBFEB01), BusResult::Ready(0xFF));
+    assert_eq!(sync_read_byte(bus, 0xBFDB00), BusResult::Ready(0xFF));
 }
 
 #[test]
 fn test_ciaa_port_a_overlay_toggle() {
-    let mut mb = TestMotherboard::new();
-    mb.mem.write_word_debug(0xF80000, 0x1122);
-    mb.mem.write_word_debug(0xF80002, 0x3344);
-    mb.router().set_boot_overlay(true);
+    let mut mb = test_motherboard(A500Config::standard_1mb(VideoStandard::Pal));
+    mb.memory.write_word_debug(0xF80000, 0x1122);
+    mb.memory.write_word_debug(0xF80002, 0x3344);
+    mb.set_boot_overlay(true);
 
-    let mut bus = mb.router();
+    let bus = &mut mb;
     // With overlay active, $000000 reads from ROM
     assert_eq!(bus.read_word(0x000000), BusResult::Ready(0x1122));
 
     // An input PA0 is pulled high even when its PRA latch contains zero.
     assert_eq!(
-        sync_write_byte(&mut bus, cia_reg::cia_a::REGISTER_PRA, 0),
+        sync_write_byte(bus, cia_reg::cia_a::REGISTER_PRA, 0),
         BusResult::Ready(())
     );
     assert_eq!(bus.read_word(0), BusResult::Ready(0x1122));
 
     // Driving the zero latch onto PA0 removes ROM immediately after the DDRA write.
     assert_eq!(
-        sync_write_byte(&mut bus, cia_reg::cia_a::REGISTER_DDRA, 1),
+        sync_write_byte(bus, cia_reg::cia_a::REGISTER_DDRA, 1),
         BusResult::Ready(())
     );
     assert_eq!(bus.read_word(0x000000), BusResult::Ready(0x0000));
 
     // OVL high selects ROM; OVL low selects Chip RAM.
     assert_eq!(
-        sync_write_byte(&mut bus, cia_reg::cia_a::REGISTER_PRA, 1),
+        sync_write_byte(bus, cia_reg::cia_a::REGISTER_PRA, 1),
         BusResult::Ready(())
     );
     assert_eq!(bus.read_word(0), BusResult::Ready(0x1122));
     assert_eq!(
-        sync_write_byte(&mut bus, cia_reg::cia_a::REGISTER_PRA, 0),
+        sync_write_byte(bus, cia_reg::cia_a::REGISTER_PRA, 0),
         BusResult::Ready(())
     );
     assert_eq!(bus.read_word(0), BusResult::Ready(0x0000));
 
     // Returning PA0 to input releases it to the pull-up and restores ROM.
     assert_eq!(
-        sync_write_byte(&mut bus, cia_reg::cia_a::REGISTER_DDRA, 0),
+        sync_write_byte(bus, cia_reg::cia_a::REGISTER_DDRA, 0),
         BusResult::Ready(())
     );
     assert_eq!(bus.read_word(0), BusResult::Ready(0x1122));
@@ -702,46 +652,35 @@ fn test_ciaa_port_a_overlay_toggle() {
 
 #[test]
 fn test_ciaa_overlay_word_mirrors_and_ciab_isolation() {
-    let mut mb = TestMotherboard::new();
-    mb.router().set_boot_overlay(true);
+    let mut mb = test_motherboard(A500Config::standard_1mb(VideoStandard::Pal));
+    mb.set_boot_overlay(true);
 
     // A mirrored CIA-A word write uses its odd lane to drive PA0 low.
     assert_eq!(
-        sync_write_word(
-            &mut mb.router(),
-            (cia_reg::cia_a::REGISTER_DDRA & !1) | 0xFE,
-            0xFF01
-        ),
+        sync_write_word(&mut mb, (cia_reg::cia_a::REGISTER_DDRA & !1) | 0xFE, 0xFF01),
         BusResult::Ready(())
     );
-    assert!(!mb.mem.is_low_memory_overlay_active());
+    assert!(!mb.memory.is_low_memory_overlay_active());
 
     // Neither CIA-B's direction nor its output latch controls the overlay.
     for value in [0x00, 0xFF] {
         for reg in [cia_reg::cia_b::REGISTER_PRA, cia_reg::cia_b::REGISTER_DDRA] {
-            assert_eq!(
-                sync_write_byte(&mut mb.router(), reg, value),
-                BusResult::Ready(())
-            );
-            assert!(!mb.mem.is_low_memory_overlay_active());
+            assert_eq!(sync_write_byte(&mut mb, reg, value), BusResult::Ready(()));
+            assert!(!mb.memory.is_low_memory_overlay_active());
         }
     }
 
     assert_eq!(
-        sync_write_word(
-            &mut mb.router(),
-            (cia_reg::cia_a::REGISTER_PRA & !1) | 0xFE,
-            0x0001
-        ),
+        sync_write_word(&mut mb, (cia_reg::cia_a::REGISTER_PRA & !1) | 0xFE, 0x0001),
         BusResult::Ready(())
     );
-    assert!(mb.mem.is_low_memory_overlay_active());
+    assert!(mb.memory.is_low_memory_overlay_active());
 }
 
 #[test]
 fn test_rtc_odd_byte_routing() {
-    let mut mb = TestMotherboard::new();
-    let mut bus = mb.router();
+    let mut mb = test_motherboard(A500Config::standard_1mb(VideoStandard::Pal));
+    let bus = &mut mb;
 
     // RTC registers reside on odd byte addresses in $DC0000..$DC003F
     let _ = bus.write_byte(0xDC0001, 0x07);
@@ -753,9 +692,9 @@ fn test_rtc_odd_byte_routing() {
 
 #[test]
 fn test_direct_custom_and_cia_register_writes() {
-    let mut mb = TestMotherboard::new();
+    let mut mb = test_motherboard(A500Config::standard_1mb(VideoStandard::Pal));
     {
-        let mut bus = mb.router();
+        let bus = &mut mb;
         // Denise: COLOR00 ($DFF180)
         let _ = bus.write_word(
             0xDFF000 + u32::from(custom_reg::denise::REGISTER_COLOR00),
@@ -777,9 +716,9 @@ fn test_direct_custom_and_cia_register_writes() {
             0x1200,
         );
         // CIA-A: CRA ($BFEE01)
-        let _ = sync_write_byte(&mut bus, 0xBFEE01, 0x55);
+        let _ = sync_write_byte(bus, 0xBFEE01, 0x55);
         // CIA-B: CRB ($BFDF00)
-        let _ = sync_write_byte(&mut bus, 0xBFDF00, 0xAA);
+        let _ = sync_write_byte(bus, 0xBFDF00, 0xAA);
     }
 
     assert_eq!(mb.denise.color[0], 0);
@@ -789,8 +728,8 @@ fn test_direct_custom_and_cia_register_writes() {
     let _ = mb.paula.step_cck();
     assert_eq!(mb.paula.interrupts.intena, 0x4001);
     // Step Agnus 2 CCKs so staged BLTCON0 write matures
-    let _ = mb.step_agnus();
-    let _ = mb.step_agnus();
+    let _ = step_agnus(&mut mb);
+    let _ = step_agnus(&mut mb);
     assert_eq!(mb.agnus.blitter.bltcon0, 0x09F0);
     assert_eq!(mb.cia_a.cra, 0x45);
     assert_eq!(mb.cia_b.crb, 0xAA);
@@ -798,31 +737,28 @@ fn test_direct_custom_and_cia_register_writes() {
 
 #[test]
 fn test_open_bus_across_unmapped_banks_and_device_lanes() {
-    let mut mb = TestMotherboard::new();
+    let mut mb = test_motherboard(A500Config::standard_1mb(VideoStandard::Pal));
     // These banks have no installed storage in the standard A500 preset.
     let unmapped = [
         0x080000, 0x100000, 0x180000, 0x200000, 0x600000, 0xC80000, 0xDD0000, 0xE00000,
     ];
     for addr in unmapped {
-        assert_eq!(mb.banks[(addr >> 16) as usize].kind, MemoryBank::OpenBus);
+        assert_eq!(mb.banks[(addr >> 16) as usize].kind, BankKind::OpenBus);
     }
 
-    let mut bus = mb.router();
+    let bus = &mut mb;
     for addr in unmapped {
         assert_eq!(bus.read_byte(addr), BusResult::Ready(0xFF), "{addr:06X}");
         assert_eq!(bus.read_word(addr), BusResult::Ready(0xFFFF), "{addr:06X}");
     }
 
     // CIA-A uses the odd lane; CIA-B uses the even lane.
-    assert_eq!(sync_read_byte(&mut bus, 0xBFEE00), BusResult::Ready(0xFF));
-    assert_eq!(sync_read_byte(&mut bus, 0xBFDF01), BusResult::Ready(0xFF));
-    assert_eq!(sync_read_byte(&mut bus, 0xBFEB01), BusResult::Ready(0xFF));
-    assert_eq!(sync_read_byte(&mut bus, 0xBFDB00), BusResult::Ready(0xFF));
-    assert_eq!(
-        sync_write_byte(&mut bus, 0xBFEE01, 0x55),
-        BusResult::Ready(())
-    );
-    assert_eq!(sync_read_word(&mut bus, 0xBFEE00), BusResult::Ready(0xFF45));
+    assert_eq!(sync_read_byte(bus, 0xBFEE00), BusResult::Ready(0xFF));
+    assert_eq!(sync_read_byte(bus, 0xBFDF01), BusResult::Ready(0xFF));
+    assert_eq!(sync_read_byte(bus, 0xBFEB01), BusResult::Ready(0xFF));
+    assert_eq!(sync_read_byte(bus, 0xBFDB00), BusResult::Ready(0xFF));
+    assert_eq!(sync_write_byte(bus, 0xBFEE01, 0x55), BusResult::Ready(()));
+    assert_eq!(sync_read_word(bus, 0xBFEE00), BusResult::Ready(0xFF45));
 
     // The RTC drives odd addresses only; the rest of its bank is unmapped.
     assert_eq!(bus.write_byte(0xDC0001, 0x07), BusResult::Ready(()));
@@ -854,19 +790,19 @@ fn test_open_bus_across_unmapped_banks_and_device_lanes() {
     // A populated bank and an active register still return driven data.
     assert_eq!(bus.write_word(0x001000, 0x1234), BusResult::Ready(()));
     assert_eq!(bus.read_word(0x001000), BusResult::Ready(0x1234));
-    assert_eq!(sync_read_byte(&mut bus, 0xBFEE01), BusResult::Ready(0x45));
+    assert_eq!(sync_read_byte(bus, 0xBFEE01), BusResult::Ready(0x45));
     assert_eq!(bus.read_byte(0xDC0001), BusResult::Ready(0x07));
 
     mb.rtc = RtcMsm6242b::new(RtcModel::None);
-    assert_eq!(mb.router().read_byte(0xDC0001), BusResult::Ready(0xFF));
+    assert_eq!(mb.read_byte(0xDC0001), BusResult::Ready(0xFF));
 }
 
 #[test]
 fn test_memory_bus_debug_derive() {
-    let mut mb = TestMotherboard::new();
-    let bus = mb.router();
+    let mut mb = test_motherboard(A500Config::standard_1mb(VideoStandard::Pal));
+    let bus = &mut mb;
     let debug_str = format!("{:?}", bus);
-    assert!(debug_str.contains("MemoryBus"));
+    assert!(debug_str.contains("MachineBus"));
 }
 
 // Roadmap MEM-GARY-01: expected selection follows A500 schematic sheet 6,
@@ -879,7 +815,7 @@ fn gary_cia_banks_selection_lanes_and_byte_write_broadcast() {
             A500Preset::Standard1Mb,
             A500Preset::ExpandedPowerUser,
         ] {
-            let mut mb = TestMotherboard::with_config(A500Config::from_preset(preset, standard));
+            let mut mb = test_motherboard(A500Config::from_preset(preset, standard));
             for bank in 0xa0..=0xbf {
                 for block in 0..16 {
                     // A15/A14 and A7..A1 are mirrors; selector C is nonzero.
@@ -890,23 +826,23 @@ fn gary_cia_banks_selection_lanes_and_byte_write_broadcast() {
                     mb.cia_b.sdr = 0xa6;
                     let high = if select_b { 0xa6 } else { 0xff };
                     let low = if select_a { 0x35 } else { 0xff };
-                    let mut bus = mb.router();
+                    let bus = &mut mb;
                     assert_eq!(
                         bus.read_word_debug(addr),
                         u16::from_be_bytes([high, low]),
                         "{addr:06x}"
                     );
                     assert_eq!(
-                        sync_read_word(&mut bus, addr),
+                        sync_read_word(bus, addr),
                         BusResult::Ready(u16::from_be_bytes([high, low])),
                         "{addr:06x}"
                     );
-                    assert_eq!(sync_read_byte(&mut bus, addr), BusResult::Ready(high));
-                    assert_eq!(sync_read_byte(&mut bus, addr | 1), BusResult::Ready(low));
+                    assert_eq!(sync_read_byte(bus, addr), BusResult::Ready(high));
+                    assert_eq!(sync_read_byte(bus, addr | 1), BusResult::Ready(low));
                     // Both byte parities drive every selected receiver.
                     for parity in [0, 1] {
                         assert_eq!(
-                            sync_write_byte(&mut bus, addr | parity, 0x59 + parity as u8),
+                            sync_write_byte(bus, addr | parity, 0x59 + parity as u8),
                             BusResult::Ready(())
                         );
                         assert_eq!(
@@ -918,10 +854,7 @@ fn gary_cia_banks_selection_lanes_and_byte_write_broadcast() {
                             if select_b { 0x59 + parity as u8 } else { 0xa6 }
                         );
                     }
-                    assert_eq!(
-                        sync_write_word(&mut bus, addr, 0x8765),
-                        BusResult::Ready(())
-                    );
+                    assert_eq!(sync_write_word(bus, addr, 0x8765), BusResult::Ready(()));
                     assert_eq!(bus.cia_a.sdr, if select_a { 0x65 } else { 0x35 });
                     assert_eq!(bus.cia_b.sdr, if select_b { 0x87 } else { 0xa6 });
                 }
@@ -932,15 +865,15 @@ fn gary_cia_banks_selection_lanes_and_byte_write_broadcast() {
 
 #[test]
 fn gary_dual_cia_word_acceptance_is_atomic() {
-    let mut mb = TestMotherboard::new();
+    let mut mb = test_motherboard(A500Config::standard_1mb(VideoStandard::Pal));
     mb.cia_a.icr_data = 0x81;
     mb.cia_b.icr_data = 0x92;
     for _ in 0..6 {
-        assert_eq!(mb.router().read_word(0xbfcd00), BusResult::WaitState);
+        assert_eq!(mb.read_word(0xbfcd00), BusResult::WaitState);
         assert_eq!((mb.cia_a.icr_data, mb.cia_b.icr_data), (0x81, 0x92));
-        clock_cias(&mut mb.router());
+        clock_cias(&mut mb);
     }
-    assert_eq!(mb.router().read_word(0xbfcd00), BusResult::Ready(0x9281));
+    assert_eq!(mb.read_word(0xbfcd00), BusResult::Ready(0x9281));
     assert_eq!((mb.cia_a.icr_data, mb.cia_b.icr_data), (0, 0));
     assert_eq!((mb.cia_a.bus_wait_cck, mb.cia_b.bus_wait_cck), (None, None));
 }
@@ -953,22 +886,19 @@ fn gary_custom_de_bank_shares_live_debug_and_delayed_paths() {
             A500Preset::Standard1Mb,
             A500Preset::ExpandedPowerUser,
         ] {
-            let mut mb = TestMotherboard::with_config(A500Config::from_preset(preset, standard));
+            let mut mb = test_motherboard(A500Config::from_preset(preset, standard));
             mb.agnus.dma.dmacon = 0x0211;
-            assert_eq!(mb.router().read_word(0x01de_f202), BusResult::Ready(0x2211));
-            assert_eq!(mb.router().read_word_debug(0xde0002), 0x2211);
-            assert_eq!(
-                mb.router().write_word(0xde_f096, 0x8002),
-                BusResult::Ready(())
-            );
+            assert_eq!(mb.read_word(0x01de_f202), BusResult::Ready(0x2211));
+            assert_eq!(mb.read_word_debug(0xde0002), 0x2211);
+            assert_eq!(mb.write_word(0xde_f096, 0x8002), BusResult::Ready(()));
             assert_eq!(mb.agnus.dma.dmacon, 0x0211);
-            let _ = mb.step_agnus();
+            let _ = step_agnus(&mut mb);
             assert_eq!(mb.agnus.dma.dmacon, 0x0211);
-            let _ = mb.step_agnus();
+            let _ = step_agnus(&mut mb);
             assert_eq!(mb.agnus.dma.dmacon, 0x0213);
             mb.denise.clxdat = 0x1234;
-            assert_eq!(mb.router().read_word_debug(0xde000e), 0x1234);
-            assert_eq!(mb.router().read_byte(0xde000f), BusResult::Ready(0x34));
+            assert_eq!(mb.read_word_debug(0xde000e), 0x1234);
+            assert_eq!(mb.read_byte(0xde000f), BusResult::Ready(0x34));
             assert_eq!(mb.denise.clxdat, 0);
         }
     }
@@ -976,9 +906,9 @@ fn gary_custom_de_bank_shares_live_debug_and_delayed_paths() {
 
 #[test]
 fn gary_selected_cia_accepts_byte_writes_on_either_lane() {
-    let mut mb = TestMotherboard::new();
+    let mut mb = test_motherboard(A500Config::standard_1mb(VideoStandard::Pal));
     assert_eq!(
-        sync_write_byte(&mut mb.router(), 0xbfec00, 0x5a),
+        sync_write_byte(&mut mb, 0xbfec00, 0x5a),
         BusResult::Ready(())
     );
     assert_eq!(mb.cia_a.sdr, 0x5a);
@@ -988,24 +918,18 @@ fn gary_selected_cia_accepts_byte_writes_on_either_lane() {
 #[test]
 fn gary_dual_writes_wait_for_eclock_and_drain_before_the_next_transfer() {
     for phase in 0..5 {
-        let mut mb = TestMotherboard::new();
+        let mut mb = test_motherboard(A500Config::standard_1mb(VideoStandard::Pal));
         for _ in 0..phase {
-            clock_cias(&mut mb.router());
+            clock_cias(&mut mb);
         }
         let wait = [6, 5, 4, 3, 7][phase as usize];
         for _ in 0..wait {
-            assert_eq!(
-                mb.router().write_word(0xa00c00, 0x8765),
-                BusResult::WaitState
-            );
+            assert_eq!(mb.write_word(0xa00c00, 0x8765), BusResult::WaitState);
             assert!(mb.cia_a.mutations.is_empty());
             assert!(mb.cia_b.mutations.is_empty());
-            clock_cias(&mut mb.router());
+            clock_cias(&mut mb);
         }
-        assert_eq!(
-            mb.router().write_word(0xa00c00, 0x8765),
-            BusResult::Ready(())
-        );
+        assert_eq!(mb.write_word(0xa00c00, 0x8765), BusResult::Ready(()));
         for (chip, value) in [(&mb.cia_a, 0x65), (&mb.cia_b, 0x87)] {
             assert_eq!(chip.eclock_phase, 1);
             assert_eq!(chip.sdr, 0);
@@ -1014,29 +938,29 @@ fn gary_dual_writes_wait_for_eclock_and_drain_before_the_next_transfer() {
             assert_eq!(pending[0].reg_offset, 0x0c);
             assert_eq!(pending[0].value, value);
         }
-        clock_cias(&mut mb.router());
+        clock_cias(&mut mb);
         assert_eq!((mb.cia_b.sdr, mb.cia_a.sdr), (0x87, 0x65));
     }
 
     // Consecutive bus writes drain before the next synchronized acceptance.
     // Each receiver needs at most one of its sixteen slots for CPU traffic.
-    let mut mb = TestMotherboard::new();
+    let mut mb = test_motherboard(A500Config::standard_1mb(VideoStandard::Pal));
     for value in 1..=32 {
         let payload = u16::from_be_bytes([value, value + 32]);
         let mut accepted = false;
         for _ in 0..8 {
-            if mb.router().write_word(0xbfcc00, payload) == BusResult::Ready(()) {
+            if mb.write_word(0xbfcc00, payload) == BusResult::Ready(()) {
                 accepted = true;
                 break;
             }
             assert!(mb.cia_a.mutations.is_empty());
             assert!(mb.cia_b.mutations.is_empty());
-            clock_cias(&mut mb.router());
+            clock_cias(&mut mb);
         }
         assert!(accepted);
         assert_eq!(mb.cia_a.mutations.len(), 1);
         assert_eq!(mb.cia_b.mutations.len(), 1);
-        clock_cias(&mut mb.router());
+        clock_cias(&mut mb);
         assert_eq!((mb.cia_b.sdr, mb.cia_a.sdr), (value, value + 32));
         assert!(mb.cia_a.mutations.is_empty());
         assert!(mb.cia_b.mutations.is_empty());
@@ -1045,18 +969,18 @@ fn gary_dual_writes_wait_for_eclock_and_drain_before_the_next_transfer() {
 
 #[test]
 fn gary_inactive_and_unconnected_paths_leave_chips_untouched() {
-    let mut mb = TestMotherboard::new();
+    let mut mb = test_motherboard(A500Config::standard_1mb(VideoStandard::Pal));
     mb.cia_a.icr_data = 0x81;
     mb.cia_b.icr_data = 0x92;
     let before_a = mb.cia_a.clone();
     let before_b = mb.cia_b.clone();
     for addr in [0xa03d00, 0xbf3d00, 0xbfcb00, 0xa00bfe] {
-        assert_eq!(mb.router().read_word(addr), BusResult::Ready(0xffff));
-        assert_eq!(mb.router().write_word(addr, 0x1234), BusResult::Ready(()));
-        assert_eq!(mb.router().write_byte(addr | 1, 0x56), BusResult::Ready(()));
+        assert_eq!(mb.read_word(addr), BusResult::Ready(0xffff));
+        assert_eq!(mb.write_word(addr, 0x1234), BusResult::Ready(()));
+        assert_eq!(mb.write_byte(addr | 1, 0x56), BusResult::Ready(()));
     }
-    assert_eq!(mb.router().read_word_debug(0xbfcd00), 0x9281);
-    assert_eq!(mb.router().read_word_debug(0xa00a00), 0);
+    assert_eq!(mb.read_word_debug(0xbfcd00), 0x9281);
+    assert_eq!(mb.read_word_debug(0xa00a00), 0);
     assert_eq!(mb.cia_a, before_a);
     assert_eq!(mb.cia_b, before_b);
 
@@ -1065,25 +989,25 @@ fn gary_inactive_and_unconnected_paths_leave_chips_untouched() {
     mb.cia_b.eclock_phase = 1;
     mb.cia_a.bus_wait_cck = Some(0);
     for _ in 0..5 {
-        assert_eq!(mb.router().read_word(0xbfcd00), BusResult::WaitState);
+        assert_eq!(mb.read_word(0xbfcd00), BusResult::WaitState);
         assert_eq!((mb.cia_a.icr_data, mb.cia_b.icr_data), (0x81, 0x92));
         assert_eq!(mb.cia_a.bus_wait_cck, Some(0));
-        clock_cias(&mut mb.router());
+        clock_cias(&mut mb);
     }
-    assert_eq!(mb.router().read_word(0xbfcd00), BusResult::Ready(0x9281));
+    assert_eq!(mb.read_word(0xbfcd00), BusResult::Ready(0x9281));
 }
 
 #[test]
 fn gary_custom_alias_byte_duplication_and_shared_queue_capacity_checks() {
-    let mut mb = TestMotherboard::new();
+    let mut mb = test_motherboard(A500Config::standard_1mb(VideoStandard::Pal));
     for (addr, value) in [(0xde0180, 0x12), (0x01deff81, 0x34)] {
-        assert_eq!(mb.router().write_byte(addr, value), BusResult::Ready(()));
+        assert_eq!(mb.write_byte(addr, value), BusResult::Ready(()));
         let pending: Vec<_> = mb.denise.mutations.pending().iter().collect();
         assert_eq!(pending.len(), 1);
         assert_eq!(pending[0].value, u16::from_be_bytes([value; 2]));
         let _ = mb.denise.step_cck();
         assert_eq!(mb.denise.color[0], u16::from_be_bytes([value; 2]) & 0xfff);
-        assert_eq!(mb.router().read_word_debug(addr & !1), 0xffff);
+        assert_eq!(mb.read_word_debug(addr & !1), 0xffff);
     }
     // An alias must use the shared-register preflight before inserting anywhere.
     for _ in 0..32 {
@@ -1091,7 +1015,7 @@ fn gary_custom_alias_byte_duplication_and_shared_queue_capacity_checks() {
     }
     let pending = mb.paula.mutations.pending().to_vec();
     assert!(std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        mb.router().write_word(0xde0096, 0x8211);
+        mb.write_word(0xde0096, 0x8211);
     }))
     .is_err());
     assert!(!mb.agnus.dma.cpu_request_pending);
@@ -1108,21 +1032,21 @@ fn gary_device_decode_preserves_installed_memory_and_rtc_boundaries() {
             A500Preset::Standard1Mb,
             A500Preset::ExpandedPowerUser,
         ] {
-            let mut mb = TestMotherboard::with_config(A500Config::from_preset(preset, standard));
+            let mut mb = test_motherboard(A500Config::from_preset(preset, standard));
             let fast = preset == A500Preset::ExpandedPowerUser;
             let slow = preset != A500Preset::Bare512k;
             for (start, end, present) in [(0x200000, 0x5ffffe, fast), (0xc00000, 0xc7fffe, slow)] {
                 for addr in [start, end] {
-                    assert_eq!(mb.router().write_word(addr, 0x1234), BusResult::Ready(()));
+                    assert_eq!(mb.write_word(addr, 0x1234), BusResult::Ready(()));
                     assert_eq!(
-                        mb.router().read_word(addr),
+                        mb.read_word(addr),
                         BusResult::Ready(if present { 0x1234 } else { 0xffff })
                     );
                 }
             }
-            mb.mem.chip_ram_blocked = true;
+            mb.memory.chip_ram_blocked = true;
             assert_eq!(
-                mb.router().read_word(0xc00000),
+                mb.read_word(0xc00000),
                 if slow {
                     BusResult::WaitState
                 } else {
@@ -1130,29 +1054,25 @@ fn gary_device_decode_preserves_installed_memory_and_rtc_boundaries() {
                 }
             );
             assert_eq!(
-                mb.router().read_word(0x200000),
+                mb.read_word(0x200000),
                 BusResult::Ready(if fast { 0x1234 } else { 0xffff })
             );
-            mb.mem.chip_ram_blocked = false;
+            mb.memory.chip_ram_blocked = false;
             // RTC register F and both edges retain their own bank and lane rules.
-            assert_eq!(mb.router().write_byte(0xdc003d, 0x05), BusResult::Ready(()));
+            assert_eq!(mb.write_byte(0xdc003d, 0x05), BusResult::Ready(()));
             assert_eq!(
-                mb.router().read_byte(0xdc003d),
+                mb.read_byte(0xdc003d),
                 BusResult::Ready(if slow { 0x05 } else { 0xff })
             );
             for addr in [
                 0x1ffffe, 0x600000, 0x9ffffe, 0xc80000, 0xdbfffe, 0xdc0040, 0xdd0000,
             ] {
-                assert_eq!(
-                    mb.router().read_word(addr),
-                    BusResult::Ready(0xffff),
-                    "{addr:06x}"
-                );
+                assert_eq!(mb.read_word(addr), BusResult::Ready(0xffff), "{addr:06x}");
             }
             // Physical classification supplies no live register side effects.
             mb.cia_a.sdr = 0x5a;
-            assert_eq!(mb.mem.read_word(0xa00c00), BusResult::Ready(0xffff));
-            assert_eq!(mb.mem.read_word_debug(0xde0002), 0xffff);
+            assert_eq!(mb.memory.read_word(0xa00c00), BusResult::Ready(0xffff));
+            assert_eq!(mb.memory.read_word_debug(0xde0002), 0xffff);
             assert_eq!(mb.cia_a.sdr, 0x5a);
         }
     }
@@ -1161,7 +1081,7 @@ fn gary_device_decode_preserves_installed_memory_and_rtc_boundaries() {
 #[test]
 fn dual_cia_overflow_preflights_both_receivers_before_consuming_synchronization() {
     for full_a in [false, true] {
-        let mut mb = TestMotherboard::new();
+        let mut mb = test_motherboard(A500Config::standard_1mb(VideoStandard::Pal));
         // A valid already synchronized acceptance boundary, with retained writes
         // injected through the existing queue API instead of impossible CPU traffic.
         for cia in [&mut mb.cia_a, &mut mb.cia_b] {
@@ -1178,7 +1098,7 @@ fn dual_cia_overflow_preflights_both_receivers_before_consuming_synchronization(
         let before_a = mb.cia_a.mutations.clone();
         let before_b = mb.cia_b.mutations.clone();
         let failure = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            mb.router().write_word(0xbfcc00, 0x1234);
+            mb.write_word(0xbfcc00, 0x1234);
         }))
         .unwrap_err();
         let message = failure.downcast_ref::<String>().unwrap();

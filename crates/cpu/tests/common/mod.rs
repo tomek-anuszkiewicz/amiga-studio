@@ -3,7 +3,7 @@
 
 use config::cpu_bus::{BusResult, CpuBus};
 use cpu::{Cpu, CpuState};
-use physical_memory::PhysicalMemory;
+use memory_bus::MemoryState;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Access {
@@ -20,7 +20,7 @@ pub struct Attempt {
 }
 
 pub struct RecordingBus {
-    pub memory: PhysicalMemory,
+    pub memory: MemoryState,
     pub attempts: Vec<Attempt>,
     pub refusals: u64,
     script: Vec<(Access, usize)>,
@@ -29,7 +29,7 @@ pub struct RecordingBus {
 }
 
 impl RecordingBus {
-    pub fn new(memory: PhysicalMemory, script: Vec<(Access, usize)>) -> Self {
+    pub fn new(memory: MemoryState, script: Vec<(Access, usize)>) -> Self {
         let remaining = script.first().map_or(0, |entry| entry.1);
         Self {
             memory,

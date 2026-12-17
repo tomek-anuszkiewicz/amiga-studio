@@ -9,7 +9,7 @@ fn machine(standard: VideoStandard) -> A500Machine {
     machine.cpu.state.set_stopped(true);
     for channel in 0..4 {
         let reg = 0xa0 + channel * 16;
-        let mut bus = machine.memory_bus();
+        let bus = &mut machine.memory_bus;
         assert!(bus.write_custom_word(reg + 6, 300));
         assert!(bus.write_custom_word(reg + 8, 64));
         assert!(bus.write_custom_word(reg + 10, 0x4080));
@@ -23,7 +23,7 @@ fn one_frame_drains_fit_the_ring_for_pal_ntsc_and_interlaced_fields() {
         for interlace in [false, true] {
             let mut machine = machine(standard);
             assert!(machine
-                .memory_bus()
+                .memory_bus
                 .write_custom_word(0x100, if interlace { 4 } else { 0 }));
             let mut drained = 0;
             let mut nonzero = false;
@@ -32,12 +32,15 @@ fn one_frame_drains_fit_the_ring_for_pal_ntsc_and_interlaced_fields() {
                 let expected = machine.cck * 44_100 / u64::from(standard.color_clock_hz());
                 let pending = expected - drained;
                 assert!(pending > 700 && pending < 900);
-                assert_eq!(machine.paula.audio.samples_available(), pending as usize);
+                assert_eq!(
+                    machine.memory_bus.paula.audio.samples_available(),
+                    pending as usize
+                );
                 let mut buffer = [StereoSample::default(); 1024];
                 let count = machine.read_audio_samples(&mut buffer);
                 assert_eq!(count, pending as usize);
                 assert_eq!(machine.read_audio_samples(&mut buffer[..0]), 0);
-                assert_eq!(machine.paula.audio.samples_available(), 0);
+                assert_eq!(machine.memory_bus.paula.audio.samples_available(), 0);
                 nonzero |= buffer[..count].iter().any(|s| s.left != 0 || s.right != 0);
                 drained += count as u64;
             }
@@ -54,11 +57,11 @@ fn full_pcm_ring_dense_blep_history_and_fractional_phase_survive_machine_restore
         // More changes than the entire retained BLEP tail, including wraparound.
         for tick in 0..3000 {
             assert!(machine
-                .memory_bus()
+                .memory_bus
                 .write_custom_word(0x9e, if tick % 2 == 0 { 0x800f } else { 0x000f }));
             machine.step_cck();
         }
-        assert_eq!(machine.paula.audio.samples_available(), 1024);
+        assert_eq!(machine.memory_bus.paula.audio.samples_available(), 1024);
         let json = serde_json::to_string(&machine.save_state()).unwrap();
         let state: A500State = serde_json::from_str(&json).unwrap();
         let mut restored = A500Machine::new(A500Config::default());
@@ -79,10 +82,10 @@ fn full_pcm_ring_dense_blep_history_and_fractional_phase_survive_machine_restore
         }
         assert_eq!(machine.save_state(), restored.save_state());
         restored.reset_warm();
-        assert_eq!(restored.paula.audio, Audio::new(standard));
+        assert_eq!(restored.memory_bus.paula.audio, Audio::new(standard));
         restored.step_cycles(1000);
         assert_eq!(
-            restored.paula.audio.samples_available(),
+            restored.memory_bus.paula.audio.samples_available(),
             (1000 * 44_100 / standard.color_clock_hz()) as usize
         );
     }
@@ -118,20 +121,20 @@ fn pending_direct_channel_changes_survive_clone_and_restore_before_mixing() {
 #[test]
 fn cia_direction_and_active_low_led_control_select_the_filter() {
     let mut machine = machine(VideoStandard::Pal);
-    machine.cia_a.pra &= !2;
+    machine.memory_bus.cia_a.pra &= !2;
     machine.step_cck();
-    let state = serde_json::to_value(&machine.paula.audio).unwrap();
+    let state = serde_json::to_value(&machine.memory_bus.paula.audio).unwrap();
     assert_eq!(
         state["output"]["filter_enabled"], false,
         "Input direction leaves PA1 pulled high"
     );
-    machine.cia_a.ddra |= 2;
+    machine.memory_bus.cia_a.ddra |= 2;
     machine.step_cck();
-    let state = serde_json::to_value(&machine.paula.audio).unwrap();
+    let state = serde_json::to_value(&machine.memory_bus.paula.audio).unwrap();
     assert_eq!(state["output"]["filter_enabled"], true);
-    machine.cia_a.pra |= 2;
+    machine.memory_bus.cia_a.pra |= 2;
     machine.step_cck();
-    let state = serde_json::to_value(&machine.paula.audio).unwrap();
+    let state = serde_json::to_value(&machine.memory_bus.paula.audio).unwrap();
     assert_eq!(state["output"]["filter_enabled"], false);
 }
 
@@ -139,7 +142,7 @@ fn cia_direction_and_active_low_led_control_select_the_filter() {
 fn malformed_audio_phase_history_and_ring_positions_are_rejected() {
     let mut machine = machine(VideoStandard::Pal);
     machine.step_cycles(1000);
-    let original = serde_json::to_value(&machine.paula.audio).unwrap();
+    let original = serde_json::to_value(&machine.memory_bus.paula.audio).unwrap();
     for (field, invalid) in [
         ("phase", 3_546_895),
         ("step_head", 2048),

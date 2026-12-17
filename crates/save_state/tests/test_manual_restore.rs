@@ -97,7 +97,7 @@ fn load(live: &mut A500Machine, saved: &ManualProgress, adfs: [Option<&[u8]>; 4]
 
 fn set_disk_dma(machine: &mut A500Machine, value: u16) {
     assert!(machine
-        .memory_bus()
+        .memory_bus
         .write_custom_word(custom_reg::agnus::REGISTER_DMACON, value));
 }
 
@@ -112,7 +112,7 @@ fn advance_until(machine: &mut A500Machine, condition: impl Fn(&A500Machine) -> 
 }
 
 fn disk_write_in_flight(machine: &A500Machine) -> bool {
-    let paula = &machine.paula;
+    let paula = &machine.memory_bus.paula;
     // A paused transfer or queued serializer data can outlast the write gate.
     (paula.is_dsk_write() && paula.dma_active)
         || paula.pins.disk_write_enable
@@ -126,23 +126,26 @@ fn finish_with_reference(live: &mut A500Machine, original: &mut A500Machine) {
     for _ in 0..120_000 {
         original.step_cck();
         live.step_cck();
-        assert_eq!(live.agnus.dskpt, original.agnus.dskpt);
-        assert_eq!(live.paula.dsklen, original.paula.dsklen);
+        assert_eq!(live.memory_bus.agnus.dskpt, original.memory_bus.agnus.dskpt);
         assert_eq!(
-            live.paula.disk.buffered_words(),
-            original.paula.disk.buffered_words()
+            live.memory_bus.paula.dsklen,
+            original.memory_bus.paula.dsklen
         );
         assert_eq!(
-            live.paula.interrupts.intreq & 2,
-            original.paula.interrupts.intreq & 2
+            live.memory_bus.paula.disk.buffered_words(),
+            original.memory_bus.paula.disk.buffered_words()
         );
         assert_eq!(
-            live.paula.pins.disk_write_enable,
-            original.paula.pins.disk_write_enable
+            live.memory_bus.paula.interrupts.intreq & 2,
+            original.memory_bus.paula.interrupts.intreq & 2
         );
         assert_eq!(
-            live.paula.pins.disk_write_high,
-            original.paula.pins.disk_write_high
+            live.memory_bus.paula.pins.disk_write_enable,
+            original.memory_bus.paula.pins.disk_write_enable
+        );
+        assert_eq!(
+            live.memory_bus.paula.pins.disk_write_high,
+            original.memory_bus.paula.pins.disk_write_high
         );
         assert_eq!(
             live.floppy.pins.write_data_high,
@@ -158,8 +161,8 @@ fn finish_with_reference(live: &mut A500Machine, original: &mut A500Machine) {
         }
     }
     assert!(gate_seen && live.floppy.pins.write_enable_high && !disk_write_in_flight(live));
-    assert_ne!(live.paula.interrupts.intreq & 2, 0);
-    assert_eq!(live.paula.dsklen & 0x3fff, 0);
+    assert_ne!(live.memory_bus.paula.interrupts.intreq & 2, 0);
+    assert_eq!(live.memory_bus.paula.dsklen & 0x3fff, 0);
 }
 
 fn resume_tail(
@@ -196,7 +199,7 @@ fn manual_restore_continues_queued_paused_and_draining_writes_on_rebuilt_tracks(
     let mut m = mounted(VideoStandard::Pal, 0, &vec![0; DISK_PAYLOAD_BYTES]);
     m.floppy.enable_floppy_recording_observer();
     write_sector(&mut m, &[0xff; 40]);
-    advance_until(&mut m, |m| m.paula.pins.disk_write_enable);
+    advance_until(&mut m, |m| m.memory_bus.paula.pins.disk_write_enable);
     assert!(m.floppy.pins.write_enable_high);
     assert!(m
         .floppy
@@ -207,16 +210,16 @@ fn manual_restore_continues_queued_paused_and_draining_writes_on_rebuilt_tracks(
 
     set_disk_dma(&mut m, 0x0010);
     advance_until(&mut m, |m| {
-        m.paula.dma_enables & 0x10 == 0
+        m.memory_bus.paula.dma_enables & 0x10 == 0
             && m.floppy.pins.write_enable_high
-            && !m.paula.pins.disk_write_enable
+            && !m.memory_bus.paula.pins.disk_write_enable
     });
-    assert!(m.paula.dma_active);
+    assert!(m.memory_bus.paula.dma_active);
     let paused = m.clone();
     set_disk_dma(&mut m, 0x8010);
-    advance_until(&mut m, |m| !m.paula.dma_active);
-    assert_eq!(m.paula.dsklen & 0x3fff, 0);
-    assert!(m.paula.disk.buffered_words() > 0);
+    advance_until(&mut m, |m| !m.memory_bus.paula.dma_active);
+    assert_eq!(m.memory_bus.paula.dsklen & 0x3fff, 0);
+    assert!(m.memory_bus.paula.disk.buffered_words() > 0);
     let draining = m.clone();
     advance_until(&mut m, |m| {
         m.floppy.pins.write_enable_high && !disk_write_in_flight(m)
@@ -266,7 +269,7 @@ fn manual_restore_finishes_a_sector_written_across_capture_and_keeps_another_sec
     machine.floppy.enable_floppy_recording_observer();
     write_sector(&mut machine, &raw);
     machine.step_cycles(28_000);
-    assert!(machine.paula.dma_active && !machine.floppy.pins.write_enable_high);
+    assert!(machine.memory_bus.paula.dma_active && !machine.floppy.pins.write_enable_high);
     assert_ne!(
         machine.floppy.tracks(0).as_ref().unwrap(),
         &sector_disk::tracks(standard, &original)
@@ -323,13 +326,14 @@ fn manual_restore_finishes_a_sector_written_across_capture_and_keeps_another_sec
 fn manual_restore_rebuilds_the_saved_drives_and_resumes_the_saved_ntsc_seek() {
     let mut original = mounted(VideoStandard::Ntsc, 0, &vec![0x11; DISK_PAYLOAD_BYTES]);
     original.step_cycles(3);
-    original.cia_b.icr();
+    original.memory_bus.cia_b.icr();
     common::cia::write_byte(&mut original, 0xbfd100, 0x74);
     original.step_cycles(10);
     common::cia::write_byte(&mut original, 0xbfd100, 0x75);
     original.step_cycles(397);
     original
-        .physical_memory
+        .memory_bus
+        .memory
         .write_chip_word_debug(0x4800, 0xb17e);
     assert!(!original.floppy.drive(0).disk_change_flip_flop);
     original
@@ -371,7 +375,7 @@ fn manual_restore_rebuilds_the_saved_drives_and_resumes_the_saved_ntsc_seek() {
         );
         assert_eq!(live.cck, saved.cck);
         assert_eq!(live.cpu.state.d_long(0), saved.cpu.d_long(0));
-        assert_eq!(live.physical_memory.read_chip_word_debug(0x4800), 0xb17e);
+        assert_eq!(live.memory_bus.memory.read_chip_word_debug(0x4800), 0xb17e);
         assert_eq!(live.config.video_standard(), VideoStandard::Ntsc);
         assert_eq!(live.floppy.with_track_storage(|_| ()), saved.floppy);
         assert_eq!(
@@ -383,13 +387,13 @@ fn manual_restore_rebuilds_the_saved_drives_and_resumes_the_saved_ntsc_seek() {
             &sector_disk::tracks(VideoStandard::Ntsc, &external)
         );
         assert!(live.floppy.tracks(1).is_none() && live.floppy.tracks(2).is_none());
-        assert_eq!(live.cia_a.pins, saved.cia_a.pins);
-        assert_eq!(live.cia_b.pins, saved.cia_b.pins);
-        assert_eq!(live.paula.pins, saved.paula.pins);
+        assert_eq!(live.memory_bus.cia_a.pins, saved.cia_a.pins);
+        assert_eq!(live.memory_bus.cia_b.pins, saved.cia_b.pins);
+        assert_eq!(live.memory_bus.paula.pins, saved.paula.pins);
         live.step_cycles(2);
         // CHANGE is acknowledged and the writable saved drive has its tab open.
-        assert_eq!(live.cia_a.pins.port_a_input & 0x0c, 0x0c);
-        assert_eq!(live.cia_b.icr_debug() & 0x10, 0);
+        assert_eq!(live.memory_bus.cia_a.pins.port_a_input & 0x0c, 0x0c);
+        assert_eq!(live.memory_bus.cia_b.icr_debug() & 0x10, 0);
     }
     original.step_cycles(2);
     for _ in 0..11_000 {
@@ -413,10 +417,10 @@ fn restoring_a_spinning_empty_drive_keeps_it_empty_without_an_index_interrupt() 
     let adf = vec![0x75; DISK_PAYLOAD_BYTES];
     let mut machine = mounted(standard, 0, &adf);
     machine.step_cycles(3);
-    assert_eq!(machine.cia_b.icr() & 0x10, 0x10);
+    assert_eq!(machine.memory_bus.cia_b.icr() & 0x10, 0x10);
     machine.floppy.drive_mut(0).eject_disk();
     machine.step_cycles(4);
-    assert!(machine.floppy.pins.index_high && machine.cia_b.pins.flag_high);
+    assert!(machine.floppy.pins.index_high && machine.memory_bus.cia_b.pins.flag_high);
     let empty = capture(&machine, [None; 4]);
 
     machine
@@ -426,8 +430,8 @@ fn restoring_a_spinning_empty_drive_keeps_it_empty_without_an_index_interrupt() 
     load(&mut machine, &empty, [None; 4]);
     assert!(!machine.floppy.drive(0).disk_inserted);
     machine.step_cycles(u64::from(standard.color_clock_hz() / 5) + 4);
-    assert!(machine.floppy.pins.index_high && machine.cia_b.pins.flag_high);
-    assert_eq!(machine.cia_b.icr() & 0x10, 0);
+    assert!(machine.floppy.pins.index_high && machine.memory_bus.cia_b.pins.flag_high);
+    assert_eq!(machine.memory_bus.cia_b.icr() & 0x10, 0);
 }
 
 #[test]
@@ -438,33 +442,36 @@ fn restored_spinning_media_reaches_the_next_index_at_the_saved_phase() {
     // The fixture ends on the leading INDEX edge. Capture just past the aperture.
     let elapsed = 20_000;
     original.step_cycles(elapsed);
-    assert_eq!(original.cia_b.icr() & 0x10, 0x10);
-    assert!(original.floppy.pins.index_high && original.cia_b.pins.flag_high);
+    assert_eq!(original.memory_bus.cia_b.icr() & 0x10, 0x10);
+    assert!(original.floppy.pins.index_high && original.memory_bus.cia_b.pins.flag_high);
     let saved = capture(&original, [Some(&adf), None, None, None]);
     let mut live = A500Machine::new(config::A500Config::standard_1mb(VideoStandard::Ntsc));
     load(&mut live, &saved, [Some(&adf), None, None, None]);
     let remaining = u64::from(standard.color_clock_hz() / 5) - elapsed;
     live.step_cycles(remaining - 2);
     original.step_cycles(remaining - 2);
-    assert_eq!(live.cia_b.icr() & 0x10, 0);
+    assert_eq!(live.memory_bus.cia_b.icr() & 0x10, 0);
     assert!(live.floppy.pins.index_high);
     for _ in 0..6 {
         live.step_cck();
         original.step_cck();
         assert_eq!(live.floppy.pins.index_high, original.floppy.pins.index_high);
-        assert_eq!(live.cia_b.pins.flag_high, original.cia_b.pins.flag_high);
+        assert_eq!(
+            live.memory_bus.cia_b.pins.flag_high,
+            original.memory_bus.cia_b.pins.flag_high
+        );
     }
     assert!(!live.floppy.pins.index_high);
-    assert_eq!(live.cia_b.icr() & 0x10, 0x10);
+    assert_eq!(live.memory_bus.cia_b.icr() & 0x10, 0x10);
 }
 
 #[test]
 fn manual_restore_delivers_buffered_read_words_before_reading_the_rebuilt_track() {
     let mut original = reading(VideoStandard::Pal, 0, 140);
     advance_until(&mut original, |m| {
-        m.agnus.dskpt >= 0x2060 && m.paula.disk.buffered_words() > 0
+        m.memory_bus.agnus.dskpt >= 0x2060 && m.memory_bus.paula.disk.buffered_words() > 0
     });
-    let pending = original.paula.disk.buffered_words();
+    let pending = original.memory_bus.paula.disk.buffered_words();
     let mut live = A500Machine::new(original.config.clone());
     let updated = vec![0xff; DISK_PAYLOAD_BYTES];
     load(

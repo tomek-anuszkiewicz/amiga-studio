@@ -2,7 +2,7 @@
 
 use std::fmt;
 
-use physical_memory::PhysicalMemory;
+use machine_loop::memory_bus::MemoryState;
 
 pub const REGISTER_COUNT: usize = cpu::state::REGISTER_COUNT;
 pub const REGISTER_STACK_POINTER: usize = cpu::state::REGISTER_STACK_POINTER;
@@ -12,8 +12,8 @@ pub const BIT_CCR_N: u16 = cpu::BIT_CCR_N;
 pub const BIT_CCR_Z: u16 = cpu::BIT_CCR_Z;
 pub const BIT_CCR_V: u16 = cpu::BIT_CCR_V;
 pub const BIT_CCR_C: u16 = cpu::BIT_CCR_C;
-pub const MASK_PHYSICAL_ADDRESS: u32 = physical_memory::MASK_PHYSICAL_ADDRESS;
-pub const MASK_WORD_ADDRESS: u32 = physical_memory::MASK_WORD_ADDRESS;
+pub const MASK_PHYSICAL_ADDRESS: u32 = machine_loop::memory_bus::MASK_PHYSICAL_ADDRESS;
+pub const MASK_WORD_ADDRESS: u32 = machine_loop::memory_bus::MASK_WORD_ADDRESS;
 pub const RESET_VECTOR_BASE: u32 = cpu::vector::addr(cpu::vector::RESET_SSP);
 pub const CIA_A_PORT_A: u32 = config::cia_reg::cia_a::REGISTER_PRA;
 pub const MEMORY_DIFF_BYTES: usize = debugger::studio::MEMORY_DIFF_BYTES;
@@ -114,7 +114,7 @@ pub struct MicrocodeInspection {
 }
 
 /// Read-only physical memory copied at the same stop as the CPU registers.
-pub struct MemoryInspection(pub(crate) PhysicalMemory);
+pub struct MemoryInspection(pub(crate) MemoryState);
 
 impl fmt::Debug for MemoryInspection {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {

@@ -23,7 +23,7 @@ waveform are outside its scope.
 
 The [CPU specification](CPU%20Motorola%20M68000.md) describes the processor's
 external contract. This note looks inside the emulator's execution engine.
-[MemoryBus](MemoryBus.md) routes accesses, and the
+[MachineBus](MemoryBus.md) routes accesses, and the
 [Machine Loop](Machine%20Loop.md) advances the CPU with the Amiga chips.
 
 ## Microsteps and dispatch
@@ -107,7 +107,7 @@ memory callback. Agnus schedules DMA and reports Chip RAM contention in CCK
 units. The [machine loop](Machine%20Loop.md#one-color-clock) advances other
 chips, passes contention through
 the physical memory handlers, and steps the CPU through
-[MemoryBus](MemoryBus.md#a-cpu-access-through-the-router).
+[MachineBus](MemoryBus.md#a-cpu-access-through-the-router).
 When access is blocked, only the CPU transfer waits. The other chips continue.
 That allows alternating CPU and specialized-chip activity in the machine
 model. The two CPU clocks assigned to the callback phase describe its place

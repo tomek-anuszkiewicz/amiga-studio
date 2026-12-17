@@ -26,7 +26,7 @@ impl InputConsumer {
         budget: usize,
         mut advance: impl FnMut(&mut A500Machine, usize) -> usize,
     ) {
-        let field = machine.denise.frame_builder.frame_number;
+        let field = machine.memory_bus.denise.frame_builder.frame_number;
         let start = machine.cck;
         while machine.running && machine.cck.wrapping_sub(start) < budget as u64 {
             let Some(event) = self.pending.pop() else {
@@ -73,7 +73,7 @@ impl InputConsumer {
                 self.pending.clear();
                 return;
             }
-            if machine.denise.frame_builder.frame_number != field {
+            if machine.memory_bus.denise.frame_builder.frame_number != field {
                 return;
             }
         }

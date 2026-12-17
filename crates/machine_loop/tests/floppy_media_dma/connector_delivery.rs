@@ -50,7 +50,7 @@ fn capture_deselection_and_write_gate() -> A500Machine {
     // Supply Paula's output levels at their source. The motherboard captures
     // them along with the CIA's completed write at the end of N.
     m.floppy.take_activity();
-    m.paula.pins.disk_write_enable = true;
+    m.memory_bus.paula.pins.disk_write_enable = true;
     m.step_cck();
     assert_eq!(m.floppy.pins.control_input, BOTH);
     assert!(m.floppy.pins.write_enable_high && m.floppy.pins.read_data_high);
@@ -81,10 +81,10 @@ fn observe_delivery(m: &mut A500Machine, repeated_writes: bool) -> Vec<(u64, boo
     for tick in 1..=first_read + 2 {
         // The pulse captured on tick 1 arrives on tick 2, one CCK beyond
         // the original bit boundary. High data erases the other positions.
-        m.paula.pins.disk_write_high = tick != 1;
-        m.paula.pins.disk_write_enable = tick < OPEN_TICKS;
+        m.memory_bus.paula.pins.disk_write_high = tick != 1;
+        m.memory_bus.paula.pins.disk_write_enable = tick < OPEN_TICKS;
         if repeated_writes && (tick == 4 || tick == 14) {
-            assert!(m.cia_b.set_prb(DF0));
+            assert!(m.memory_bus.cia_b.set_prb(DF0));
         }
         m.step_cck();
         assert!(m.floppy.drive(0).selected && !m.floppy.drive(1).selected);

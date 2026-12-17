@@ -1,16 +1,16 @@
 //! Inject a synthetic guest program into physical memory.
 
 use cpu::Cpu;
-use physical_memory::PhysicalMemory;
+use machine_loop::memory_bus::MemoryState;
 
 /// Optionally set the program counter and prime prefetch after a successful write.
 pub fn inject_binary(
     cpu: &mut Cpu,
-    bus: &mut PhysicalMemory,
+    bus: &mut MemoryState,
     target_addr: u32,
     data: &[u8],
     auto_prime: bool,
-) -> Result<usize, physical_memory::KickstartSizeError> {
+) -> Result<usize, machine_loop::memory_bus::KickstartSizeError> {
     // Disengage Kickstart low-memory boot overlay so physical Chip RAM is accessible
     let overlay_was_active = bus.is_low_memory_overlay_active();
     bus.map_chip_ram_to_low_memory();
@@ -30,9 +30,10 @@ pub fn inject_binary(
         if cpu.state.a_long(cpu::state::REGISTER_STACK_POINTER) == 0 {
             cpu.state.set_a_long(
                 cpu::state::REGISTER_STACK_POINTER,
-                physical_memory::DEFAULT_BOOT_SSP,
+                machine_loop::memory_bus::DEFAULT_BOOT_SSP,
             );
-            cpu.state.set_ssp(physical_memory::DEFAULT_BOOT_SSP);
+            cpu.state
+                .set_ssp(machine_loop::memory_bus::DEFAULT_BOOT_SSP);
         }
         cpu.set_pc_and_prime_prefetch(target_addr, bus);
     }

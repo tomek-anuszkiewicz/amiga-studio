@@ -25,7 +25,7 @@ impl A500Machine {
     }
 
     pub fn request_pause(&mut self) {
-        if self.denise.frame_cursor.field_finished {
+        if self.memory_bus.denise.frame_cursor.field_finished {
             self.stop();
         }
         self.pause_at_field = self.running;
@@ -41,7 +41,7 @@ impl A500Machine {
         let start_cck = self.cck;
         let reset_generation = self.disk_activity_generation;
         while self.running
-            && !self.denise.sync.field_started()
+            && !self.memory_bus.denise.sync.field_started()
             && self.cck.wrapping_sub(start_cck) < u64::from(max_ccks)
         {
             advance(self, 1);
@@ -62,7 +62,7 @@ impl A500Machine {
             return 0;
         }
         let pause_at_field = self.pause_at_field;
-        let field = self.denise.frame_builder.frame_number;
+        let field = self.memory_bus.denise.frame_builder.frame_number;
         let mut retired = 0;
         for _ in 0..budget {
             let previous = self.cck;
@@ -80,7 +80,7 @@ impl A500Machine {
                     break;
                 }
             }
-            if self.denise.frame_builder.frame_number != field {
+            if self.memory_bus.denise.frame_builder.frame_number != field {
                 if pause_at_field {
                     self.stop();
                 }

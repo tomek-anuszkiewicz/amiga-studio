@@ -353,7 +353,8 @@ fn test_debugger_session_save_state_preserves_kickstart_rom() {
     let dummy_rom = vec![0x33; 256 * 1024];
     session
         .machine
-        .physical_memory
+        .memory_bus
+        .memory
         .write_bytes_debug(0xF80000, &dummy_rom)
         .unwrap();
 
@@ -366,7 +367,7 @@ fn test_debugger_session_save_state_preserves_kickstart_rom() {
     ));
     new_session.load_state(&saved);
     assert_eq!(
-        new_session.machine.physical_memory.kickstart_rom(),
+        new_session.machine.memory_bus.memory.kickstart_rom(),
         dummy_rom
     );
 }
@@ -374,7 +375,7 @@ fn test_debugger_session_save_state_preserves_kickstart_rom() {
 #[test]
 fn file_export_requires_the_current_rom_source_and_in_memory_quicksave_keeps_patches() {
     let mut session = DebuggerSession::new();
-    let mut rom = vec![0x4e; physical_memory::KICKSTART_ROM_SIZE];
+    let mut rom = vec![0x4e; machine_loop::memory_bus::KICKSTART_ROM_SIZE];
     rom[..4].copy_from_slice(&0x70000u32.to_be_bytes());
     rom[4..8].copy_from_slice(&0xfc0100u32.to_be_bytes());
     rom[0x100..0x102].copy_from_slice(&[0x60, 0xfe]);
@@ -421,7 +422,8 @@ fn file_export_requires_the_current_rom_source_and_in_memory_quicksave_keeps_pat
     let patched_address = config::address_map::KICKSTART_BASE + 0x200;
     session
         .machine
-        .physical_memory
+        .memory_bus
+        .memory
         .write_byte_debug(patched_address, 0x63);
     rom[0x200] = 0x63;
     let patched = session.machine.save_state();
@@ -472,7 +474,8 @@ fn file_export_requires_the_current_rom_source_and_in_memory_quicksave_keeps_pat
     session.machine.step_cycles(13);
     session
         .machine
-        .physical_memory
+        .memory_bus
+        .memory
         .write_byte_debug(patched_address, 0xaa);
     session.sources = sources;
     assert_ne!(session.sources, quicksave_sources);

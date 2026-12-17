@@ -1,9 +1,9 @@
 //! Live, debug and queued custom-register bus access.
 
-use super::MemoryBus;
+use super::MachineBus;
 use config::{custom_reg, OPEN_BUS_WORD};
 
-impl MemoryBus<'_> {
+impl MachineBus {
     /// Reads a 16-bit custom register with live read side-effects (e.g. clearing CLXDAT, DSKBYTR)
     pub fn read_custom_word(&mut self, offset: u16) -> u16 {
         let offset = offset & config::MASK_CUSTOM_REG_OFFSET;

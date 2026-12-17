@@ -5,7 +5,7 @@ mod router;
 mod timers;
 
 use super::measurement::{Options, Report};
-use physical_memory::{PhysicalMemory, CHIP_RAM_SIZE_512K};
+use memory_bus::{MemoryState, CHIP_RAM_SIZE_512K};
 
 pub const CASES: &[&str] = &[
     timers::STOPPED,
@@ -60,7 +60,7 @@ impl RamImage {
         self.expected[address..address + 2].copy_from_slice(&value.to_be_bytes());
     }
 
-    fn initialize(&self, memory: &mut PhysicalMemory) -> Result<(), String> {
+    fn initialize(&self, memory: &mut MemoryState) -> Result<(), String> {
         let initialized = memory
             .write_bytes_debug(self.start as u32, &self.initial)
             .map_err(|error| error.to_string())?;
@@ -72,7 +72,7 @@ impl RamImage {
         Ok(())
     }
 
-    fn verify(&self, memory: &PhysicalMemory) -> Result<(), String> {
+    fn verify(&self, memory: &MemoryState) -> Result<(), String> {
         let (chip_ram, _, _, _) = memory.storage();
         if chip_ram != &self.expected {
             if let Some((address, (actual, expected))) = chip_ram

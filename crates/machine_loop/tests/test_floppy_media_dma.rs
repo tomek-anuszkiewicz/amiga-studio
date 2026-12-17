@@ -107,46 +107,49 @@ fn final_header_word_depends_on_pending_disk_words() {
     for (phase, pending, expected_pointer) in [(0, 1, 0x2008), (140, 0, 0x2006)] {
         let mut m = ready.clone();
         // The preceding header word ends at bit 96 from INDEX.
-        m.agnus.hpos = sector_dma_phase(standard, phase, 96);
+        m.memory_bus.agnus.hpos = sector_dma_phase(standard, phase, 96);
         for address in (0x2000..=0x2008).step_by(2) {
-            m.physical_memory.write_chip_word_debug(address, 0xdead);
+            m.memory_bus.memory.write_chip_word_debug(address, 0xdead);
         }
         start_dma(&mut m, 0x2000, 0x8004, 0x4489);
         // The final header byte changes from $55 to $29 regardless of DMA admission.
         let mut saw_final_byte = false;
         let mut completions = 0;
         for _ in 0..1_200 {
-            let prior_byte = m.paula.peek_dskbytr() as u8;
-            let prior_words = m.paula.disk.buffered_words();
-            let prior_pointer = m.agnus.dskpt;
-            let block_set = m.paula.intreqr() & 2 != 0;
+            let prior_byte = m.memory_bus.paula.peek_dskbytr() as u8;
+            let prior_words = m.memory_bus.paula.disk.buffered_words();
+            let prior_pointer = m.memory_bus.agnus.dskpt;
+            let block_set = m.memory_bus.paula.intreqr() & 2 != 0;
             m.step_cck();
-            if prior_byte == 0x55 && m.paula.peek_dskbytr() as u8 == 0x29 {
+            if prior_byte == 0x55 && m.memory_bus.paula.peek_dskbytr() as u8 == 0x29 {
                 assert!(!saw_final_byte);
                 saw_final_byte = true;
                 assert_eq!(prior_words, pending);
                 assert_eq!(prior_pointer, 0x2006 - 2 * pending as u32);
-                assert_eq!(m.agnus.dskpt, prior_pointer, "no concurrent RAM grant");
                 assert_eq!(
-                    m.paula.disk.buffered_words(),
+                    m.memory_bus.agnus.dskpt, prior_pointer,
+                    "no concurrent RAM grant"
+                );
+                assert_eq!(
+                    m.memory_bus.paula.disk.buffered_words(),
                     if pending == 0 { 0 } else { 2 }
                 );
-                assert_eq!(m.paula.intreqr() & 2 != 0, pending == 0);
+                assert_eq!(m.memory_bus.paula.intreqr() & 2 != 0, pending == 0);
             }
-            if !block_set && m.paula.intreqr() & 2 != 0 {
+            if !block_set && m.memory_bus.paula.intreqr() & 2 != 0 {
                 completions += 1;
                 assert!(saw_final_byte);
-                assert_eq!(m.agnus.dskpt, expected_pointer);
-                assert!(m.paula.set_intreq(2));
+                assert_eq!(m.memory_bus.agnus.dskpt, expected_pointer);
+                assert!(m.memory_bus.paula.set_intreq(2));
             }
         }
         assert!(saw_final_byte);
         assert_eq!(completions, 1);
-        assert!(!m.paula.dma_active);
-        assert_eq!(m.agnus.dskpt, expected_pointer);
-        assert_eq!(m.paula.intreqr() & 2, 0);
+        assert!(!m.memory_bus.paula.dma_active);
+        assert_eq!(m.memory_bus.agnus.dskpt, expected_pointer);
+        assert_eq!(m.memory_bus.paula.intreqr() & 2, 0);
         let words = [0x2000, 0x2002, 0x2004, 0x2006, 0x2008]
-            .map(|address| m.physical_memory.read_chip_word_debug(address));
+            .map(|address| m.memory_bus.memory.read_chip_word_debug(address));
         let final_word = if pending == 0 { 0xdead } else { 0x5529 };
         assert_eq!(words, [0x4489, 0x552a, 0xaaa5, final_word, 0xdead]);
     }
@@ -160,17 +163,20 @@ fn chip_ram_write_pulses_survive_serialization_and_read_back_at_their_recorded_s
     let mut machine = mounted(VideoStandard::Pal, 0, common::nominal_disk());
     for (i, word) in words.into_iter().enumerate() {
         machine
-            .physical_memory
+            .memory_bus
+            .memory
             .write_chip_word_debug(0x2000 + 2 * i as u32, word);
     }
     start_dma(&mut machine, 0x2000, 0xc008, 0x5224);
     for _ in 0..1000 {
         machine.step_cck();
-        if machine.paula.pins.disk_write_enable {
+        if machine.memory_bus.paula.pins.disk_write_enable {
             break;
         }
     }
-    assert!(machine.paula.pins.disk_write_enable && machine.floppy.pins.write_enable_high);
+    assert!(
+        machine.memory_bus.paula.pins.disk_write_enable && machine.floppy.pins.write_enable_high
+    );
     let json = serde_json::to_string(&machine.save_state()).unwrap();
     let mut restored = A500Machine::new(config::A500Config::default());
     restored.load_state(&serde_json::from_str(&json).unwrap());
@@ -179,45 +185,52 @@ fn chip_ram_write_pulses_survive_serialization_and_read_back_at_their_recorded_s
         machine.step_cck();
         restored.step_cck();
         assert_eq!(machine.floppy.pins, restored.floppy.pins);
-        assert_eq!(machine.agnus.dskpt, restored.agnus.dskpt);
-        assert_eq!(machine.paula.dma_active, restored.paula.dma_active);
+        assert_eq!(
+            machine.memory_bus.agnus.dskpt,
+            restored.memory_bus.agnus.dskpt
+        );
+        assert_eq!(
+            machine.memory_bus.paula.dma_active,
+            restored.memory_bus.paula.dma_active
+        );
         gate_open_ticks += usize::from(!machine.floppy.pins.write_enable_high);
     }
     assert_eq!(gate_open_ticks, words.len() * 16 * 7);
-    assert_eq!(machine.agnus.dskpt, 0x2010);
-    assert_eq!(machine.paula.dsklen & 0x3fff, 0);
-    assert_eq!(machine.paula.interrupts.intreq & 2, 2);
+    assert_eq!(machine.memory_bus.agnus.dskpt, 0x2010);
+    assert_eq!(machine.memory_bus.paula.dsklen & 0x3fff, 0);
+    assert_eq!(machine.memory_bus.paula.interrupts.intreq & 2, 2);
     assert_eq!(machine.save_state(), restored.save_state());
-    assert!(restored.paula.set_intreq(0x1002));
+    assert!(restored.memory_bus.paula.set_intreq(0x1002));
     restored.step_cycles(3);
-    assert_eq!(restored.paula.interrupts.intreq & 0x1002, 0);
+    assert_eq!(restored.memory_bus.paula.interrupts.intreq & 0x1002, 0);
     // Start at sector zero again. Only the guest write contains the C2 sync.
     align_to_index(&mut restored, VideoStandard::Pal);
     restored
-        .physical_memory
+        .memory_bus
+        .memory
         .write_chip_word_debug(0x400c, 0xdead);
-    assert_eq!(restored.paula.interrupts.intreq & 2, 0);
+    assert_eq!(restored.memory_bus.paula.interrupts.intreq & 2, 0);
     start_dma(&mut restored, 0x4000, 0x8006, 0x5224);
     let returned: Vec<_> = complete(&mut restored)
         .into_iter()
         .map(|(_, word)| word)
         .collect();
     assert_eq!(returned, words[2..]);
-    assert_eq!(restored.agnus.dskpt, 0x400c);
+    assert_eq!(restored.memory_bus.agnus.dskpt, 0x400c);
     assert_eq!(
-        restored.physical_memory.read_chip_word_debug(0x400c),
+        restored.memory_bus.memory.read_chip_word_debug(0x400c),
         0xdead
     );
-    assert_eq!(restored.paula.dsklen & 0x3fff, 0);
-    assert_eq!(restored.paula.interrupts.intreq & 0x1002, 0x1002);
+    assert_eq!(restored.memory_bus.paula.dsklen & 0x3fff, 0);
+    assert_eq!(restored.memory_bus.paula.interrupts.intreq & 0x1002, 0x1002);
 }
 
 #[test]
 fn reset_cancels_active_dma_but_preserves_media_without_false_completion() {
     let mut m = mounted(VideoStandard::Pal, 0, common::nominal_disk());
-    m.agnus.hpos = 120;
+    m.memory_bus.agnus.hpos = 120;
     start_dma(&mut m, 0x2000, 0x8000 | 24, 0x4489);
-    while m.agnus.dskpt < 0x2006 {
+    while m.memory_bus.agnus.dskpt < 0x2006 {
         m.step_cck();
     }
     m.floppy.capture_inputs(floppy::FloppyInputs {
@@ -233,10 +246,10 @@ fn reset_cancels_active_dma_but_preserves_media_without_false_completion() {
         assert!(machine.floppy.drive(0).disk_inserted);
         assert!(!machine.floppy.drive(0).motor_on);
         machine.step_cycles(1000);
-        assert_eq!(machine.agnus.dskpt, 0);
-        assert!(!machine.paula.dma_active);
-        assert_eq!(machine.paula.disk.buffered_words(), 0);
-        assert_eq!(machine.paula.interrupts.intreq & 0x1002, 0);
+        assert_eq!(machine.memory_bus.agnus.dskpt, 0);
+        assert!(!machine.memory_bus.paula.dma_active);
+        assert_eq!(machine.memory_bus.paula.disk.buffered_words(), 0);
+        assert_eq!(machine.memory_bus.paula.interrupts.intreq & 0x1002, 0);
         assert!(machine.floppy.pins.write_enable_high && machine.floppy.pins.index_high);
     }
     assert_eq!(cold.floppy, m.floppy);
@@ -266,20 +279,20 @@ fn cia_step_during_a_read_silences_pulses_until_the_new_cylinder_settles() {
     let index_cck = m.cck;
     let turn_cck = u64::from(standard.color_clock_hz() / 5);
     let boundary = |bit: u64| ((bit + 1) * turn_cck).div_ceil(TRACK_BITS);
-    assert!(m.paula.set_adkcon(0x8100));
-    assert!(m.paula.set_dsksync(0x0001));
+    assert!(m.memory_bus.paula.set_adkcon(0x8100));
+    assert!(m.memory_bus.paula.set_dsksync(0x0001));
 
     m.step_cycles(boundary(0));
     assert!(!m.floppy.pins.read_data_high);
-    assert!(m.paula.pins.disk_read_high);
+    assert!(m.memory_bus.paula.pins.disk_read_high);
     m.step_cck();
     assert!(m.floppy.pins.read_data_high);
-    assert!(!m.paula.pins.disk_read_high);
+    assert!(!m.memory_bus.paula.pins.disk_read_high);
     m.step_cck();
-    assert!(m.paula.pins.disk_read_high);
+    assert!(m.memory_bus.paula.pins.disk_read_high);
     m.step_cycles(index_cck + boundary(17) + 4 - m.cck);
-    assert_eq!(m.paula.read_dskbytr() & 0x80ff, 0x80ff);
-    assert_eq!(m.paula.intreqr() & SYNC_REQUEST, SYNC_REQUEST);
+    assert_eq!(m.memory_bus.paula.read_dskbytr() & 0x80ff, 0x80ff);
+    assert_eq!(m.memory_bus.paula.intreqr() & SYNC_REQUEST, SYNC_REQUEST);
 
     common::cia::write_byte(&mut m, CIAB_PRB, 0x75); // Set the direction inward.
     m.step_cycles(10);
@@ -319,7 +332,7 @@ fn cia_step_during_a_read_silences_pulses_until_the_new_cylinder_settles() {
             "travel tick {tick}"
         );
         assert_eq!(
-            m.cia_a.pins.port_a_input & 0x20,
+            m.memory_bus.cia_a.pins.port_a_input & 0x20,
             0,
             "READY at travel tick {tick}"
         );
@@ -335,28 +348,28 @@ fn cia_step_during_a_read_silences_pulses_until_the_new_cylinder_settles() {
             angle != first_pulse + 1 && angle != second_pulse + 1
         };
         assert_eq!(
-            m.paula.pins.disk_read_high, paula_pin_high,
+            m.memory_bus.paula.pins.disk_read_high, paula_pin_high,
             "Paula at travel tick {tick}"
         );
         assert_eq!(
-            m.paula.peek_dskbytr() & 0x1000 != 0,
+            m.memory_bus.paula.peek_dskbytr() & 0x1000 != 0,
             (first_pulse + 4..first_pulse + 11).contains(&angle),
             "WORDEQUAL at travel tick {tick}"
         );
         if tick == CLEAR_SYNC {
-            assert_eq!(m.paula.peek_dskbytr() & 0x80ff, 0x8000);
-            assert_eq!(m.paula.intreqr() & SYNC_REQUEST, SYNC_REQUEST);
-            assert!(m.paula.set_intreq(SYNC_REQUEST));
+            assert_eq!(m.memory_bus.paula.peek_dskbytr() & 0x80ff, 0x8000);
+            assert_eq!(m.memory_bus.paula.intreqr() & SYNC_REQUEST, SYNC_REQUEST);
+            assert!(m.memory_bus.paula.set_intreq(SYNC_REQUEST));
         }
         if tick > CLEAR_SYNC {
             assert_eq!(
-                m.paula.intreqr() & SYNC_REQUEST != 0,
+                m.memory_bus.paula.intreqr() & SYNC_REQUEST != 0,
                 angle >= first_pulse + 4,
                 "DSKSYN at travel tick {tick}"
             );
         }
     }
-    assert!(!m.paula.dma_active);
+    assert!(!m.memory_bus.paula.dma_active);
 }
 
 #[test]
@@ -385,14 +398,14 @@ fn raw_track_byte_ready_follows_declared_timing_in_pal_and_ntsc() {
                 floppy::FloppyDisk::from_tracks(tracks).unwrap(),
             );
             assert!(!m.floppy.pins.index_high);
-            assert!(m.paula.set_dsksync(SYNC));
-            assert!(m.paula.set_adkcon(0x8500)); // Set WORDSYNC and FAST.
+            assert!(m.memory_bus.paula.set_dsksync(SYNC));
+            assert!(m.memory_bus.paula.set_adkcon(0x8500)); // Set WORDSYNC and FAST.
             let at = |position: u64| (position * turn).div_ceil(u64::from(bits)) + 4;
             let index_cck = m.cck;
             m.step_cycles(at(35));
-            m.paula.read_dskbytr();
+            m.memory_bus.paula.read_dskbytr();
             assert_ne!(
-                m.paula.intreqr() & 0x1000,
+                m.memory_bus.paula.intreqr() & 0x1000,
                 0,
                 "sync at {standard:?}, {bits} bits"
             );
@@ -405,7 +418,7 @@ fn raw_track_byte_ready_follows_declared_timing_in_pal_and_ntsc() {
                 .collect();
             assert_eq!(observed, expected, "{standard:?}, {bits} bits");
             assert_eq!(observed[31].0 - observed[0].0, expected_interval);
-            assert!(!m.paula.dma_active);
+            assert!(!m.memory_bus.paula.dma_active);
         }
     }
 }
@@ -423,7 +436,7 @@ fn sample_byte_ready(m: &mut A500Machine, through_cck: u64) -> Vec<(u64, u8)> {
     let mut observed = Vec::new();
     while m.cck < through_cck {
         m.step_cck();
-        let value = m.paula.read_dskbytr();
+        let value = m.memory_bus.paula.read_dskbytr();
         if value & 0x8000 != 0 {
             observed.push((m.cck, value as u8));
         }
@@ -460,8 +473,8 @@ fn raw_pal_track_delivers_index_transitions_and_recovers_bytes_at_variable_inter
         0,
         floppy::FloppyDisk::from_tracks(tracks).unwrap(),
     );
-    assert!(m.paula.set_dsksync(SYNC));
-    assert!(m.paula.set_adkcon(0x8500));
+    assert!(m.memory_bus.paula.set_dsksync(SYNC));
+    assert!(m.memory_bus.paula.set_adkcon(0x8500));
     // With the board running, observe the last few cells before the wrap.
     const BEFORE_INDEX: u32 = 160;
     advance_drive_clock(&mut m, TURN as u32 - BEFORE_INDEX);
@@ -484,7 +497,7 @@ fn raw_pal_track_delivers_index_transitions_and_recovers_bytes_at_variable_inter
     while m.cck < index + end {
         let released = m.floppy.pins.index_high;
         m.step_cck();
-        let byte = m.paula.read_dskbytr();
+        let byte = m.memory_bus.paula.read_dskbytr();
         if m.cck < index {
             assert!(m.floppy.pins.index_high);
             continue;
@@ -492,12 +505,16 @@ fn raw_pal_track_delivers_index_transitions_and_recovers_bytes_at_variable_inter
         let tick = m.cck - index;
         if tick == 0 {
             assert!(released && !m.floppy.pins.index_high);
-            assert_ne!(m.paula.intreqr() & 0x1000, 0, "sync before INDEX");
+            assert_ne!(
+                m.memory_bus.paula.intreqr() & 0x1000,
+                0,
+                "sync before INDEX"
+            );
         }
         if !m.floppy.pins.read_data_high {
             observed_pulses.push(tick);
         }
-        if !m.paula.pins.disk_read_high {
+        if !m.memory_bus.paula.pins.disk_read_high {
             received_pulses.push(tick);
         }
         if byte & 0x8000 != 0 {
@@ -540,7 +557,7 @@ fn raw_pal_track_delivers_index_transitions_and_recovers_bytes_at_variable_inter
     for (byte, clocks) in [(512, 28_928), (1024, 57_856)] {
         assert!((observed_bytes[byte].0 - observed_bytes[0].0).abs_diff(clocks) <= 1);
     }
-    assert!(!m.paula.dma_active);
+    assert!(!m.memory_bus.paula.dma_active);
 }
 
 #[test]
@@ -582,18 +599,18 @@ fn synthesized_sector_byte_ready_crosses_the_expected_pal_and_ntsc_clocks() {
             floppy::FloppyDisk::from_tracks(tracks).unwrap(),
         );
         assert!(!m.floppy.pins.index_high);
-        assert!(m.paula.set_dsksync(0x4489));
-        assert!(m.paula.set_adkcon(0x8500));
+        assert!(m.memory_bus.paula.set_dsksync(0x4489));
+        assert!(m.memory_bus.paula.set_adkcon(0x8500));
         let at = |byte: u64| ((byte * 8 - 1) * turn).div_ceil(cells) + 11;
         let index = m.cck;
         // Clear earlier sector syncs before the preamble of the selected sector.
         let preamble = (first_byte - 1) / 1088 * 1088;
         let preamble_cck = (preamble * 8 * turn).div_ceil(cells);
         m.step_cycles(preamble_cck);
-        assert!(m.paula.set_intreq(0x1000));
+        assert!(m.memory_bus.paula.set_intreq(0x1000));
         m.step_cycles(at(first_byte - 1) - preamble_cck);
-        m.paula.read_dskbytr();
-        assert_ne!(m.paula.intreqr() & 0x1000, 0);
+        m.memory_bus.paula.read_dskbytr();
+        assert_ne!(m.memory_bus.paula.intreqr() & 0x1000, 0);
         let observed = sample_byte_ready(&mut m, index + at(first_byte + 31));
         assert_eq!(
             observed,
@@ -609,7 +626,7 @@ fn synthesized_sector_byte_ready_crosses_the_expected_pal_and_ntsc_clocks() {
                 .collect::<Vec<_>>(),
             checkpoint
         );
-        assert!(!m.paula.dma_active);
+        assert!(!m.memory_bus.paula.dma_active);
     }
 }
 
@@ -641,7 +658,8 @@ fn aligned_fast_dma_writes_128_words_and_reads_them_back_before_collection() {
         let index_cck = m.cck - u64::from(drive_offset);
         m.floppy.enable_floppy_recording_observer();
         for word in 0..u32::from(WORDS) {
-            m.physical_memory
+            m.memory_bus
+                .memory
                 .write_chip_word_debug(0x2000 + 2 * word, 0xaaaa);
         }
         start_dma(&mut m, 0x2000, 0xc000 | WORDS, SYNC);
@@ -659,20 +677,20 @@ fn aligned_fast_dma_writes_128_words_and_reads_them_back_before_collection() {
             if !m.floppy.pins.write_data_high {
                 pulses.push(offset);
             }
-            if !m.paula.dma_active && dma_complete.is_none() {
-                assert_ne!(m.paula.intreqr() & 2, 0);
+            if !m.memory_bus.paula.dma_active && dma_complete.is_none() {
+                assert_ne!(m.memory_bus.paula.intreqr() & 2, 0);
                 dma_complete = Some(m.cck);
             }
         }
         m.step_cck();
         assert_eq!(m.cck - first, 14_336);
         assert!(m.floppy.pins.write_enable_high);
-        assert_eq!(m.agnus.dskpt, 0x2100);
+        assert_eq!(m.memory_bus.agnus.dskpt, 0x2100);
         assert!(dma_complete.unwrap() < m.cck);
         assert_eq!(pulses, (0..14_336).step_by(14).collect::<Vec<_>>());
 
-        assert!(m.paula.set_dsklen(0)); // Return the separator to read mode.
-        assert!(m.paula.set_intreq(0x1000));
+        assert!(m.memory_bus.paula.set_dsklen(0)); // Return the separator to read mode.
+        assert!(m.memory_bus.paula.set_intreq(0x1000));
         let next_index = index_cck + u64::from(clock_hz / 5);
         m.step_cycles(next_index - m.cck - 1);
         assert!(m.floppy.pins.index_high);
@@ -680,8 +698,8 @@ fn aligned_fast_dma_writes_128_words_and_reads_them_back_before_collection() {
         assert!(!m.floppy.pins.index_high);
         let sync_sample = next_index + (30 * turn).div_ceil(cells) + 4;
         m.step_cycles(sync_sample - m.cck);
-        assert_ne!(m.paula.intreqr() & 0x1000, 0);
-        m.paula.read_dskbytr();
+        assert_ne!(m.memory_bus.paula.intreqr() & 0x1000, 0);
+        m.memory_bus.paula.read_dskbytr();
         let observed = sample_byte_ready(&mut m, sync_sample + 256 * 56);
         assert_eq!(
             observed,
@@ -708,21 +726,21 @@ fn drive_index_latches_only_one_ciab_flag_request_per_revolution() {
     let mut m = mounted(standard, 0, common::nominal_disk());
     assert!(!m.floppy.pins.index_high);
     m.step_cycles(3);
-    assert_eq!(m.cia_b.icr() & 0x10, 0x10);
-    assert_eq!(m.cia_a.icr() & 0x10, 0);
+    assert_eq!(m.memory_bus.cia_b.icr() & 0x10, 0x10);
+    assert_eq!(m.memory_bus.cia_a.icr() & 0x10, 0);
     let width = (standard.color_clock_hz() * 4).div_ceil(1000);
     m.step_cycles(u64::from(width - 4));
     assert!(!m.floppy.pins.index_high);
     m.step_cycles(2);
     assert!(m.floppy.pins.index_high);
-    assert!(m.cia_b.pins.flag_high);
-    assert_eq!(m.cia_b.icr() & 0x10, 0);
+    assert!(m.memory_bus.cia_b.pins.flag_high);
+    assert_eq!(m.memory_bus.cia_b.icr() & 0x10, 0);
     m.step_cycles(u64::from(standard.color_clock_hz() / 5 - width - 1));
     assert!(!m.floppy.pins.index_high);
-    assert!(m.cia_b.pins.flag_high);
+    assert!(m.memory_bus.cia_b.pins.flag_high);
     m.step_cck();
-    assert_eq!(m.cia_b.icr() & 0x10, 0x10);
-    assert_eq!(m.cia_a.icr() & 0x10, 0);
+    assert_eq!(m.memory_bus.cia_b.icr() & 0x10, 0x10);
+    assert_eq!(m.memory_bus.cia_a.icr() & 0x10, 0);
 }
 
 fn compare_snapshot(m: &mut A500Machine, ticks: u32) {
@@ -733,7 +751,10 @@ fn compare_snapshot(m: &mut A500Machine, ticks: u32) {
         m.step_cck();
         resumed.step_cck();
         assert_eq!(m.floppy.pins, resumed.floppy.pins);
-        assert_eq!(m.cia_a.pins.port_a_input, resumed.cia_a.pins.port_a_input);
+        assert_eq!(
+            m.memory_bus.cia_a.pins.port_a_input,
+            resumed.memory_bus.cia_a.pins.port_a_input
+        );
         assert_eq!(m.floppy.drive(0).cylinder, resumed.floppy.drive(0).cylinder);
     }
     assert_eq!(m.save_state(), resumed.save_state());
@@ -778,7 +799,8 @@ fn cold_warm_and_guest_reset_cancel_seek_and_dma_and_retain_the_recording_and_an
     reference.step_cycles(9_567);
     for addr in (0x2000..0x2100).step_by(2) {
         reference
-            .physical_memory
+            .memory_bus
+            .memory
             .write_chip_word_debug(addr, 0xaaaa);
     }
     start_dma(&mut reference, 0x2000, 0xc080, 0x4489);
@@ -800,7 +822,7 @@ fn cold_warm_and_guest_reset_cancel_seek_and_dma_and_retain_the_recording_and_an
         }
     }
     assert!(guest.cpu.state.is_reset_line_asserted());
-    assert!(reference.paula.dma_active && reference.agnus.dskpt > 0x2000);
+    assert!(reference.memory_bus.paula.dma_active && reference.memory_bus.agnus.dskpt > 0x2000);
     assert!(!reference.floppy.pins.write_enable_high);
     assert!(reference
         .floppy
@@ -838,11 +860,11 @@ fn cold_warm_and_guest_reset_cancel_seek_and_dma_and_retain_the_recording_and_an
         for _ in 0..12_000 {
             machine.step_cck();
             assert_eq!(machine.floppy.pins, released);
-            assert!(!machine.paula.dma_active);
-            assert_eq!(machine.agnus.dskpt, 0);
-            assert_eq!(machine.paula.interrupts.intreq & 0x1002, 0);
+            assert!(!machine.memory_bus.paula.dma_active);
+            assert_eq!(machine.memory_bus.agnus.dskpt, 0);
+            assert_eq!(machine.memory_bus.paula.interrupts.intreq & 0x1002, 0);
         }
-        assert_eq!(machine.paula.disk.buffered_words(), 0);
+        assert_eq!(machine.memory_bus.paula.disk.buffered_words(), 0);
         let drive = &machine.floppy.drive(0);
         assert!(drive.connected && drive.disk_inserted && drive.write_protected);
         assert!(!drive.motor_on && !drive.selected && !drive.is_ready());
@@ -1016,7 +1038,7 @@ fn full_snapshots_keep_all_track_wire_tags_and_resume_the_exact_pulses_and_dma()
 
         // The second sync ends at bit 64 and DMA counts that as word one.
         // Match the Agnus phase of word 12 for the received 13-word sequence.
-        original.agnus.hpos = if declared == 0 || written {
+        original.memory_bus.agnus.hpos = if declared == 0 || written {
             sector_dma_phase(standard, 120, 64 + 11 * 16)
         } else {
             120
@@ -1024,15 +1046,15 @@ fn full_snapshots_keep_all_track_wire_tags_and_resume_the_exact_pulses_and_dma()
         start_dma(&mut original, 0x2000, 0x8000 | 13, 0x4489);
         for _ in 0..1_200 {
             original.step_cck();
-            if original.agnus.dskpt == 0x2006 {
+            if original.memory_bus.agnus.dskpt == 0x2006 {
                 break;
             }
         }
         assert_eq!(
-            original.agnus.dskpt, 0x2006,
+            original.memory_bus.agnus.dskpt, 0x2006,
             "{declared} raw bits, written={written}"
         );
-        assert!(original.paula.dma_active);
+        assert!(original.memory_bus.paula.dma_active);
         let mut receiving = A500Machine::new(config::A500Config::default());
         let serialized = serde_json::to_vec(&original.save_state()).unwrap();
         receiving.load_owned_state(serde_json::from_slice(&serialized).unwrap());

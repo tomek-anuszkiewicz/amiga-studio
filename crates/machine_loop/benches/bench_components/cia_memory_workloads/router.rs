@@ -1,14 +1,8 @@
 use super::super::measurement::{measure, Options, Report, Workload};
 use super::{extend_digest, RamImage, DIGEST_START, GUARD, GUARD_BYTES};
-use agnus::Agnus;
-use cia::Cia;
 use config::chip_ram::ChipRamAccess;
 use config::cpu_bus::{BusResult, CpuBus};
-use denise::{Denise, DeniseModel};
-use memory_bus::{build_cpu_bank_map, CpuBankMap, MemoryBus};
-use paula::Paula;
-use physical_memory::{A500Config, MemoryBank, PhysicalMemory, VideoStandard};
-use rtc::RtcMsm6242b;
+use memory_bus::{A500Config, BankKind, MachineBus, VideoStandard};
 use serde_json::{json, Value};
 
 pub(super) const READY: &str = "MEM-02-ready";
@@ -20,51 +14,14 @@ const WORDS: usize = 1023;
 const OPERATIONS_PER_WORD: usize = 7;
 const INITIAL_WORD: u16 = u16::from_be_bytes([GUARD, GUARD]);
 
-struct Motherboard {
-    memory: PhysicalMemory,
-    banks: CpuBankMap,
-    agnus: Agnus,
-    denise: Denise,
-    paula: Paula,
-    cia_a: Cia,
-    cia_b: Cia,
-    rtc: RtcMsm6242b,
-}
-
-impl Motherboard {
-    fn prepare(image: &RamImage) -> Result<Self, String> {
-        let config = A500Config::bare_512k(VideoStandard::Pal);
-        let mut memory = PhysicalMemory::from_config(config.clone());
-        memory.map_chip_ram_to_low_memory();
-        image.initialize(&mut memory)?;
-        let banks = build_cpu_bank_map(&memory);
-        if banks[START >> 16].kind != MemoryBank::ChipRam {
-            return Err("the CPU router workload requires Chip RAM in bank $01".to_owned());
-        }
-        Ok(Self {
-            memory,
-            banks,
-            agnus: Agnus::new(config.agnus_model()),
-            denise: Denise::new(DeniseModel::Ocs8362),
-            paula: Paula::new(VideoStandard::Pal),
-            cia_a: Cia::new(),
-            cia_b: Cia::new(),
-            rtc: RtcMsm6242b::new(config.rtc()),
-        })
+fn prepare(image: &RamImage) -> Result<MachineBus, String> {
+    let mut board = MachineBus::new(A500Config::bare_512k(VideoStandard::Pal));
+    board.set_boot_overlay(false);
+    image.initialize(&mut board.memory)?;
+    if board.banks[START >> 16].kind != BankKind::ChipRam {
+        return Err("the CPU router workload requires Chip RAM in bank $01".to_owned());
     }
-
-    fn router(&mut self) -> MemoryBus<'_> {
-        MemoryBus {
-            mem: &mut self.memory,
-            banks: &mut self.banks,
-            agnus: &mut self.agnus,
-            denise: &mut self.denise,
-            paula: &mut self.paula,
-            cia_a: &mut self.cia_a,
-            cia_b: &mut self.cia_b,
-            rtc: &mut self.rtc,
-        }
-    }
+    Ok(board)
 }
 
 enum Access {
@@ -75,7 +32,7 @@ enum Access {
 }
 
 impl Access {
-    fn attempt(&self, bus: &mut MemoryBus<'_>) -> BusResult<Option<u16>> {
+    fn attempt(&self, bus: &mut MachineBus) -> BusResult<Option<u16>> {
         let value = match *self {
             Self::ReadByte(address) => match bus.read_byte(address) {
                 BusResult::Ready(byte) => Some(u16::from(byte)),
@@ -199,17 +156,16 @@ impl Work {
 }
 
 fn transfer(
-    board: &mut Motherboard,
+    bus: &mut MachineBus,
     transactions: &[Transaction],
     contention: bool,
     mut observe: impl FnMut(
-        &mut MemoryBus<'_>,
+        &mut MachineBus,
         usize,
         &Transaction,
         BusResult<Option<u16>>,
     ) -> Result<(), String>,
 ) -> Result<Work, String> {
-    let mut bus = board.router();
     let mut work = Work {
         reads: 0,
         writes: 0,
@@ -220,8 +176,8 @@ fn transfer(
         let denials = transaction.denials * usize::from(contention);
         for attempt in 0..=denials {
             let blocked = attempt < denials;
-            bus.mem.chip_ram_blocked = blocked;
-            let result = transaction.access.attempt(&mut bus);
+            bus.memory.chip_ram_blocked = blocked;
+            let result = transaction.access.attempt(bus);
             match (blocked, result) {
                 (true, BusResult::WaitState) => work.waits += 1,
                 (false, BusResult::Ready(Some(value))) => {
@@ -236,14 +192,14 @@ fn transfer(
                     ));
                 }
             }
-            observe(&mut bus, work.attempts(), transaction, result)?;
+            observe(bus, work.attempts(), transaction, result)?;
         }
     }
     Ok(work)
 }
 
 fn verify_attempt(
-    bus: &mut MemoryBus<'_>,
+    bus: &mut MachineBus,
     cck: usize,
     transaction: &Transaction,
     result: BusResult<Option<u16>>,
@@ -255,7 +211,7 @@ fn verify_attempt(
     } else {
         transaction.after
     };
-    if bus.mem.read_chip_word_debug(transaction.word_address) != expected_word
+    if bus.memory.read_chip_word_debug(transaction.word_address) != expected_word
         || bus.agnus.dma.cpu_request_pending != waiting
         || bus.agnus.dma.cpu_starvation_counter != expected_request
     {
@@ -268,7 +224,7 @@ fn verify_attempt(
         BusResult::WaitState => {
             // A denied CPU operation leaves the physical slot available to DMA.
             let guard_address = (START - GUARD_BYTES) as u32;
-            if bus.mem.chip_ram_for_dma().read_chip_word(guard_address) != INITIAL_WORD {
+            if bus.memory.chip_ram_for_dma().read_chip_word(guard_address) != INITIAL_WORD {
                 return Err(format!("DMA read of the guard failed at CCK {cck}"));
             }
         }
@@ -280,7 +236,7 @@ fn verify_attempt(
 pub(super) fn run(options: &Options, contention: bool) -> Result<Report, String> {
     let mut image = RamImage::new(START, 2 * WORDS);
     let transactions = script(&mut image);
-    let mut replay = Motherboard::prepare(&image)?;
+    let mut replay = prepare(&image)?;
     let replay_end = transfer(&mut replay, &transactions, contention, verify_attempt)?;
     image.verify(&replay.memory)?;
 
@@ -313,7 +269,7 @@ pub(super) fn run(options: &Options, contention: bool) -> Result<Report, String>
             unit: "completed_transfer",
             expected: expected.clone(),
         },
-        || Motherboard::prepare(&image),
+        || prepare(&image),
         |board| transfer(board, &transactions, contention, |_, _, _, _| Ok(())),
         |board, work| {
             image.verify(&board.memory)?;

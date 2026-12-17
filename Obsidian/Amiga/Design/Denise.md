@@ -137,7 +137,7 @@ palette, bitplane data and sprite latches with **1 CCK Pipeline** timing.
 Accepted address strobes act immediately, with no queue entry. CPU and DMA
 BPLxDAT writes use the same private operation to apply a latch value.
 Committing BPL1DAT transfers the holding latches and arms serialization.
-[MemoryBus](MemoryBus.md#custom-registers-and-specialized-chips) defines the common issue boundary. The fixed 64-entry queue can
+[MachineBus](MemoryBus.md#custom-registers-and-specialized-chips) defines the common issue boundary. The fixed 64-entry queue can
 hold more than the CPU/Copper writes and one bitplane DMA word per CCK that
 can arrive during its one-CCK delay. Denise applies each due event once.
 Shifter movement and port input sampling remain separate operations.

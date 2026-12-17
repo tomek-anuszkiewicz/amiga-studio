@@ -120,8 +120,8 @@ fn frame_step_and_pause_stop_at_the_first_receiver_completion() {
         let mut session = session(standard);
         session.control().step_cck();
         let mut expected = session.machine.clone();
-        let initial_frame = expected.denise.frame_builder.frame_number;
-        while expected.denise.frame_builder.frame_number == initial_frame {
+        let initial_frame = expected.memory_bus.denise.frame_builder.frame_number;
+        while expected.memory_bus.denise.frame_builder.frame_number == initial_frame {
             expected.step_cck();
             assert!(expected.cck < 2 * MAX_FRAME_SLICE_CCK as u64);
         }
@@ -129,7 +129,7 @@ fn frame_step_and_pause_stop_at_the_first_receiver_completion() {
         session.toggle_run();
         session.control().run_slice(17);
         assert_eq!(
-            session.machine.denise.frame_builder.frame_number,
+            session.machine.memory_bus.denise.frame_builder.frame_number,
             initial_frame
         );
         session.toggle_run();
@@ -140,16 +140,30 @@ fn frame_step_and_pause_stop_at_the_first_receiver_completion() {
         assert_eq!(session.machine.cck, expected.cck);
         assert_eq!(session.machine.cpu.state, expected.cpu.state);
         assert_eq!(
-            session.machine.denise.frame_builder,
-            expected.denise.frame_builder
+            session.machine.memory_bus.denise.frame_builder,
+            expected.memory_bus.denise.frame_builder
         );
 
         // A boundary snapshot restores the actual receiver completion CCK.
         session.quick_save();
         session.control().step_cck();
-        assert!(!session.machine.denise.frame_cursor.field_finished);
+        assert!(
+            !session
+                .machine
+                .memory_bus
+                .denise
+                .frame_cursor
+                .field_finished
+        );
         session.quick_load().unwrap();
-        assert!(session.machine.denise.frame_cursor.field_finished);
+        assert!(
+            session
+                .machine
+                .memory_bus
+                .denise
+                .frame_cursor
+                .field_finished
+        );
         assert_eq!(session.machine.cck, expected.cck);
 
         // Run then Pause between fields must not execute an additional field.
@@ -163,7 +177,7 @@ fn frame_step_and_pause_stop_at_the_first_receiver_completion() {
         session.control().run_slice(MAX_FRAME_SLICE_CCK);
         assert!(!session.machine.running);
         assert_eq!(
-            session.machine.denise.frame_builder.frame_number,
+            session.machine.memory_bus.denise.frame_builder.frame_number,
             initial_frame + 2
         );
     }
@@ -174,7 +188,7 @@ fn game_yields_and_pauses_on_both_retiring_and_unfinished_field_ticks() {
     for standard in [VideoStandard::Pal, VideoStandard::Ntsc] {
         let start = session(standard);
         let mut receiver = start.machine.clone();
-        while !receiver.denise.frame_cursor.field_finished {
+        while !receiver.memory_bus.denise.frame_cursor.field_finished {
             receiver.step_cck();
             assert!(receiver.cck <= MAX_FRAME_SLICE_CCK as u64);
         }
@@ -193,7 +207,7 @@ fn game_yields_and_pauses_on_both_retiring_and_unfinished_field_ticks() {
             let retiring = loop {
                 let retired = expected.step_cck();
                 count += u64::from(retired);
-                if expected.denise.frame_cursor.field_finished {
+                if expected.memory_bus.denise.frame_cursor.field_finished {
                     break retired;
                 }
             };
@@ -236,7 +250,7 @@ fn game_yields_and_pauses_on_both_retiring_and_unfinished_field_ticks() {
 fn guest_reset_yields_only_when_it_changes_the_starting_field_number() {
     for initial_field in [0, 1] {
         let mut initial = session(VideoStandard::Pal);
-        while initial.machine.denise.frame_builder.frame_number < initial_field {
+        while initial.machine.memory_bus.denise.frame_builder.frame_number < initial_field {
             initial.machine.step_cck();
             assert!(initial.machine.cck <= MAX_FRAME_SLICE_CCK as u64);
         }
@@ -269,14 +283,18 @@ fn guest_reset_yields_only_when_it_changes_the_starting_field_number() {
                 assert_eq!(actual.machine.cck, reference.cck);
                 assert_eq!(actual.machine.cpu.state, reference.cpu.state);
                 assert_eq!(actual.machine.disk_activity_generation, generation + 1);
-                assert_eq!(actual.machine.denise.frame_builder.frame_number, 0);
+                assert_eq!(
+                    actual.machine.memory_bus.denise.frame_builder.frame_number,
+                    0
+                );
                 assert!(actual
                     .machine
+                    .memory_bus
                     .denise
                     .frame_builder
                     .completed_field
                     .is_none());
-                assert!(!actual.machine.denise.frame_cursor.field_finished);
+                assert!(!actual.machine.memory_bus.denise.frame_cursor.field_finished);
                 assert_eq!(actual.machine.running, initial_field == 0 || !pause);
                 assert_eq!(actual.pause_pending(), initial_field == 0 && pause);
             }
@@ -306,10 +324,10 @@ fn newly_halted_cpu_stops_on_the_same_clock_as_a_receiver_or_line_boundary() {
         let mut initial = session(VideoStandard::Pal);
         let mut receiver = initial.machine.clone();
         loop {
-            let end_line = receiver.agnus.next_cck_rolls_line();
+            let end_line = receiver.memory_bus.agnus.next_cck_rolls_line();
             receiver.step_cck();
             let boundary = if field {
-                receiver.denise.frame_cursor.field_finished
+                receiver.memory_bus.denise.frame_cursor.field_finished
             } else {
                 end_line
             };
@@ -332,7 +350,10 @@ fn newly_halted_cpu_stops_on_the_same_clock_as_a_receiver_or_line_boundary() {
             assert!(!actual.machine.running);
             assert_eq!(actual.machine.instructions, 0);
             assert_eq!(actual.machine.cck, receiver.cck);
-            assert_eq!(actual.machine.denise.frame_cursor.field_finished, field);
+            assert_eq!(
+                actual.machine.memory_bus.denise.frame_cursor.field_finished,
+                field
+            );
             actual.machine.run();
             run(&mut actual, studio, 100);
             assert_eq!(actual.machine.cck, receiver.cck);
@@ -364,7 +385,10 @@ fn partial_instruction_resumes_once_and_breakpoint_precedes_frame_completion() {
     assert_eq!(session.studio.instructions_executed, 1);
     assert_eq!(session.studio.debugger.trace.len(), 0);
     assert_eq!(session.studio.temporal.len(), 0);
-    assert_eq!(session.machine.denise.frame_builder.frame_number, 0);
+    assert_eq!(
+        session.machine.memory_bus.denise.frame_builder.frame_number,
+        0
+    );
 
     session.control().step_frame();
     let cck = session.machine.cck;
@@ -384,7 +408,10 @@ fn cpu_stop_allows_frame_steps_but_halt_and_reset_cancel_them() {
     assert!(session.machine.cpu.state.is_stopped());
     assert!(!session.machine.running);
     assert!(!session.pause_pending());
-    assert_eq!(session.machine.denise.frame_builder.frame_number, 1);
+    assert_eq!(
+        session.machine.memory_bus.denise.frame_builder.frame_number,
+        1
+    );
     assert_eq!(session.studio.debugger.trace.len(), 1);
     session.machine.cpu.state.set_halted(true);
     let cck = session.machine.cck;
@@ -432,9 +459,9 @@ fn game_mode_bypasses_inspection_and_breakpoints_without_changing_emulation() {
     assert_eq!(session.machine.cpu.state, live_cpu);
     assert!(session.studio.temporal.scrub_cursor.is_none());
     let mut expected = session.machine.clone();
-    let initial_frame = expected.denise.frame_builder.frame_number;
+    let initial_frame = expected.memory_bus.denise.frame_builder.frame_number;
     let mut game_retirements = 0;
-    while expected.denise.frame_builder.frame_number == initial_frame {
+    while expected.memory_bus.denise.frame_builder.frame_number == initial_frame {
         game_retirements += u64::from(expected.step_cck());
     }
     session.machine.run();
@@ -485,14 +512,20 @@ fn cpu_stop_keeps_chip_clocks_running_until_user_pauses_at_a_field_boundary() {
         session.machine.request_pause();
         run(&mut session, studio_attached, MAX_FRAME_SLICE_CCK);
         assert!(!session.machine.running);
-        assert_eq!(session.machine.denise.frame_builder.frame_number, 1);
+        assert_eq!(
+            session.machine.memory_bus.denise.frame_builder.frame_number,
+            1
+        );
         assert!(session.machine.cpu.state.is_stopped());
 
         // Run must also resume the machine when its CPU was already stopped.
         session.machine.run();
         run(&mut session, studio_attached, MAX_FRAME_SLICE_CCK);
         assert!(session.machine.running);
-        assert_eq!(session.machine.denise.frame_builder.frame_number, 2);
+        assert_eq!(
+            session.machine.memory_bus.denise.frame_builder.frame_number,
+            2
+        );
         assert!(session.machine.cpu.state.is_stopped());
         assert_eq!(session.studio.debugger.trace.len(), 0);
         assert_eq!(session.studio.temporal.len(), 0);
@@ -531,12 +564,12 @@ fn stopped_cpu_wakes_from_cia_timer_and_breakpoints_resume_with_execution() {
         .unwrap();
     session
         .machine
-        .memory_bus()
+        .memory_bus
         .write_custom_word(custom_reg::paula::REGISTER_INTENA, 0xc008);
-    session.machine.cia_a.set_talo(40);
-    session.machine.cia_a.set_tahi(0);
-    session.machine.cia_a.set_icr(0x81);
-    session.machine.cia_a.set_cra(0x09);
+    session.machine.memory_bus.cia_a.set_talo(40);
+    session.machine.memory_bus.cia_a.set_tahi(0);
+    session.machine.memory_bus.cia_a.set_icr(0x81);
+    session.machine.memory_bus.cia_a.set_cra(0x09);
     session
         .studio
         .debugger
@@ -559,7 +592,10 @@ fn stopped_cpu_wakes_from_cia_timer_and_breakpoints_resume_with_execution() {
     assert_eq!(session.machine.cpu.state.instruction_pc(), 0x2000);
     assert_eq!(session.machine.cpu.state.d_long(0), 0);
     assert_eq!(session.studio.debugger.trace.len(), 0);
-    assert_ne!(session.machine.paula.interrupts.intreq & 0x0008, 0);
+    assert_ne!(
+        session.machine.memory_bus.paula.interrupts.intreq & 0x0008,
+        0
+    );
 
     session
         .studio
@@ -668,7 +704,10 @@ fn returning_from_game_defers_breakpoints_and_inspection_until_pause_completes()
     assert!(session.studio.temporal.is_empty());
     session.machine.run_slice(MAX_FRAME_SLICE_CCK);
     assert!(!session.machine.running);
-    assert_eq!(session.machine.denise.frame_builder.frame_number, 1);
+    assert_eq!(
+        session.machine.memory_bus.denise.frame_builder.frame_number,
+        1
+    );
     assert_eq!(session.studio.debugger.current_cck, 0);
     session.control().synchronize_inspection();
     assert_eq!(session.studio.debugger.current_cck, session.machine.cck);
@@ -679,7 +718,10 @@ fn returning_from_game_defers_breakpoints_and_inspection_until_pause_completes()
     session.toggle_run();
     session.control().run_slice(MAX_FRAME_SLICE_CCK);
     assert!(!session.machine.running);
-    assert_eq!(session.machine.denise.frame_builder.frame_number, 1);
+    assert_eq!(
+        session.machine.memory_bus.denise.frame_builder.frame_number,
+        1
+    );
 }
 
 #[test]
@@ -783,8 +825,8 @@ fn line_step_stops_at_exact_pal_and_alternating_ntsc_boundaries() {
                 assert!(studio.machine.cck <= boundary);
             }
             assert_eq!(studio.machine.cck, boundary);
-            assert_eq!(studio.machine.agnus.hpos, 0);
-            assert_eq!(studio.machine.agnus.vpos, index as u16 + 1);
+            assert_eq!(studio.machine.memory_bus.agnus.hpos, 0);
+            assert_eq!(studio.machine.memory_bus.agnus.vpos, index as u16 + 1);
             assert_eq!(studio.studio.debugger.current_cck, boundary);
         }
         assert!(!studio.studio.debugger.trace.is_empty());
@@ -798,15 +840,15 @@ fn vertical_write_does_not_finish_line_step_and_breakpoint_or_halt_can() {
     studio.machine.step_cycles(13);
     assert!(studio
         .machine
-        .memory_bus()
+        .memory_bus
         .write_custom_word(custom_reg::agnus::REGISTER_VPOSW, 1));
     studio.control().step_line();
     studio.control().run_slice(19);
-    assert_eq!(studio.machine.agnus.vpos, 256);
+    assert_eq!(studio.machine.memory_bus.agnus.vpos, 256);
     assert!(studio.machine.running);
     studio.control().run_slice(227);
     assert_eq!(studio.machine.cck, 227);
-    assert_eq!(studio.machine.agnus.vpos, 257);
+    assert_eq!(studio.machine.memory_bus.agnus.vpos, 257);
     assert!(!studio.machine.running);
 
     let mut studio = session(VideoStandard::Pal);

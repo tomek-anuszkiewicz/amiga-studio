@@ -3,10 +3,10 @@
 mod common;
 use common::{retire_to, run_instruction, Access, RecordingBus};
 use cpu::Cpu;
-use physical_memory::PhysicalMemory;
+use memory_bus::MemoryState;
 
-fn fixture(opcode: u16, sr: u16) -> (Cpu, PhysicalMemory) {
-    let mut memory = PhysicalMemory::new();
+fn fixture(opcode: u16, sr: u16) -> (Cpu, MemoryState) {
+    let mut memory = MemoryState::new();
     memory.map_chip_ram_to_low_memory();
     for vector in [3, 4, 8, 9, 10, 11, 28, 32] {
         memory.write_word_debug(vector * 4, 0);
@@ -351,7 +351,7 @@ fn rte_enables_trace_for_the_following_instruction() {
 
 #[test]
 fn test_unaligned_address_error() {
-    let mut bus = PhysicalMemory::new();
+    let mut bus = MemoryState::new();
     bus.map_chip_ram_to_low_memory();
 
     // Set Exception Vector 3 (Address Error, $00000C) to handler at 0x002000
@@ -414,7 +414,7 @@ fn test_unaligned_address_error() {
 
 #[test]
 fn test_instruction_unaligned_read_address_error() {
-    let mut bus = PhysicalMemory::new();
+    let mut bus = MemoryState::new();
     bus.map_chip_ram_to_low_memory();
 
     // Set Exception Vector 3 (Address Error, $00000C) to handler at 0x002000

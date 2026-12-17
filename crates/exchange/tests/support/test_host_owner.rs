@@ -110,7 +110,8 @@ fn targeted_owner_reads_preserve_machine_state_and_reject_obsolete_generations()
     let mut source = session();
     source
         .machine
-        .physical_memory
+        .memory_bus
+        .memory
         .write_word_debug(address, 0xcafe);
     source.machine.cpu.state.set_d_long(0, 0x1234_5678);
     source.machine.keyboard.key_down(0x20);
@@ -205,7 +206,8 @@ fn targeted_owner_reads_preserve_machine_state_and_reject_obsolete_generations()
     checkpoint.machine.cpu.state.set_d_long(0, 0xa1b2_c3d4);
     checkpoint
         .machine
-        .physical_memory
+        .memory_bus
+        .memory
         .write_word_debug(address, 0xbeef);
     let restored = owner.execute(request(
         10,
@@ -349,7 +351,7 @@ fn a_rejected_memory_edit_keeps_the_previous_image_during_an_unfinished_field() 
 fn guest_reset_changes_generation_without_publishing_a_completed_field() {
     for previous_field in [0, 1] {
         let mut source = session();
-        while source.machine.denise.frame_builder.frame_number < previous_field {
+        while source.machine.memory_bus.denise.frame_builder.frame_number < previous_field {
             source.machine.step_cck();
             assert!(source.machine.cck < 72_000);
         }
@@ -488,14 +490,14 @@ fn machine_owner_finishes_fields_pause_and_shutdown_during_an_older_read() {
 #[test]
 fn stepping_one_interlaced_field_and_editing_while_paused_show_the_exact_machine_image() {
     let mut source = session();
-    assert!(source.machine.memory_bus().write_custom_word(
+    assert!(source.machine.memory_bus.write_custom_word(
         config::custom_reg::denise::REGISTER_BPLCON0,
         config::mask::bplcon0::BIT_LACE
     ));
-    source.machine.denise.color[0] = 0xf24;
+    source.machine.memory_bus.denise.color[0] = 0xf24;
     let mut expected = source.machine.clone();
-    let initial = expected.denise.frame_builder.frame_number;
-    while expected.denise.frame_builder.frame_number == initial {
+    let initial = expected.memory_bus.denise.frame_builder.frame_number;
+    while expected.memory_bus.denise.frame_builder.frame_number == initial {
         expected.step_cck();
     }
     let mut owner = MachineOwner::from_debugger(*source, ViewMode::Developer);
@@ -533,7 +535,12 @@ fn stepping_one_interlaced_field_and_editing_while_paused_show_the_exact_machine
             .try_consume(1, |info, pixels| {
                 assert_eq!(
                     pixels,
-                    expected.denise.frame_builder.frame_buffer().as_ref()
+                    expected
+                        .memory_bus
+                        .denise
+                        .frame_builder
+                        .frame_buffer()
+                        .as_ref()
                 );
                 (info.cck, info.complete, info.interlaced, info.field_number)
             })
@@ -564,7 +571,12 @@ fn stepping_one_interlaced_field_and_editing_while_paused_show_the_exact_machine
             .try_consume(1, |info, pixels| {
                 assert_eq!(
                     pixels,
-                    expected.denise.frame_builder.frame_buffer().as_ref()
+                    expected
+                        .memory_bus
+                        .denise
+                        .frame_builder
+                        .frame_buffer()
+                        .as_ref()
                 );
                 (info.cck, info.complete)
             })
@@ -586,7 +598,7 @@ fn continuous_run_delivers_fresh_paula_samples_and_steps_are_silent() {
     for (offset, word) in [(6, 300), (8, 64), (10, 0x4080)] {
         assert!(source
             .machine
-            .memory_bus()
+            .memory_bus
             .write_custom_word(0xa0 + offset, word));
     }
     let mut expected = source.machine.clone();
@@ -705,7 +717,7 @@ fn continuous_run_delivers_fresh_paula_samples_and_steps_are_silent() {
     advance(&mut owner);
     assert_eq!(owner.status().cck, game.cck);
     expected.step_cycles(game.cck - expected.cck);
-    assert!(expected.denise.frame_cursor.field_finished);
+    assert!(expected.memory_bus.denise.frame_cursor.field_finished);
     expected.discard_audio_samples();
     command(&mut owner, HostCommand::Run);
     assert!(owner.status().gameplay_enabled());
@@ -756,7 +768,7 @@ fn head_moves_survive_partial_fields_a_rejected_load_and_an_undisplayed_interlac
             .set_connections([true, true, false, false])
             .unwrap();
         if interlaced {
-            assert!(source.machine.memory_bus().write_custom_word(
+            assert!(source.machine.memory_bus.write_custom_word(
                 config::custom_reg::denise::REGISTER_BPLCON0,
                 config::mask::bplcon0::BIT_LACE,
             ));

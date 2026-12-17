@@ -6,7 +6,7 @@
 mod common;
 
 use common::MachineHarness;
-use machine_loop::PhysicalMemory;
+use machine_loop::memory_bus::MemoryState;
 
 const DISK: &[u8] = include_bytes!("../fixtures/mixed_load_fps.adf");
 const EXEC: u32 = 0x3000;
@@ -27,7 +27,7 @@ enum Call {
     Free,
 }
 
-fn read_long(memory: &PhysicalMemory, address: u32) -> u32 {
+fn read_long(memory: &MemoryState, address: u32) -> u32 {
     (u32::from(memory.read_word_debug(address)) << 16)
         | u32::from(memory.read_word_debug(address + 2))
 }
@@ -35,7 +35,7 @@ fn read_long(memory: &PhysicalMemory, address: u32) -> u32 {
 fn run_loader(expected_calls: &[(Call, u32)], boot_result: u32) {
     let mut harness = MachineHarness::new();
     let machine = &mut harness.machine;
-    let memory = &mut machine.physical_memory;
+    let memory = &mut machine.memory_bus.memory;
     memory.write_bytes_debug(4, &EXEC.to_be_bytes()).unwrap();
     memory.write_bytes_debug(BOOT, &DISK[..1024]).unwrap();
     memory
@@ -68,7 +68,7 @@ fn run_loader(expected_calls: &[(Call, u32)], boot_result: u32) {
             }
             DO_IO => {
                 assert_eq!(request, REQUEST, "Exec must receive the firmware request");
-                let memory = &machine.physical_memory;
+                let memory = &machine.memory_bus.memory;
                 let length = read_long(memory, request + 36);
                 match memory.read_word_debug(request + 28) {
                     2 => {

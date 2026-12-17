@@ -109,16 +109,16 @@ fn prepare(work: Workload) -> Result<A500Machine, String> {
 }
 
 fn field(machine: &mut A500Machine) -> Result<(), String> {
-    let field_number = machine.denise.frame_builder.frame_number;
+    let field_number = machine.memory_bus.denise.frame_builder.frame_number;
     loop {
         machine.step_line();
-        while let Some(sample) = machine.paula.audio.pop_sample() {
+        while let Some(sample) = machine.memory_bus.paula.audio.pop_sample() {
             std::hint::black_box(sample);
         }
         if machine.cpu.state.is_halted() {
             return Err("The floppy guest CPU halted".into());
         }
-        if machine.denise.frame_builder.frame_number != field_number {
+        if machine.memory_bus.denise.frame_builder.frame_number != field_number {
             return Ok(());
         }
     }
@@ -127,16 +127,16 @@ fn field(machine: &mut A500Machine) -> Result<(), String> {
 fn observe(machine: &A500Machine) -> Observation {
     let drive = machine.floppy.drive(0);
     Observation {
-        field: machine.denise.frame_builder.frame_number,
-        guest: observe_guest(|address| machine.physical_memory.read_chip_word_debug(address)),
+        field: machine.memory_bus.denise.frame_builder.frame_number,
+        guest: observe_guest(|address| machine.memory_bus.memory.read_chip_word_debug(address)),
         ready: drive.selected && drive.is_ready(),
     }
 }
 
 fn static_title(machine: &A500Machine) -> Result<(), String> {
-    let pixels = machine.denise.frame_builder.frame_buffer();
+    let pixels = machine.memory_bus.denise.frame_builder.frame_buffer();
     let title_colors = [0xff111122, 0xffcceeff, 0xff113355];
-    if machine.agnus.dma.planecount() != 4
+    if machine.memory_bus.agnus.dma.planecount() != 4
         || !title_colors.iter().all(|color| pixels.contains(color))
     {
         return Err("The floppy title is absent from the completed four-plane PAL field".into());
@@ -168,10 +168,10 @@ fn angle(machine: &A500Machine) -> Result<[u64; 2], String> {
 }
 
 fn check_dma_off(machine: &A500Machine) -> Result<(), String> {
-    if machine.agnus.dma.dmacon & BIT_DSKEN != 0
-        || machine.paula.dma_enables & BIT_DSKEN != 0
-        || machine.paula.dma_active
-        || machine.paula.dma_armed
+    if machine.memory_bus.agnus.dma.dmacon & BIT_DSKEN != 0
+        || machine.memory_bus.paula.dma_enables & BIT_DSKEN != 0
+        || machine.memory_bus.paula.dma_active
+        || machine.memory_bus.paula.dma_armed
     {
         return Err("Disk DMA was enabled in an idle drive case".into());
     }
@@ -240,7 +240,7 @@ fn collect(machine: &mut A500Machine, writes: &mut Vec<MagneticRecordings>) {
 fn write_is_idle(machine: &A500Machine) -> bool {
     observe(machine).guest.write_idle
         && machine.floppy.pins.write_enable_high
-        && !machine.paula.pins.disk_write_enable
+        && !machine.memory_bus.paula.pins.disk_write_enable
 }
 
 fn verify_write(

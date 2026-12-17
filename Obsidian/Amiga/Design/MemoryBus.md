@@ -1,6 +1,6 @@
 ---
-title: "MemoryBus"
-aliases: ["Amiga 500 MemoryBus", "Motherboard Address Router"]
+title: "MachineBus"
+aliases: ["Amiga 500 MachineBus", "Motherboard Address Router"]
 tags: ["amiga", "design", "memory_bus", "physical_memory"]
 category: "Design"
 subsystem: "memory_bus"
@@ -11,24 +11,25 @@ related: ["[General Architecture.md](General%20Architecture.md)", "[Physical Mem
 tracked_paths:
   - "crates/memory_bus"
 ---
-# MemoryBus
+# MachineBus
 
 The M68000 requests a read or write through the address-bus interface
 ([`CpuBus`](../../../crates/config/src/cpu_bus.rs)).
-The motherboard router ([`MemoryBus`](../../../crates/memory_bus/src/memory_bus.rs))
+The motherboard router ([`MachineBus`](../../../crates/memory_bus/src/memory_bus.rs))
 uses a single table of handlers for RAM, ROM, custom registers, the CIAs
 and the RTC.
 
-The [machine](../../../crates/machine_loop/src/machine_loop.rs) owns the
-live bank table alongside the physical memory, clock and chips. The
-temporary router borrows the table and components for CPU access.
+The [machine](../../../crates/machine_loop/src/machine_loop.rs) owns the CPU
+and `MachineBus` as separate fields. The bus owns its bank table, RAM and ROM
+buffers, Agnus, Denise, Paula, the CIAs, and the RTC. The CPU borrows the bus
+through `CpuBus`. Agnus borrows only the Chip RAM buffer through `ChipRamAccess`.
 
 The bus interface tells the CPU whether an access completed or
 must wait. These outcomes are `BusResult::Ready(value)` and
-`BusResult::WaitState` in `CpuBus`. `PhysicalMemory` implements the same
+`BusResult::WaitState` in `CpuBus`. `MemoryState` implements the same
 interface so it can also serve direct accesses or test workloads.
 During normal emulator execution,
-`A500Machine::step_cck()` supplies `MemoryBus`. The CPU handles instruction
+`A500Machine::step_cck()` supplies `MachineBus`. The CPU handles instruction
 sequencing and address errors. The router only dispatches accesses. The
 machine loop advances time.
 
@@ -37,9 +38,8 @@ machine loop advances time.
 `A500Machine::step_cck()` increments its CCK counter and advances the other
 subsystems before the CPU. During that work, Agnus advances against Chip
 RAM and the machine copies `agnus.chip_ram_blocked` into
-`physical_memory.chip_ram_blocked`. The machine then creates `MemoryBus`
-from mutable references to physical memory, Agnus, Denise, Paula,
-CIA-A, CIA-B, and RTC, and passes it to `cpu.step_cck()`.
+the bus memory's contention flag. The machine then passes the owned
+`MachineBus` to `cpu.step_cck()`.
 
 A CPU access to Chip or Slow RAM therefore sees the contention state for that
 step. A `WaitState` keeps the CPU bus micro-step pending while the rest of the
@@ -83,7 +83,7 @@ Agnus selects the corresponding register. The emulator reproduces the
 resulting address routing and CPU wait state. It has no separate Gary
 component or motherboard latch state.
 
-For each transfer attempt, including the write phase of TAS, `MemoryBus`
+For each transfer attempt, including the write phase of TAS, `MachineBus`
 masks the address to 24 bits and selects one of the 256 entries using
 `address >> 16`. It calls the selected operation with the full address.
 The handler applies the storage offset, device lane rules and wait
@@ -102,8 +102,8 @@ the affected low entries before the next CPU phase.
 
 The map lists the emulator's implemented dispatch. Hardware address
 reservations have a separate scope. The preset bank assignments and installed storage
-come from the preset definitions in [`presets.rs`](../../../crates/physical_memory/src/presets.rs) and
-`PhysicalMemory::from_config()`.
+come from the preset definitions in [`presets.rs`](../../../crates/memory_bus/src/presets.rs) and
+`MemoryState::from_config()`.
 
 In physical memory, unmapped reads use [fixed open-bus values](Platform%20Quirks%20and%20Invariants%20Catalog.md#open-bus-and-opposite-direction-register-access).
 Byte reads return `OPEN_BUS_BYTE` (`$FF`), and word reads return
@@ -185,7 +185,7 @@ Installed RAM and RTC use their specified ranges. Additional
 
 CIA-A pin PA0 drives OVL. When a queued `PRA` or `DDRA` write commits
 on falling E, CIA-A reports a generic port change. In the same modeled
-phase, the machine routes the change through `MemoryBus::update_ciaa_overlay()`
+phase, the machine routes the change through `MachineBus::update_ciaa_overlay()`
 and derives the pin level from `(PRA | !DDRA) & $01`. An input pin is
 pulled high. An output pin drives the stored `PRA` bit. When OVL is high
 the router calls `map_kickstart_to_low_memory()`. When OVL is low it calls
@@ -201,12 +201,12 @@ and [Amiga Replacement Project Gary decoder](../../../ref_src/amiga_replacement_
 equations. These models support omitting an additional clocked stage. Neither
 source supplies a measurement of physical propagation time.
 
-`PhysicalMemory` switches banks `$00-$07` between ROM and Chip RAM
+`MemoryState` switches banks `$00-$07` between ROM and Chip RAM
 handlers. At construction and reset, it engages the ROM overlay so the
 CPU can read reset vectors from low memory. At both points, CIA-A pin PA0
 is an input pulled high, which matches the overlay setting. Cold reset
 clears RAM. Warm reset preserves it. Physical memory and the machine own
-storage mapping and resets. The temporary `MemoryBus` carries no persistent
+storage mapping and resets. The temporary `MachineBus` carries no persistent
 state for either.
 
 ### Custom registers and specialized chips
@@ -295,14 +295,14 @@ generation are separate operations from register-bus writes.
 Agnus owns DMA addressing and arbitration. The machine gives Agnus
 access to Chip RAM during its step, polls for a bitplane word to deliver
 to Denise, and handles the currently modeled floppy DMA transfer through
-physical memory. Denise and Paula hold no `PhysicalMemory` reference.
+physical memory. Denise and Paula hold no `MemoryState` reference.
 [Agnus](Agnus.md)
 
 The machine passes a pending Copper write through
 `self.memory_bus().write_custom_word(reg, val)`. Copper and
 CPU writes therefore use the same register dispatch. For other cross-chip
 signals and DMA data movement, the machine coordinates the transfer
-without going through general CPU address reads in `MemoryBus`.
+without going through general CPU address reads in `MachineBus`.
 
 #### Owner delivery and functional reconstruction
 
@@ -357,7 +357,7 @@ Inspection paths bypass CPU timing. `read_word_debug()` uses
 side-effect-free custom and CIA reads or physical-memory debug reads
 without CPU wait states. The RTC debug word path currently calls
 the ordinary RTC read method, which is read-only. The debugger and test
-fixtures inject bytes through `PhysicalMemory::write_bytes_debug()`.
+fixtures inject bytes through `MemoryState::write_bytes_debug()`.
 
 ## References
 
@@ -367,9 +367,9 @@ fixtures inject bytes through `PhysicalMemory::write_bytes_debug()`.
 - [`custom_registers.rs`](../../../crates/memory_bus/src/custom_registers.rs): Routes live and debug custom-register reads and queued writes, including transfers shared by multiple chips.
 - [`cia_registers.rs`](../../../crates/memory_bus/src/cia_registers.rs): Routes CIA register access and applies committed CIA-A overlay output.
 - [`cpu_bus.rs`](../../../crates/config/src/cpu_bus.rs): Defines the access protocol and ready/wait result consumed by the CPU.
-- [`physical_memory.rs`](../../../crates/physical_memory/src/physical_memory.rs): Owns buffers, overlay, contention flag, reset behavior, and the bank-handler entry points.
+- [`memory_state.rs`](../../../crates/memory_bus/src/memory_state.rs): Owns buffers, overlay, contention flag, reset behavior, and the bank-handler entry points.
 - [Physical Memory.md](Physical%20Memory.md): Specifies the installed bank map, storage operations, boot overlay, and direct DMA access used by the router.
-- [`banks.rs`](../../../crates/memory_bus/src/banks.rs) binds live bank operations. [`presets.rs`](../../../crates/physical_memory/src/presets.rs) defines the installed bank ranges.
+- [`banks.rs`](../../../crates/memory_bus/src/banks.rs) binds live bank operations. [`presets.rs`](../../../crates/memory_bus/src/presets.rs) defines the installed bank ranges.
 - [`machine_loop.rs`](../../../crates/machine_loop/src/machine_loop.rs): Shows when the router is constructed and how DMA, contention, chip signals, and CPU steps meet.
 - [`test_memory_bus_routing.rs`](../../../crates/memory_bus/tests/test_memory_bus_routing.rs) and [`test_register_wiring.rs`](../../../crates/memory_bus/tests/test_register_wiring.rs): Exercise production router wiring, overlay changes, lane decoding, and register behavior.
 - [Machine Loop.md](Machine%20Loop.md) and [DMA.md](DMA.md): Specify the coordinator sequence and Agnus-controlled DMA scheduling beyond the router's scope.

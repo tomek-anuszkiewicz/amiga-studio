@@ -3,11 +3,11 @@
 mod common;
 use common::{run_instruction, Access, RecordingBus};
 use cpu::Cpu;
-use physical_memory::PhysicalMemory;
+use memory_bus::MemoryState;
 
 #[test]
 fn reset_pin_is_asserted_for_124_clocks() {
-    let mut bus = PhysicalMemory::new();
+    let mut bus = MemoryState::new();
     bus.map_chip_ram_to_low_memory();
     bus.write_word_debug(0x1000, 0x4e70);
     bus.write_word_debug(0x1002, 0x4e71);
@@ -35,7 +35,7 @@ fn privileged_system_instructions_reject_user_mode_before_operand_access() {
         0x46d0, 0x4e60, 0x4e68, 0x027c, 0x007c, 0x0a7c, 0x4e72, 0x4e70,
     ] {
         for waits in [0, 1, 3] {
-            let mut memory = PhysicalMemory::new();
+            let mut memory = MemoryState::new();
             memory.map_chip_ram_to_low_memory();
             memory.write_word_debug(0x20, 0);
             memory.write_word_debug(0x22, 0x2000);
@@ -81,7 +81,7 @@ fn stop_retires_at_four_clocks_without_bus_access_and_selects_the_loaded_stack()
         cpu.state.set_instruction_pc(0x1000);
         cpu.state.set_ir(0x4e72);
         cpu.state.set_prefetch(sr);
-        let mut bus = RecordingBus::new(PhysicalMemory::new(), vec![]);
+        let mut bus = RecordingBus::new(MemoryState::new(), vec![]);
         assert!(!cpu.step_cck(&mut bus));
         assert!(!cpu.state.is_stopped());
         assert!(cpu.step_cck(&mut bus));
@@ -102,7 +102,7 @@ fn stop_retires_at_four_clocks_without_bus_access_and_selects_the_loaded_stack()
 #[test]
 fn reset_releases_output_before_a_stalled_prefetch() {
     for waits in [0, 1, 3] {
-        let mut memory = PhysicalMemory::new();
+        let mut memory = MemoryState::new();
         memory.map_chip_ram_to_low_memory();
         memory.write_word_debug(0x1004, 0x4e75);
         let mut cpu = Cpu::new();
@@ -138,7 +138,7 @@ fn user_status_operations_preserve_system_byte_and_stack_bank() {
             cpu.state.set_instruction_pc(0x1000);
             cpu.state.set_ir(opcode);
             cpu.state.set_prefetch(immediate);
-            let mut memory = PhysicalMemory::new();
+            let mut memory = MemoryState::new();
             memory.map_chip_ram_to_low_memory();
             memory.write_word_debug(0x1002, immediate);
             memory.write_word_debug(0x1004, 0x4e71);

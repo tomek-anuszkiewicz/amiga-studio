@@ -105,7 +105,7 @@ does not measure electrical pin edges or independently observe function-code
 or byte-strobe pins. The callbacks also cannot establish uninterrupted bus
 ownership during TAS. The runner parses function codes from JSON and has no
 observed signal to compare them with. SingleStep does not exercise production
-MemoryBus arbitration or independently establish that production memory
+MachineBus arbitration or independently establish that production memory
 commits writes.
 
 ## 3. Where and how we run it
@@ -149,11 +149,11 @@ The results cover only the selected JSON mutations and instruction paths.
 ### Ordinary CPU Wait-State Tests
 
 The [CPU wait-state tests](../../../../crates/cpu/tests/test_cpu_bus_cycles.rs) use a
-fixture backed by `PhysicalMemory`. The fixture refuses selected transfers so
+fixture backed by `MemoryState`. The fixture refuses selected transfers so
 the tests can check that the CPU retries before advancing the active step.
 Reads wait in CCK1 and writes in CCK2. Each refusal adds two CPU clocks. The
 tests cover selected instructions and transfer patterns with controlled
-refusals. SingleStep provides reference-vector coverage, and MemoryBus
+refusals. SingleStep provides reference-vector coverage, and MachineBus
 integration tests exercise the production memory path separately.
 
 Run the ordinary CPU crate tests to execute the wait-state checks.
@@ -210,7 +210,7 @@ measuring generated instruction workloads.
 SingleStep covers a broad set of software-generated CPU cases with exact
 final-state and timed bus-callback comparisons. Mutation tests check that the
 comparator detects selected failures. Ordinary CPU tests use controlled
-fixtures to check waiting and memory interactions. MemoryBus integration tests
+fixtures to check waiting and memory interactions. MachineBus integration tests
 exercise the production memory path. A passing result establishes only what
 the tests in that run observed and asserted.
 

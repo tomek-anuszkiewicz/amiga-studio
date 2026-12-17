@@ -10,7 +10,6 @@ serde_json = { workspace = true, features = ["std"] }
 
 cpu = { workspace = true }
 disassembler = { workspace = true }
-physical_memory = { workspace = true }
 memory_bus = { workspace = true }
 agnus = { workspace = true }
 denise = { workspace = true }

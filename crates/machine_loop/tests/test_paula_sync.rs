@@ -30,38 +30,38 @@ fn every_sync_address_reaches_paula_after_capture_and_survives_a_snapshot() {
                 continue; // OCS PAL has no alternating long-line strobe.
             }
             let mut machine = idle(standard);
-            machine.agnus.vpos = line;
-            machine.agnus.hpos = source_hpos - 1;
-            machine.agnus.lol = address == 0x03e;
-            machine.paula.sync.cck_since_horizontal = 20;
-            assert!(machine.paula.set_intena(0xc020));
+            machine.memory_bus.agnus.vpos = line;
+            machine.memory_bus.agnus.hpos = source_hpos - 1;
+            machine.memory_bus.agnus.lol = address == 0x03e;
+            machine.memory_bus.paula.sync.cck_since_horizontal = 20;
+            assert!(machine.memory_bus.paula.set_intena(0xc020));
             machine.step_cck();
-            assert_eq!(machine.agnus.pins.rga_strobe, Some(address));
+            assert_eq!(machine.memory_bus.agnus.pins.rga_strobe, Some(address));
             assert_eq!(
-                machine.paula.pins.incoming.unwrap().rga_strobe,
+                machine.memory_bus.paula.pins.incoming.unwrap().rga_strobe,
                 Some(address)
             );
-            assert_eq!(machine.paula.sync.cck_since_horizontal, 21);
-            assert_eq!(machine.paula.intreqr() & 0x0020, 0);
+            assert_eq!(machine.memory_bus.paula.sync.cck_since_horizontal, 21);
+            assert_eq!(machine.memory_bus.paula.intreqr() & 0x0020, 0);
             assert_eq!(machine.cpu.state.ipl(), 0);
 
             let mut copy = restored(&machine, standard);
             for target in [&mut machine, &mut copy] {
                 // The retained receiver event cannot be replaced by a changed source.
-                target.agnus.pins.rga_strobe = None;
+                target.memory_bus.agnus.pins.rga_strobe = None;
                 target.step_cck();
                 assert_eq!(
-                    target.paula.sync.cck_since_horizontal,
+                    target.memory_bus.paula.sync.cck_since_horizontal,
                     if address == 0x03e { 22 } else { 0 }
                 );
-                assert_eq!(target.paula.sync.equalization, address == 0x038);
+                assert_eq!(target.memory_bus.paula.sync.equalization, address == 0x038);
                 assert_eq!(
-                    target.paula.intreqr() & 0x0020,
+                    target.memory_bus.paula.intreqr() & 0x0020,
                     if address == 0x038 { 0x0020 } else { 0 }
                 );
                 assert_eq!(target.cpu.state.ipl(), if address == 0x038 { 3 } else { 0 });
-                assert!(target.paula.pins.rga_strobe.is_none());
-                assert!(target.paula.set_intreq(0x0020));
+                assert!(target.memory_bus.paula.pins.rga_strobe.is_none());
+                assert!(target.memory_bus.paula.set_intreq(0x0020));
                 target.step_cck();
             }
             assert_eq!(machine.save_state(), copy.save_state());
@@ -72,7 +72,7 @@ fn every_sync_address_reaches_paula_after_capture_and_survives_a_snapshot() {
                 for _ in 0..500 {
                     machine.step_cck();
                     copy.step_cck();
-                    assert_eq!(copy.paula.intreqr() & 0x0020, 0);
+                    assert_eq!(copy.memory_bus.paula.intreqr() & 0x0020, 0);
                 }
                 assert_eq!(machine.save_state(), copy.save_state());
             }
@@ -86,9 +86,9 @@ fn vertb_is_requested_once_per_field_with_and_without_interlace() {
         for interlaced in [false, true] {
             let mut machine = idle(standard);
             if interlaced {
-                machine.agnus.dma.bplcon0 = 0x0004;
+                machine.memory_bus.agnus.dma.bplcon0 = 0x0004;
             }
-            assert!(machine.paula.set_intena(0xc020));
+            assert!(machine.memory_bus.paula.set_intena(0xc020));
             let mut requests = 0;
             let mut previous_request = 0;
             let short_field_ccks = match standard {
@@ -97,11 +97,14 @@ fn vertb_is_requested_once_per_field_with_and_without_interlace() {
             };
             for _ in 0..3 * 313 * 228 {
                 machine.step_cck();
-                if machine.paula.intreqr() & 0x0020 == 0 {
+                if machine.memory_bus.paula.intreqr() & 0x0020 == 0 {
                     continue;
                 }
                 // Source HPOS 1 is captured; Paula consumes the strobe at HPOS 2.
-                assert_eq!((machine.agnus.vpos, machine.agnus.hpos), (0, 2));
+                assert_eq!(
+                    (machine.memory_bus.agnus.vpos, machine.memory_bus.agnus.hpos),
+                    (0, 2)
+                );
                 assert_eq!(machine.cpu.state.ipl(), 3);
                 if requests == 0 {
                     assert_eq!(machine.cck, 2);
@@ -114,7 +117,7 @@ fn vertb_is_requested_once_per_field_with_and_without_interlace() {
                 }
                 previous_request = machine.cck;
                 requests += 1;
-                assert!(machine.paula.set_intreq(0x0020));
+                assert!(machine.memory_bus.paula.set_intreq(0x0020));
                 if requests == 3 {
                     break;
                 }

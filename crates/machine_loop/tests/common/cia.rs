@@ -6,7 +6,7 @@ use machine_loop::{BusResult, CpuBus};
 /// Retries one stable write until accepted, leaving it pending before the falling edge.
 pub fn accept_write(machine: &mut A500Machine, addr: u32, value: u8) -> BusResult<()> {
     for _ in 0..12 {
-        if let result @ BusResult::Ready(()) = machine.memory_bus().write_byte(addr, value) {
+        if let result @ BusResult::Ready(()) = machine.memory_bus.write_byte(addr, value) {
             return result;
         }
         machine.step_cck();
@@ -30,7 +30,7 @@ pub fn configure_drive_control_outputs(machine: &mut A500Machine) {
 /// Retries a stable live read; a refused access must have no read side effects.
 pub fn read_byte(machine: &mut A500Machine, addr: u32) -> BusResult<u8> {
     for _ in 0..12 {
-        if let result @ BusResult::Ready(_) = machine.memory_bus().read_byte(addr) {
+        if let result @ BusResult::Ready(_) = machine.memory_bus.read_byte(addr) {
             return result;
         }
         machine.step_cck();

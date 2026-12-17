@@ -74,8 +74,11 @@ fn rapid_buttons_reach_distinct_cck_samples_and_new_events_survive_release() {
         1,
         machine_loop::A500Machine::run_slice,
     );
-    assert_eq!(session.machine.cia_a.pins.port_a_input & 0x40, 0);
-    assert_eq!(session.machine.paula.pins.pot_input_high & 0x0500, 0);
+    assert_eq!(session.machine.memory_bus.cia_a.pins.port_a_input & 0x40, 0);
+    assert_eq!(
+        session.machine.memory_bus.paula.pins.pot_input_high & 0x0500,
+        0
+    );
     assert_eq!(
         session.machine.game_ports.sample_ciaa_port_a_inputs() & 0x40,
         0
@@ -86,7 +89,10 @@ fn rapid_buttons_reach_distinct_cck_samples_and_new_events_survive_release() {
         1,
         machine_loop::A500Machine::run_slice,
     );
-    assert_eq!(session.machine.cia_a.pins.port_a_input & 0x40, 0x40);
+    assert_eq!(
+        session.machine.memory_bus.cia_a.pins.port_a_input & 0x40,
+        0x40
+    );
     assert_eq!(
         session.machine.game_ports.sample_ciaa_port_a_inputs() & 0x40,
         0x40
@@ -129,7 +135,7 @@ fn delivery_boundaries_are_spaced_and_input_arrivals_do_not_postpone_them() {
                 }
                 source.load_binary(0x1000, &[0x60, 0xfe], true).unwrap();
                 if interlace {
-                    assert!(source.machine.memory_bus().write_custom_word(
+                    assert!(source.machine.memory_bus.write_custom_word(
                         config::custom_reg::denise::REGISTER_BPLCON0,
                         config::mask::bplcon0::BIT_LACE
                     ));
@@ -138,21 +144,21 @@ fn delivery_boundaries_are_spaced_and_input_arrivals_do_not_postpone_them() {
                 let (first_field_origin, first_odd, first_budget) = {
                     // Watch Denise reach field assembly without the host scheduler.
                     let mut probe = source.machine.clone();
-                    for _ in 0..probe.agnus.field_ccks() {
-                        if probe.denise.sync.field_started() {
+                    for _ in 0..probe.memory_bus.agnus.field_ccks() {
+                        if probe.memory_bus.denise.sync.field_started() {
                             break;
                         }
                         probe.step_cck();
                     }
                     assert!(
-                        probe.denise.sync.field_started(),
+                        probe.memory_bus.denise.sync.field_started(),
                         "{variant:?}: receiver did not start field assembly at {:?}",
-                        probe.denise.sync
+                        probe.memory_bus.denise.sync
                     );
                     (
                         probe.cck,
-                        probe.denise.frame_builder.field_odd,
-                        u64::from(probe.agnus.field_ccks() / 3),
+                        probe.memory_bus.denise.frame_builder.field_odd,
+                        u64::from(probe.memory_bus.agnus.field_ccks() / 3),
                     )
                 };
                 let mut owner =
@@ -393,9 +399,15 @@ fn admitted_key_releases_and_joystick_events_reach_device_pins() {
     );
     assert!(!session.machine.keyboard.pins.reset_line_asserted);
     assert_eq!(session.machine.game_ports.pins.direction_pins[1], 0x06);
-    assert_eq!(session.machine.denise.pins.game_port_inputs[1], 0x06);
-    assert_eq!(session.machine.cia_a.pins.port_a_input & 0x80, 0);
-    assert_eq!(session.machine.paula.pins.pot_input_high & 0x4000, 0);
+    assert_eq!(
+        session.machine.memory_bus.denise.pins.game_port_inputs[1],
+        0x06
+    );
+    assert_eq!(session.machine.memory_bus.cia_a.pins.port_a_input & 0x80, 0);
+    assert_eq!(
+        session.machine.memory_bus.paula.pins.pot_input_high & 0x4000,
+        0
+    );
     input.pending.push(HostInputEvent::ReleaseAll);
     input.run_slice(
         &mut session.machine,
@@ -403,18 +415,24 @@ fn admitted_key_releases_and_joystick_events_reach_device_pins() {
         machine_loop::A500Machine::run_slice,
     );
     assert_eq!(session.machine.game_ports.pins.direction_pins[1], 0x0f);
-    assert_eq!(session.machine.cia_a.pins.port_a_input & 0x80, 0x80);
-    assert_eq!(session.machine.paula.pins.pot_input_high & 0x4000, 0x4000);
+    assert_eq!(
+        session.machine.memory_bus.cia_a.pins.port_a_input & 0x80,
+        0x80
+    );
+    assert_eq!(
+        session.machine.memory_bus.paula.pins.pot_input_high & 0x4000,
+        0x4000
+    );
 }
 
 #[test]
 fn a_field_boundary_preserves_the_remaining_ordered_input_for_the_next_slice() {
     let mut session = session(VideoStandard::Pal);
     session.toggle_run();
-    let initial_field = session.machine.denise.frame_builder.frame_number;
+    let initial_field = session.machine.memory_bus.denise.frame_builder.frame_number;
     let mut saw_field_start = false;
     let before_boundary = (0..machine_loop::emulator_loop::MAX_FRAME_SLICE_CCK).any(|_| {
-        let mut sync = session.machine.denise.sync;
+        let mut sync = session.machine.memory_bus.denise.sync;
         if sync.field_started() {
             saw_field_start = true;
         } else if saw_field_start {
@@ -433,10 +451,17 @@ fn a_field_boundary_preserves_the_remaining_ordered_input_for_the_next_slice() {
         "Denise did not approach the next field boundary"
     );
     assert_eq!(
-        session.machine.denise.frame_builder.frame_number,
+        session.machine.memory_bus.denise.frame_builder.frame_number,
         initial_field
     );
-    assert!(!session.machine.denise.frame_cursor.field_finished);
+    assert!(
+        !session
+            .machine
+            .memory_bus
+            .denise
+            .frame_cursor
+            .field_finished
+    );
     let boundary = session.machine.cck + 1;
     let mut input = InputConsumer::default();
     for left in [true, false] {
@@ -453,12 +478,19 @@ fn a_field_boundary_preserves_the_remaining_ordered_input_for_the_next_slice() {
         machine_loop::A500Machine::run_slice,
     );
     assert_eq!(session.machine.cck, boundary);
-    assert!(session.machine.denise.frame_cursor.field_finished);
+    assert!(
+        session
+            .machine
+            .memory_bus
+            .denise
+            .frame_cursor
+            .field_finished
+    );
     assert_eq!(
-        session.machine.denise.frame_builder.frame_number,
+        session.machine.memory_bus.denise.frame_builder.frame_number,
         initial_field + 1
     );
-    assert_eq!(session.machine.cia_a.pins.port_a_input & 0x40, 0);
+    assert_eq!(session.machine.memory_bus.cia_a.pins.port_a_input & 0x40, 0);
     assert!(!input.pending.is_empty());
     input.run_slice(
         &mut session.machine,
@@ -466,7 +498,10 @@ fn a_field_boundary_preserves_the_remaining_ordered_input_for_the_next_slice() {
         machine_loop::A500Machine::run_slice,
     );
     assert_eq!(session.machine.cck, boundary + 1);
-    assert_eq!(session.machine.cia_a.pins.port_a_input & 0x40, 0x40);
+    assert_eq!(
+        session.machine.memory_bus.cia_a.pins.port_a_input & 0x40,
+        0x40
+    );
     assert!(input.pending.is_empty());
 }
 
@@ -593,7 +628,7 @@ fn mouse_release_discards_stale_motion_and_buttons_but_keeps_joystick_edges() {
         session.machine.game_ports.sample_ciaa_port_a_inputs() & 0xc0,
         0x40
     );
-    assert_eq!(session.machine.denise.joy0dat(), 0);
+    assert_eq!(session.machine.memory_bus.denise.joy0dat(), 0);
     assert!(input.pending.is_empty());
 }
 

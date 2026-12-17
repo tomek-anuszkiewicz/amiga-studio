@@ -774,7 +774,7 @@ name = "cpu"
 version = "0.1.0"
 dependencies = [
  "config",
- "physical_memory",
+ "memory_bus",
  "serde",
  "serde_json",
 ]
@@ -792,7 +792,6 @@ dependencies = [
  "hex",
  "memory_bus",
  "paula",
- "physical_memory",
  "rtc",
  "serde",
  "serde_json",
@@ -871,7 +870,6 @@ dependencies = [
  "cpu",
  "disassembler",
  "machine_loop",
- "physical_memory",
  "save_state",
  "serde",
  "serde_json",
@@ -1278,7 +1276,6 @@ dependencies = [
  "js-sys",
  "keyboard",
  "machine_loop",
- "physical_memory",
  "rtc",
  "save_state",
  "serde",
@@ -2255,7 +2252,6 @@ dependencies = [
  "keyboard",
  "memory_bus",
  "paula",
- "physical_memory",
  "rtc",
  "serde",
  "serde_json",
@@ -2296,8 +2292,9 @@ dependencies = [
  "config",
  "denise",
  "paula",
- "physical_memory",
  "rtc",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
@@ -3025,16 +3022,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c6fd9027e2d9319be6349febd1db4e8d02aa544921200c9b777720ac34a3aa89"
 dependencies = [
  "siphasher",
-]
-
-[[package]]
-name = "physical_memory"
-version = "0.1.0"
-dependencies = [
- "config",
- "rtc",
- "serde",
- "serde_json",
 ]
 
 [[package]]

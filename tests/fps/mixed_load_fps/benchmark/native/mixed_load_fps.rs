@@ -12,7 +12,7 @@ use machine_loop::A500Machine;
 use serde_json::json;
 
 fn image(machine: &A500Machine, path: &Path) -> std::io::Result<()> {
-    let frame = &machine.denise.frame_builder;
+    let frame = &machine.memory_bus.denise.frame_builder;
     let mut out = BufWriter::new(std::fs::File::create(path)?);
     write!(out, "P6\n{} {}\n255\n", frame.width, frame.height)?;
     for pixel in frame
@@ -144,8 +144,8 @@ fn audit_scene(
         "guest_before": before,
         "guest_after": after,
         "activity": activity,
-        "width": machine.denise.frame_builder.width,
-        "height": machine.denise.frame_builder.height,
+        "width": machine.memory_bus.denise.frame_builder.width,
+        "height": machine.memory_bus.denise.frame_builder.height,
         "pc": machine.cpu.state.instruction_pc(),
         "halted": machine.cpu.state.is_halted(),
         "stopped": machine.cpu.state.is_stopped(),

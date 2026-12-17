@@ -207,18 +207,19 @@ impl NativeFixture {
             );
         }
         if self.fatal_instruction_read {
-            session.machine.memory_bus().banks[0].read_word = fail_read;
+            session.machine.memory_bus.banks[0].read_word = fail_read;
         }
         if let Some(color) = self.picture_color {
             session
                 .machine
+                .memory_bus
                 .denise
                 .frame_builder
                 .frame_buffer_mut()
                 .fill(color);
         }
         if let Some(([width, height], pixels)) = self.picture_pixels {
-            let frame = &mut session.machine.denise.frame_builder;
+            let frame = &mut session.machine.memory_bus.denise.frame_builder;
             let stride = frame.row_stride();
             if width == 0
                 || width > frame.width as usize
@@ -240,7 +241,7 @@ impl NativeFixture {
         }
         #[cfg(feature = "fps-benchmark")]
         {
-            session.machine.paula.pins.disk_write_enable = self.floppy_write_gate_open;
+            session.machine.memory_bus.paula.pins.disk_write_enable = self.floppy_write_gate_open;
         }
         Ok((session, self.storage_reports))
     }
@@ -256,7 +257,7 @@ fn prepare_monitor_pattern(
         crate::machine_config::VideoStandard::Pal => (313, 26, 227),
         crate::machine_config::VideoStandard::Ntsc => (263, 21, 228),
     };
-    let denise = &mut session.machine.denise;
+    let denise = &mut session.machine.memory_bus.denise;
     denise.bplcon0 = (if interlaced { 4 } else { 0 }).into();
     for _ in 0..2 {
         for line in 0..lines {
@@ -293,10 +294,7 @@ fn prepare_monitor_pattern(
 }
 
 #[cfg(feature = "native-test-observation")]
-fn fail_read(
-    _: &mut machine_loop::MemoryBus<'_>,
-    _: u32,
-) -> (config::cpu_bus::BusResult<u16>, bool) {
+fn fail_read(_: &mut machine_loop::MachineBus, _: u32) -> (config::cpu_bus::BusResult<u16>, bool) {
     config::fatal_emulation_error(format_args!("Injected internal invariant for GUI shutdown"));
 }
 
@@ -347,13 +345,13 @@ impl MachineObservation {
     pub fn memory_byte(&self, address: u32) -> u8 {
         self.0
             .physical_memory
-            .read_byte_debug(address & physical_memory::MASK_PHYSICAL_ADDRESS)
+            .read_byte_debug(address & machine_loop::memory_bus::MASK_PHYSICAL_ADDRESS)
     }
 
     pub fn memory_word(&self, address: u32) -> u16 {
         self.0
             .physical_memory
-            .read_word_debug(address & physical_memory::MASK_PHYSICAL_ADDRESS)
+            .read_word_debug(address & machine_loop::memory_bus::MASK_PHYSICAL_ADDRESS)
     }
 
     pub fn save_with_game(bytes: &[u8], game_id: String) -> Result<String, String> {

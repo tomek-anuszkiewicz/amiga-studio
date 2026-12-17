@@ -1,5 +1,9 @@
 //! Transfer contract shared by the CPU and its address space.
 
+/// Significant bits on the external CPU address bus.
+pub const MASK_PHYSICAL_ADDRESS: u32 = 0x00FF_FFFF;
+pub const MASK_WORD_ADDRESS: u32 = MASK_PHYSICAL_ADDRESS & !1;
+
 /// Result of a physical bus access attempt (read or write)
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BusResult<T> {

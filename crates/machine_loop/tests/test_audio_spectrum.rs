@@ -54,31 +54,32 @@ fn capture(standard: VideoStandard, filter: bool, right: &[i8], left: &[i8]) -> 
         let address = 0x1000 + channel * TABLE_SIZE;
         for (offset, &sample) in samples.iter().enumerate() {
             machine
-                .physical_memory
+                .memory_bus
+                .memory
                 .write_chip_byte_debug((address + offset) as u32, sample as u8);
         }
         let register = 0xa0 + channel as u16 * 16;
         for (offset, value) in [(0, 0), (2, address as u16), (4, 128), (6, PERIOD), (8, 64)] {
             assert!(machine
-                .memory_bus()
+                .memory_bus
                 .write_custom_word(register + offset, value));
         }
     }
     // No AUDxDAT injection: every sample word must arrive through real DMA.
-    assert!(machine.memory_bus().write_custom_word(0x96, 0x8203));
+    assert!(machine.memory_bus.write_custom_word(0x96, 0x8203));
     let mut result = Vec::new();
     while result.len() < SETTLING + WINDOW {
         machine.step_frame();
         let mut buffer = [StereoSample::default(); 1024];
         let count = machine.read_audio_samples(&mut buffer);
         result.extend_from_slice(&buffer[..count]);
-        assert_eq!(machine.paula.audio.samples_available(), 0);
+        assert_eq!(machine.memory_bus.paula.audio.samples_available(), 0);
         assert_eq!(
             result.len() as u64,
             machine.cck * 44_100 / u64::from(standard.color_clock_hz())
         );
     }
-    assert_eq!(machine.paula.interrupts.intreq & 0x0180, 0x0180);
+    assert_eq!(machine.memory_bus.paula.interrupts.intreq & 0x0180, 0x0180);
     result
 }
 

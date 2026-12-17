@@ -11,7 +11,7 @@ use common::MachineHarness;
 
 #[test]
 fn sprite_decode_restore_preserves_pending_writes_and_disarmed_serializers() {
-    let mut d = MachineHarness::new().machine.denise;
+    let mut d = MachineHarness::new().machine.memory_bus.denise;
     d.set_sprpos(0, 40);
     d.set_sprpos(1, 40);
     d.set_sprctl(1, 0x81);
@@ -92,7 +92,7 @@ fn test_denise_full_32_color_palette_batch_mutation() {
         let color_val = 0x0100 + i; // Distinct 12-bit RGB444 color
         harness
             .machine
-            .memory_bus()
+            .memory_bus
             .write_custom_word(reg_offset, color_val);
     }
 
@@ -102,7 +102,7 @@ fn test_denise_full_32_color_palette_batch_mutation() {
     // 3. Verify that all 32 colors committed successfully without any entry being dropped
     for i in 0..32 {
         let expected = 0x0100 + i as u16;
-        let actual = harness.machine.denise.color[i];
+        let actual = harness.machine.memory_bus.denise.color[i];
         assert_eq!(
             actual, expected,
             "Denise COLOR{:02} mismatch after batch write: expected 0x{:04X}, found 0x{:04X}",
@@ -120,42 +120,57 @@ fn test_manual_sprite_repeats_outside_dma_vertical_window() {
     // SPR0CTL ($142): VSTOP in bits 15..8 (55 = $37), bits 7..0 = 0 -> $3700
     harness
         .machine
-        .memory_bus()
+        .memory_bus
         .write_custom_word(custom_reg::denise::REGISTER_SPR0POS, 0x2878);
     harness
         .machine
-        .memory_bus()
+        .memory_bus
         .write_custom_word(custom_reg::denise::REGISTER_SPR0CTL, 0x3700);
     harness.step_cck(2);
 
-    assert_eq!(harness.machine.denise.sprites.channels()[0].vstart(), 40);
-    assert_eq!(harness.machine.denise.sprites.channels()[0].vstop(), 55);
-    assert_eq!(harness.machine.denise.sprites.channels()[0].hstart(), 240);
+    assert_eq!(
+        harness.machine.memory_bus.denise.sprites.channels()[0].vstart(),
+        40
+    );
+    assert_eq!(
+        harness.machine.memory_bus.denise.sprites.channels()[0].vstop(),
+        55
+    );
+    assert_eq!(
+        harness.machine.memory_bus.denise.sprites.channels()[0].hstart(),
+        240
+    );
 
     // Writing CTL disarms the channel
-    assert!(!harness.machine.denise.sprites.channels()[0].is_armed);
+    assert!(!harness.machine.memory_bus.denise.sprites.channels()[0].is_armed);
 
     // Arm Sprite 0 by writing image data (SPR0DATA at $144, SPR0DATB at $146)
     harness
         .machine
-        .memory_bus()
+        .memory_bus
         .write_custom_word(custom_reg::denise::REGISTER_SPR0DATA, 0xCCCC);
     harness
         .machine
-        .memory_bus()
+        .memory_bus
         .write_custom_word(custom_reg::denise::REGISTER_SPR0DATB, 0x3333);
     harness.step_cck(2);
 
     // Channel should now be armed
-    assert!(harness.machine.denise.sprites.channels()[0].is_armed);
-    assert_eq!(harness.machine.denise.sprites.channels()[0].data_a, 0xCCCC);
-    assert_eq!(harness.machine.denise.sprites.channels()[0].data_b, 0x3333);
+    assert!(harness.machine.memory_bus.denise.sprites.channels()[0].is_armed);
+    assert_eq!(
+        harness.machine.memory_bus.denise.sprites.channels()[0].data_a,
+        0xCCCC
+    );
+    assert_eq!(
+        harness.machine.memory_bus.denise.sprites.channels()[0].data_b,
+        0x3333
+    );
 
     // HRM 4, Manual Mode: DATA arms output on every line, independently of VSTART/VSTOP.
     // Agnus DMA owns the vertical comparisons; this test supplies data manually.
     for vertical in [30, 45, 60] {
         harness.step_until_vpos(vertical, 8000);
-        let denise = &mut harness.machine.denise;
+        let denise = &mut harness.machine.memory_bus.denise;
         let pixel = denise
             .sprites
             .evaluate_pixel(240, &denise.clxcon, &mut denise.clxdat);
@@ -171,45 +186,47 @@ fn test_sprite_dma_toggle_disarms_channels() {
     // Enable Sprite DMA via DMACON: Master Enable + SPREN -> $8220
     harness
         .machine
-        .memory_bus()
+        .memory_bus
         .write_custom_word(custom_reg::agnus::REGISTER_DMACON, 0x8220);
     harness.step_cck(2);
     assert!(harness
         .machine
+        .memory_bus
         .agnus
         .is_dma_enabled(config::mask::dmacon::BIT_SPREN));
 
     // Arm Sprite 0
     harness
         .machine
-        .memory_bus()
+        .memory_bus
         .write_custom_word(custom_reg::denise::REGISTER_SPR0POS, 0x1020);
     harness
         .machine
-        .memory_bus()
+        .memory_bus
         .write_custom_word(custom_reg::denise::REGISTER_SPR0DATA, 0xAAAA);
     harness.step_cck(2);
-    assert!(harness.machine.denise.sprites.channels()[0].is_armed);
+    assert!(harness.machine.memory_bus.denise.sprites.channels()[0].is_armed);
 
     // Disable Sprite DMA via DMACON ($DFF096): write $0020 (clear SPREN)
     harness
         .machine
-        .memory_bus()
+        .memory_bus
         .write_custom_word(custom_reg::agnus::REGISTER_DMACON, 0x0020);
     harness.step_cck(2);
     assert!(!harness
         .machine
+        .memory_bus
         .agnus
         .is_dma_enabled(config::mask::dmacon::BIT_SPREN));
 
     // Writing SPR0CTL ($DFF142) disarms Sprite 0 per hardware silicon spec
     harness
         .machine
-        .memory_bus()
+        .memory_bus
         .write_custom_word(custom_reg::denise::REGISTER_SPR0CTL, 0x0000);
     harness.step_cck(2);
     assert!(
-        !harness.machine.denise.sprites.channels()[0].is_armed,
+        !harness.machine.memory_bus.denise.sprites.channels()[0].is_armed,
         "Writing SPR0CTL must disarm sprite 0"
     );
 }

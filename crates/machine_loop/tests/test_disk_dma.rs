@@ -7,16 +7,16 @@ use machine_loop::{A500Machine, A500State};
 fn active(standard: VideoStandard, hpos: u16, length: u16, control: u16) -> A500Machine {
     let mut machine = A500Machine::new(A500Config::bare_512k(standard));
     machine.cpu.state.set_stopped(true);
-    machine.agnus.vpos = 100;
-    machine.agnus.hpos = hpos;
-    machine.agnus.dskpt = 0x2000;
+    machine.memory_bus.agnus.vpos = 100;
+    machine.memory_bus.agnus.hpos = hpos;
+    machine.memory_bus.agnus.dskpt = 0x2000;
     assert!(machine
-        .memory_bus()
+        .memory_bus
         .write_custom_word(custom_reg::agnus::REGISTER_DMACON, 0x8210));
-    assert!(machine.paula.set_adkcon(0x8000 | control));
-    assert!(machine.paula.set_dsklen(length));
+    assert!(machine.memory_bus.paula.set_adkcon(0x8000 | control));
+    assert!(machine.memory_bus.paula.set_dsklen(length));
     machine.step_cycles(3);
-    assert!(machine.paula.set_dsklen(length));
+    assert!(machine.memory_bus.paula.set_dsklen(length));
     machine.step_cck();
     machine
 }
@@ -45,7 +45,7 @@ fn read_dma_resumes_partial_input_and_transfers_distinct_fifo_words_once() {
         let mut machine = active(standard, 150, 0x8003, 0x0500);
         bits(&mut machine, 0x4489, 16);
         bits(&mut machine, 0x5a42 >> 11, 5);
-        assert_eq!(machine.agnus.dskpt, 0x2000);
+        assert_eq!(machine.memory_bus.agnus.dskpt, 0x2000);
         let json = serde_json::to_string(&machine.save_state()).unwrap();
         let state: A500State = serde_json::from_str(&json).unwrap();
         let mut restored = A500Machine::new(A500Config::default());
@@ -55,7 +55,7 @@ fn read_dma_resumes_partial_input_and_transfers_distinct_fifo_words_once() {
             bits(target, 0xa55a, 16);
             bits(target, 0xcc33, 16);
             target.step_cycles(500);
-            assert_eq!(target.agnus.dskpt, 0x2006);
+            assert_eq!(target.memory_bus.agnus.dskpt, 0x2006);
             for (address, expected) in [
                 (0x2000, 0x5a42),
                 (0x2002, 0xa55a),
@@ -63,14 +63,14 @@ fn read_dma_resumes_partial_input_and_transfers_distinct_fifo_words_once() {
                 (0x2006, 0),
             ] {
                 assert_eq!(
-                    target.physical_memory.read_chip_word_debug(address),
+                    target.memory_bus.memory.read_chip_word_debug(address),
                     expected
                 );
             }
-            assert_eq!(target.paula.dsklen & 0x3fff, 0);
-            assert!(!target.paula.dma_active);
-            assert_eq!(target.paula.disk.buffered_words(), 0);
-            assert_eq!(target.paula.interrupts.intreq & 0x1002, 0x1002);
+            assert_eq!(target.memory_bus.paula.dsklen & 0x3fff, 0);
+            assert!(!target.memory_bus.paula.dma_active);
+            assert_eq!(target.memory_bus.paula.disk.buffered_words(), 0);
+            assert_eq!(target.memory_bus.paula.interrupts.intreq & 0x1002, 0x1002);
         }
         assert_eq!(machine.save_state(), restored.save_state());
     }
@@ -83,23 +83,24 @@ fn write_dma_fetches_ram_into_paula_and_serializes_all_buffered_words() {
         let words = [0x8001u16, 0x5a42, 0xffff];
         for (index, word) in words.into_iter().enumerate() {
             machine
-                .physical_memory
+                .memory_bus
+                .memory
                 .write_chip_word_debug(0x2000 + index as u32 * 2, word);
         }
         let mut serial = Vec::new();
         let mut bit_phase = None;
         let mut grants = Vec::new();
-        let mut previous_pointer = machine.agnus.dskpt;
+        let mut previous_pointer = machine.memory_bus.agnus.dskpt;
         for _ in 0..1000 {
             machine.step_cck();
-            if machine.agnus.dskpt != previous_pointer {
-                grants.push(machine.agnus.hpos);
-                previous_pointer = machine.agnus.dskpt;
+            if machine.memory_bus.agnus.dskpt != previous_pointer {
+                grants.push(machine.memory_bus.agnus.hpos);
+                previous_pointer = machine.memory_bus.agnus.dskpt;
             }
-            if machine.paula.pins.disk_write_enable {
+            if machine.memory_bus.paula.pins.disk_write_enable {
                 let phase = bit_phase.get_or_insert(0usize);
                 if *phase % 7 == 0 {
-                    serial.push(!machine.paula.pins.disk_write_high);
+                    serial.push(!machine.memory_bus.paula.pins.disk_write_high);
                 }
                 *phase += 1;
             }
@@ -110,9 +111,9 @@ fn write_dma_fetches_ram_into_paula_and_serializes_all_buffered_words() {
             .collect();
         assert_eq!(serial, expected);
         assert_eq!(grants, [7, 9, 11]);
-        assert_eq!(machine.agnus.dskpt, 0x2006);
-        assert_eq!(machine.paula.interrupts.intreq & 2, 2);
-        assert!(!machine.paula.pins.disk_write_enable);
+        assert_eq!(machine.memory_bus.agnus.dskpt, 0x2006);
+        assert_eq!(machine.memory_bus.paula.interrupts.intreq & 2, 2);
+        assert!(!machine.memory_bus.paula.pins.disk_write_enable);
         assert!(machine.floppy.pins.write_enable_high);
         assert!(machine
             .floppy
@@ -127,21 +128,34 @@ fn stale_disk_grant_without_data_does_not_transfer_or_advance_counts() {
     use config::chip_ram::ChipRamAccess;
     let mut machine = A500Machine::new(A500Config::default());
     machine.cpu.state.set_stopped(true);
-    machine.agnus.dskpt = 0x100;
-    machine.agnus.pending_dsk_dma_slot = Some(0x100);
-    machine.physical_memory.write_chip_word_debug(0x100, 0xabcd);
-    let before = (machine.paula.dsklen, machine.paula.disk.buffered_words());
+    machine.memory_bus.agnus.dskpt = 0x100;
+    machine.memory_bus.agnus.pending_dsk_dma_slot = Some(0x100);
+    machine
+        .memory_bus
+        .memory
+        .write_chip_word_debug(0x100, 0xabcd);
+    let before = (
+        machine.memory_bus.paula.dsklen,
+        machine.memory_bus.paula.disk.buffered_words(),
+    );
     machine.step_subsystems_cck();
-    assert_eq!(machine.agnus.dskpt, 0x100);
+    assert_eq!(machine.memory_bus.agnus.dskpt, 0x100);
     assert_eq!(
-        (machine.paula.dsklen, machine.paula.disk.buffered_words()),
+        (
+            machine.memory_bus.paula.dsklen,
+            machine.memory_bus.paula.disk.buffered_words()
+        ),
         before
     );
-    assert_eq!(machine.physical_memory.read_chip_word_debug(0x100), 0xabcd);
+    assert_eq!(
+        machine.memory_bus.memory.read_chip_word_debug(0x100),
+        0xabcd
+    );
     // No storage access was admitted by the stale grant in this same CCK.
     assert_eq!(
         machine
-            .physical_memory
+            .memory_bus
+            .memory
             .chip_ram_for_dma()
             .read_chip_word(0x100),
         0xabcd
@@ -161,15 +175,16 @@ mod dma_admission {
     fn pending_disk_store() -> A500Machine {
         let mut machine = active(VideoStandard::Pal, 150, 0x8002, 0x0500);
         // Keep Paula receiving words while Agnus cannot grant a disk transfer.
-        machine.agnus.dma.write_dmacon(0x0010);
+        machine.memory_bus.agnus.dma.write_dmacon(0x0010);
         bits(&mut machine, 0x4489, 16);
         bits(&mut machine, DISK_WORD, 16);
-        assert_eq!(machine.paula.disk_dma_word(), Some(DISK_WORD));
-        assert_eq!(machine.paula.disk.buffered_words(), 1);
-        assert_eq!(machine.agnus.dskpt, DISK_ADDRESS);
-        machine.agnus.pending_dsk_dma_slot = Some(DISK_ADDRESS);
+        assert_eq!(machine.memory_bus.paula.disk_dma_word(), Some(DISK_WORD));
+        assert_eq!(machine.memory_bus.paula.disk.buffered_words(), 1);
+        assert_eq!(machine.memory_bus.agnus.dskpt, DISK_ADDRESS);
+        machine.memory_bus.agnus.pending_dsk_dma_slot = Some(DISK_ADDRESS);
         machine
-            .physical_memory
+            .memory_bus
+            .memory
             .write_chip_word_debug(DISK_ADDRESS, RAM_SENTINEL);
         machine
     }
@@ -180,16 +195,16 @@ mod dma_admission {
         expected_owner: DmaChannel,
         reason: &str,
     ) {
-        assert_eq!(machine.agnus.dma.current_owner, expected_owner);
+        assert_eq!(machine.memory_bus.agnus.dma.current_owner, expected_owner);
         assert_eq!(
-            machine.physical_memory.read_chip_word_debug(DISK_ADDRESS),
+            machine.memory_bus.memory.read_chip_word_debug(DISK_ADDRESS),
             RAM_SENTINEL,
             "disk store reached RAM in a {expected_owner:?} slot"
         );
-        assert_eq!(machine.paula.disk_dma_word(), Some(DISK_WORD));
-        assert_eq!(machine.paula.disk.buffered_words(), 1);
-        assert_eq!(machine.paula.dsklen & 0x3fff, 2);
-        assert_eq!(machine.agnus.dskpt, DISK_ADDRESS);
+        assert_eq!(machine.memory_bus.paula.disk_dma_word(), Some(DISK_WORD));
+        assert_eq!(machine.memory_bus.paula.disk.buffered_words(), 1);
+        assert_eq!(machine.memory_bus.paula.dsklen & 0x3fff, 2);
+        assert_eq!(machine.memory_bus.agnus.dskpt, DISK_ADDRESS);
         let message = failure
             .err()
             .and_then(|error| error.downcast::<String>().ok());
@@ -209,8 +224,8 @@ mod dma_admission {
             (1, false, DmaChannel::Refresh),
         ] {
             let mut machine = pending_disk_store();
-            machine.agnus.hpos = next_hpos - 1;
-            machine.agnus.dma.cpu_request_pending = cpu_request;
+            machine.memory_bus.agnus.hpos = next_hpos - 1;
+            machine.memory_bus.agnus.dma.cpu_request_pending = cpu_request;
             let failure = catch_unwind(AssertUnwindSafe(|| machine.step_cck()));
             assert_disk_store_rejected(&machine, failure, owner, "without a DMA grant");
         }
@@ -221,19 +236,20 @@ mod dma_admission {
         let mut machine = pending_disk_store();
         let copper_address = 0x1000;
         let copper_word = 0x0180;
-        machine.agnus.hpos = 49;
-        machine.agnus.dma.write_dmacon(0x8280);
-        machine.agnus.copper.set_dma_enabled(true);
-        machine.agnus.copper.cop1lc = copper_address;
-        machine.agnus.copper.restart_list1();
+        machine.memory_bus.agnus.hpos = 49;
+        machine.memory_bus.agnus.dma.write_dmacon(0x8280);
+        machine.memory_bus.agnus.copper.set_dma_enabled(true);
+        machine.memory_bus.agnus.copper.cop1lc = copper_address;
+        machine.memory_bus.agnus.copper.restart_list1();
         machine
-            .physical_memory
+            .memory_bus
+            .memory
             .write_chip_word_debug(copper_address, copper_word);
 
         let failure = catch_unwind(AssertUnwindSafe(|| machine.step_cck()));
 
-        assert_eq!(machine.agnus.copper.ir1, copper_word);
-        assert_eq!(machine.agnus.copper.cop_pc, copper_address + 2);
+        assert_eq!(machine.memory_bus.agnus.copper.ir1, copper_word);
+        assert_eq!(machine.memory_bus.agnus.copper.cop_pc, copper_address + 2);
         assert_disk_store_rejected(
             &machine,
             failure,

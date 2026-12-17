@@ -411,7 +411,7 @@ graph TD
 
     subgraph Tier1["Tier 1: Isolated Unit Tests (L1 — Fast, Microsecond Scope)"]
         U1["Existing Crate Suites<br/><code>crates/cpu/tests/</code><br/><code>crates/config/tests/</code>"]:::t1
-        U2["Existing Module Suites<br/><code>crates/disassembler/tests/</code><br/><code>crates/physical_memory/tests/</code>"]:::t1
+        U2["Existing Module Suites<br/><code>crates/disassembler/tests/</code><br/><code>crates/memory_bus/tests/</code>"]:::t1
         U3["Isolated Behavior<br/>Only where retained tests assert it"]:::t1
     end
 
@@ -437,7 +437,7 @@ graph TD
 
 ## 2. Unit, Integration, and CPU/Bus Verification
 
-Ordinary CPU tests use PhysicalMemory and a small wrapper that records transfers.
+Ordinary CPU tests use MemoryState and a small wrapper that records transfers.
 They check the phase in which the CPU waits, stable retries, the delay it counts
 and transfer side effects. Their scope excludes SingleStep vectors and DMA
 schedules. The [CPU wait-state tests](CPU%20SingleStepTests.md#8-ordinary-cpu-wait-state-tests)
@@ -451,7 +451,7 @@ run with the ordinary CPU crate tests. Separate tests cover production arbitrati
   - Bitwise operations, register reads/writes, wrapping arithmetic, and state transitions.
   - Disassembler opcode parsing, effective address modes, and Fibonacci branch heuristics ([`crates/disassembler/tests/`](../../../../crates/disassembler/tests)).
   - CPU instruction, memory, wait-state, and exception behavior ([`crates/cpu/tests/`](../../../../crates/cpu/tests)).
-  - Configuration and physical memory behavior ([`crates/config/tests/`](../../../../crates/config/tests), [`crates/physical_memory/tests/`](../../../../crates/physical_memory/tests)).
+  - Configuration and physical memory behavior ([`crates/config/tests/`](../../../../crates/config/tests), [`crates/memory_bus/tests/`](../../../../crates/memory_bus/tests)).
 
 Custom-chip and peripheral tests should use isolated fixtures to check
 register behavior, algorithms and boundary conditions against expectations
@@ -509,7 +509,7 @@ If any answer is **YES**, identify integration protection for that coordination.
 | **CIAs** | Keyboard serial shift to CIA-A `SDR`, Timer A/B underflow Level 2/6 IRQs, horizontal TOD (CIA-B), vertical TOD 50 Hz tick (CIA-A) |
 
 
-The debugger, GUI and MemoryBus crates each contain their own integration
+The debugger, GUI and MachineBus crates each contain their own integration
 suites. Each suite establishes only the interactions its tests assert.
 The debugger tests check program loading, instruction stepping, breakpoints and
 execution trace storage.
@@ -520,7 +520,7 @@ Debugger history stores CPU states. Rewinding the full machine remains future wo
 [Trace storage](../../../../crates/debugger/tests/test_trace.rs),
 [CPU state history](../../../../crates/debugger/tests/test_temporal.rs),
 [GUI](../../../../crates/gui/tests/),
-[MemoryBus](../../../../crates/memory_bus/tests/)
+[MachineBus](../../../../crates/memory_bus/tests/)
 
 ### Tier 3: Generated CPU Reference Vectors and Verification Harness (L3)
 - **Scope**: CPU state, instruction clocks and timed callbacks against external 68000 vectors. Ordinary crate tests own focused waiting invariants.
