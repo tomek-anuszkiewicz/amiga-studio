@@ -73,7 +73,7 @@ and a Rust toolchain compatible with the stored compiler profile.
 Build and open the app.
 
 ```text
-python tools/app.py native run
+python tools/app.py native run --final
 ```
 
 If you only need the executable, use this command to build it and print its
@@ -113,7 +113,7 @@ supplies the configuration and Kickstart. Quote the game path if it contains
 spaces.
 
 ```text
-python tools/app.py browser run "../Amiga Library/My Game" --output ./dist/my-game-local
+python tools/app.py browser run "../Amiga Library/My Game" --output ./dist/my-game-local --final
 ```
 
 The command builds the site and starts a local server. Open the address it

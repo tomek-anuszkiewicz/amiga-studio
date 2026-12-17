@@ -410,20 +410,28 @@ class WebLauncherContracts(unittest.TestCase):
                 self.assertEqual(self.trunk_record.exists(), trunk_started)
                 self.assertEqual((self.distribution / "index.wasm").read_bytes(), self.demo_disk)
 
-    def test_local_server_serves_only_the_completed_site_with_isolation_headers(self):
+    def test_local_server_serves_the_completed_final_site_with_isolation_headers(self):
         self.install_recording_children()
-        command, options = self.invocation(["serve", "--port", "0", "--output", self.distribution])
+        contents = b"selected game disk"
+        self.disk.write_bytes(contents)
+        command, options = self.invocation([
+            "serve", "../Library outside checkout/Distinct game", "--port", "0",
+            "--output", "../site output", "--features", "final",
+        ])
         with subprocess.Popen(command, **options, stdout=subprocess.PIPE,
                               stderr=subprocess.DEVNULL) as process:
             try:
                 self.assertEqual(process.stdout.readline().strip(), "Trunk stdout")
                 url = process.stdout.readline().strip()
                 self.assertTrue(url.startswith("http://127.0.0.1:"), url)
+                child = self.child_record()
+                self.assert_application_build(child, self.distribution, features="final")
+                self.assert_package_build(child, self.game)
                 with urlopen(url + "index.wasm", timeout=5) as response:
                     self.assertEqual(response.headers["Cross-Origin-Opener-Policy"], "same-origin")
                     self.assertEqual(response.headers["Cross-Origin-Embedder-Policy"], "require-corp")
                     self.assertEqual(response.headers.get_content_type(), "application/wasm")
-                    self.assertEqual(response.read(), self.demo_disk)
+                    self.assertEqual(response.read(), contents)
             finally:
                 process.terminate()
 

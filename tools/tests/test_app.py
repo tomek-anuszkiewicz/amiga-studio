@@ -269,12 +269,14 @@ class ApplicationCommands(unittest.TestCase):
         self.assertEqual(Path(launched["executable"]).resolve(), self.executable)
         self.assertIsNone(launched["build_rustflags"])
 
-    def test_native_final_build_requires_exact_release_profile_qualification(self):
-        result = self.invoke("native", "build", "--final")
-        self.assertEqual(result.returncode, 1, result.stderr)
-        self.assertIn("one qualified native PGO profile", result.stderr)
-        self.assertFalse(self.build_record.exists())
-        self.assertFalse(self.launch_record.exists())
+    def test_native_final_build_and_run_require_exact_release_profile_qualification(self):
+        for action in ("build", "run"):
+            with self.subTest(action=action):
+                result = self.invoke("native", action, "--final")
+                self.assertEqual(result.returncode, 1, result.stderr)
+                self.assertIn("one qualified native PGO profile", result.stderr)
+                self.assertFalse(self.build_record.exists())
+                self.assertFalse(self.launch_record.exists())
 
         final_settings = BUILD_SETTINGS | {"artifact": BUILD_SETTINGS["artifact"] | {
             "features": ["final"],
@@ -291,6 +293,14 @@ class ApplicationCommands(unittest.TestCase):
         receipt = json.loads(receipt_path.read_text(encoding="utf-8"))
         self.assertEqual(receipt["settings"], final_settings)
         self.assertEqual(receipt["profile_sha256"], PROFILE_DIGEST)
+
+        result = self.invoke("native", "run", "--final", "--", "-c", RECORD_LAUNCH,
+                             "--studio", "argument with spaces", launch_status=29)
+        self.assertEqual(result.returncode, 29, result.stderr)
+        self.assert_native_build("release", features=("final",))
+        launched = json.loads(self.launch_record.read_text(encoding="utf-8"))
+        self.assertEqual(Path(launched["executable"]).resolve(), self.executable)
+        self.assertEqual(launched["arguments"], ["--studio", "argument with spaces"])
 
     def test_release_stops_before_cargo_build_when_the_qualified_payload_is_invalid(self):
         result = self.invoke("native", "build")
@@ -406,6 +416,24 @@ class ApplicationCommands(unittest.TestCase):
                                            "--output", str(distribution), "--port", "8189"],
             "directory": str(self.repo),
         }])
+
+    def test_browser_final_forwards_the_feature_with_the_selected_game_and_output(self):
+        game = self.caller.parent / "Amiga Library/My Game"
+        distribution = self.caller / "dist/my-game-local"
+        for action, web_action, port, output in (
+            ("build", "build", [], str(distribution)),
+            ("run", "serve", ["--port", "8189"], "http://127.0.0.1:8189/"),
+        ):
+            with self.subTest(action=action):
+                result = self.invoke("browser", action, "../Amiga Library/My Game", "--output",
+                                     "./dist/my-game-local", *port, "--final")
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(result.stdout.strip(), output)
+                self.assertEqual(self.build_records(), [{
+                    "action": web_action,
+                    "options": [str(game), "--output", str(distribution), *port, "--features", "final"],
+                    "directory": str(self.repo),
+                }])
 
     def test_browser_build_failure_does_not_serve_stale_output(self):
         distribution = self.caller / "server distribution"

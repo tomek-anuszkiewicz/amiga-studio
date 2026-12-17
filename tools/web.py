@@ -235,7 +235,7 @@ def main(arguments):
     serve = actions.add_parser("serve", help="build and serve a browser package on loopback")
     for action in (build, serve):
         add_package_arguments(action)
-        action.add_argument("--features", choices=("browser-test-observation", "fps-benchmark"),
+        action.add_argument("--features", choices=("browser-test-observation", "final", "fps-benchmark"),
                             help=argparse.SUPPRESS)
     build.add_argument("--receipt", type=Path, help=argparse.SUPPRESS)
     build.add_argument("--engine-config", type=Path, help=argparse.SUPPRESS)
