@@ -379,6 +379,12 @@ the actual thread's rollout before registering it. Registration retains the
 python tools/telemetry/register.py start --otel --project <primary> --task <task> --execution <execution>
 ```
 
+If the readiness check stops `start`, use the host account that provisioned
+capture and start any stopped Receiver or Collector container for this
+installation in Docker Desktop. Follow the [installed-service maintenance steps](#update-a-host-side-capture-installation)
+to check the saved installation. Run `python tools/telemetry/register.py status --project <primary>`
+and retry `start` only after status reports `ready: true`.
+
 Before reporting success, the host opens `.agent/task-archives/<task>/<execution>/registration.json`
 in the primary checkout. It verifies an open OTLP registration for the selected
 repository, task, execution and initiating thread. It also checks that the

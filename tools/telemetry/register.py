@@ -87,8 +87,11 @@ def arguments():
         if action == "start":
             command.add_argument("--at", help="Historical boundary for a selected evidence archive.")
             command.add_argument("--otel", action="store_true", help="Register with the installed Receiver over HTTP.")
-        if action in ("provision", "start"):
+        if action == "provision":
             command.add_argument("--collector-image", help="Override the pinned Collector at initial provision.")
+        if action == "start":
+            command.add_argument("--collector-image", help="If supplied, must match the saved Collector image.")
+        if action in ("provision", "start"):
             command.add_argument("--codex-home", type=Path, help="Defaults to the service's saved Codex home if any.")
         if action == "confirm":
             command.add_argument("--wait-seconds", type=wait_seconds, default=DEFAULT_WAIT_SECONDS)

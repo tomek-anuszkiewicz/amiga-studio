@@ -247,16 +247,32 @@ class RegistrationControlTests(RegistrationFixture, unittest.TestCase):
         return self.primary / "published"
 
     def test_flat_control_uses_saved_receiver_for_status_and_registration(self):
+        self.args.port = None
+        service = self.load_installation()
+        configured_port = 14318
+        self.save_revision(service, port=configured_port)
+        settings_path = service.root / "compose-settings.json"
+        # The saved port contributes to the snapshot directory's revision ID.
+        service.code.rename(service.code.with_name(read_json(settings_path)["config_id"]))
         service = self.load_installation()
         _, frozen = frozen_snapshot(FLAT_SNAPSHOT, FLAT_FILES)
         self.assertEqual(tuple(service.contents), FLAT_FILES)
         self.assertEqual({path.name for path in service.code.iterdir()}, set(FLAT_FILES))
         self.assertEqual({name: (service.code / name).read_bytes() for name in FLAT_FILES}, frozen)
         self.assertEqual(service.config_id, revision_digest(service.settings, frozen))
-        original_settings = (service.root / "compose-settings.json").read_bytes()
+        original_settings = settings_path.read_bytes()
         self.port = self.saved_receiver(service, "receiver")
-        with (patch("register.status", lambda _port, timeout: status(self.port, timeout=timeout)),
-              patch("register.send_registration", self.host_transport),
+
+        def receiver_status(port, *, timeout):
+            self.assertEqual(port, configured_port)
+            return status(self.port, timeout=timeout)
+
+        def receiver_registration(port, key, request, deadline):
+            self.assertEqual(port, configured_port)
+            return self.host_transport(port, key, request, deadline)
+
+        with (patch("register.status", receiver_status),
+              patch("register.send_registration", receiver_registration),
               patch.object(ComposeService, "legacy_stop") as legacy,
               patch("compose_service.docker", side_effect=AssertionError("Registration called Docker")) as docker):
             report = self.cli("status", thread=None)
@@ -286,7 +302,7 @@ class RegistrationControlTests(RegistrationFixture, unittest.TestCase):
         registration = read_json(self.registration())
         self.assertEqual(registration["end_utc"], end)
         self.assertEqual([entry["id"] for entry in registration["threads"]], [ROOT_THREAD, CONTINUATION])
-        self.assertEqual((service.root / "compose-settings.json").read_bytes(), original_settings)
+        self.assertEqual(settings_path.read_bytes(), original_settings)
 
     def test_pre_rest_snapshot_reports_legacy_and_limits_exec_to_the_owned_stop(self):
         self.args.port = None
