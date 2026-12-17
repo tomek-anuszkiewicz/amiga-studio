@@ -14,7 +14,7 @@ tracked_paths:
 # MemoryBus
 
 The M68000 requests a read or write through the address-bus interface
-([`AddressBus`](../../../crates/physical_memory/src/address_bus.rs)).
+([`CpuBus`](../../../crates/config/src/cpu_bus.rs)).
 The motherboard router ([`MemoryBus<'a>`](../../../crates/memory_bus/src/memory_bus.rs)) decodes the address and sends the
 access to physical memory ([`PhysicalMemory`](../../../crates/physical_memory/src/physical_memory.rs)), a custom-chip register, a CIA,
 or the RTC.
@@ -25,7 +25,7 @@ the components.
 
 The bus interface tells the CPU whether an access completed or
 must wait. These outcomes are `BusResult::Ready(value)` and
-`BusResult::WaitState` in `AddressBus`. `PhysicalMemory` implements the same
+`BusResult::WaitState` in `CpuBus`. `PhysicalMemory` implements the same
 interface so it can also serve direct accesses or test workloads.
 During normal emulator execution,
 `A500Machine::step_cck()` supplies `MemoryBus`. The CPU handles instruction
@@ -367,7 +367,7 @@ fixtures inject bytes through `PhysicalMemory::write_bytes_debug()`.
 - [`memory_bus.rs`](../../../crates/memory_bus/src/memory_bus.rs): Defines the live address router, RTC access, debug memory methods, and TAS handling.
 - [`custom_registers.rs`](../../../crates/memory_bus/src/custom_registers.rs): Routes live and debug custom-register reads and queued writes, including transfers shared by multiple chips.
 - [`cia_registers.rs`](../../../crates/memory_bus/src/cia_registers.rs): Routes CIA register access and applies committed CIA-A overlay output.
-- [`address_bus.rs`](../../../crates/physical_memory/src/address_bus.rs): Defines the access protocol and ready/wait result consumed by the CPU.
+- [`cpu_bus.rs`](../../../crates/config/src/cpu_bus.rs): Defines the access protocol and ready/wait result consumed by the CPU.
 - [`physical_memory.rs`](../../../crates/physical_memory/src/physical_memory.rs): Owns buffers, overlay, contention flag, reset behavior, and the bank-handler entry points.
 - [Physical Memory.md](Physical%20Memory.md): Specifies the installed bank map, storage operations, boot overlay, and direct DMA access behind the router.
 - [`map.rs`](../../../crates/physical_memory/src/map.rs) and [`presets.rs`](../../../crates/physical_memory/src/presets.rs): Define memory bank handlers and configured address ranges.

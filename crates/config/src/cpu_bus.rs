@@ -1,14 +1,11 @@
-//! 24-Bit Address Bus Protocol and Transfer Semantics
-//!
-//! Encapsulates cycle-exact bus transfer results (`BusResult`) and the core
-//! `AddressBus` trait implemented by both physical memory backplanes and test harnesses.
+//! Transfer contract shared by the CPU and its address space.
 
 /// Result of a physical bus access attempt (read or write)
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BusResult<T> {
     /// Bus access was granted and completed successfully with data (or `()` for write)
     Ready(T),
-    /// Bus access stalled due to Agnus DMA cycle stealing / wait state
+    /// The attempt had no effect and the CPU must retry the same transfer phase.
     WaitState,
 }
 
@@ -32,11 +29,10 @@ impl<T> BusResult<T> {
     }
 }
 
-/// Abstract 24-bit address bus interface
+/// Byte and big-endian word transfers in the CPU's 24-bit address space.
 ///
-/// Enables the M68000 CPU core to operate interchangeably with either the
-/// production Amiga 500 backplane (`MemoryBus`) or synthetic test harnesses (`TestMemoryBus`).
-pub trait AddressBus {
+/// The live board and standalone instruction fixtures implement this contract.
+pub trait CpuBus {
     /// Reads a single byte from the 24-bit address space
     fn read_byte(&mut self, addr: u32) -> BusResult<u8>;
 
@@ -55,6 +51,6 @@ pub trait AddressBus {
     /// Writes a 16-bit word to the 24-bit address space (must be even address)
     fn write_word(&mut self, addr: u32, val: u16) -> BusResult<()>;
 
-    /// Non-intrusive debug word read (does not advance bus state or trigger wait states)
-    fn read_word_debug(&self, addr: u32) -> u16;
+    /// Reads a word for reset or prefetch setup without advancing time or causing side effects.
+    fn read_word_untimed(&self, addr: u32) -> u16;
 }

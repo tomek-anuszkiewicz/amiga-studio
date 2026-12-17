@@ -6,6 +6,7 @@
 pub use agnus;
 pub use cia;
 pub use config;
+pub use config::cpu_bus::{BusResult, CpuBus};
 pub use cpu;
 pub use denise;
 pub use floppy;
@@ -15,7 +16,7 @@ pub use memory_bus;
 pub use memory_bus::MemoryBus;
 pub use paula;
 pub use physical_memory;
-pub use physical_memory::{AddressBus, BusResult, PhysicalMemory};
+pub use physical_memory::PhysicalMemory;
 pub use rtc;
 pub mod emulator_loop;
 pub mod state;

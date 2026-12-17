@@ -6,7 +6,7 @@ use config::cia_reg;
 use config::custom_reg;
 use config::{A500Config, VideoStandard};
 use machine_loop::BusResult;
-use machine_loop::{A500Machine, AddressBus};
+use machine_loop::{A500Machine, CpuBus};
 
 #[test]
 fn test_cross_chip_bplcon0_broadcast_latencies() {

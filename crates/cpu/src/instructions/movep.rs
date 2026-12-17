@@ -6,7 +6,7 @@ const LOAD_LONG: u8 = 1;
 const STORE_WORD: u8 = 2;
 use crate::micro::{common, ea, types::MicroStep};
 use crate::{Cpu, CpuState};
-use physical_memory::{AddressBus, BusResult};
+use config::cpu_bus::{BusResult, CpuBus};
 
 pub fn alu_movep_w_dn_disp(state: &mut CpuState, reg_src: u8, reg_dst: u8) {
     state.micro_mut().destination = (state.d_word(reg_src as usize) as u32) << 16;
@@ -27,7 +27,7 @@ pub fn alu_movep_l_disp_dn(state: &mut CpuState, _reg_src: u8, reg_dst: u8) {
 }
 
 /// CCK1: Appends one byte and advances the spaced address only after a successful read.
-fn step_movep_read_byte(cpu: &mut Cpu, bus: &mut dyn AddressBus) -> BusResult<()> {
+fn step_movep_read_byte(cpu: &mut Cpu, bus: &mut dyn CpuBus) -> BusResult<()> {
     let addr = cpu.state.micro().ea_addr;
     match bus.read_byte(addr & physical_memory::MASK_PHYSICAL_ADDRESS) {
         BusResult::WaitState => BusResult::WaitState,
@@ -40,7 +40,7 @@ fn step_movep_read_byte(cpu: &mut Cpu, bus: &mut dyn AddressBus) -> BusResult<()
 }
 
 /// CCK2: Transfers the high staged byte, retaining address and data while waiting.
-fn step_movep_write_byte(cpu: &mut Cpu, bus: &mut dyn AddressBus) -> BusResult<()> {
+fn step_movep_write_byte(cpu: &mut Cpu, bus: &mut dyn CpuBus) -> BusResult<()> {
     let addr = cpu.state.micro().ea_addr;
     let data = (cpu.state.micro().destination >> 24) as u8;
     match bus.write_byte(addr & physical_memory::MASK_PHYSICAL_ADDRESS, data) {

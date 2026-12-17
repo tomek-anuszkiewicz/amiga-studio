@@ -9,7 +9,7 @@
 use config::custom_reg;
 mod common;
 use common::MachineHarness;
-use machine_loop::{AddressBus, BusResult};
+use machine_loop::{BusResult, CpuBus};
 
 #[test]
 fn test_dmacon_bitwise_set_and_clear_across_subsystems() {

@@ -14,10 +14,9 @@ use std::process::Command;
 use std::time::Instant;
 
 use cpu::Cpu;
+use cpu::CpuBus;
 use memory_bus::MemoryBus;
-use physical_memory::{
-    A500Config, A500Preset, AddressBus, PhysicalMemory, VideoStandard, MAX_FAST_RAM_SIZE,
-};
+use physical_memory::{A500Config, A500Preset, PhysicalMemory, VideoStandard, MAX_FAST_RAM_SIZE};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
@@ -907,8 +906,8 @@ fn execute_program(
 fn execute_on_bus(
     fixture: &Fixture,
     cpu: &mut Cpu,
-    bus: &mut dyn AddressBus,
-    mut observe: impl FnMut(u32, u32, &dyn AddressBus),
+    bus: &mut dyn CpuBus,
+    mut observe: impl FnMut(u32, u32, &dyn CpuBus),
 ) -> Result<ExecutionCounts, String> {
     let mut clocks = 0u64;
     let mut total = 0usize;

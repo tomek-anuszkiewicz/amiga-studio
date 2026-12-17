@@ -3,12 +3,11 @@
 //! Provides cycle-exact 24-bit physical address decoding, 2-phase CCK arbitration,
 //! DMA wait-state stalling, and hardware quirks per Obsidian/Amiga/Design/MemoryBus.md.
 
-pub mod address_bus;
 mod chip_access;
 pub mod map;
 pub mod presets;
 
-pub use address_bus::{AddressBus, BusResult};
+use config::cpu_bus::{BusResult, CpuBus};
 pub use config::{
     A500Config, A500Preset, ChipRamSize, FastRamSize, RtcModel, SlowRamSize, VideoStandard,
     OPEN_BUS_BYTE, OPEN_BUS_WORD,
@@ -26,9 +25,10 @@ pub use rtc::RtcMsm6242b;
 
 use serde::{Deserialize, Serialize};
 
-pub const MASK_WORD_ADDRESS: u32 = MASK_PHYSICAL_ADDRESS & !1;
-
+/// Significant bits on the external CPU address bus.
 pub const MASK_PHYSICAL_ADDRESS: u32 = 0x00FF_FFFF;
+
+pub const MASK_WORD_ADDRESS: u32 = MASK_PHYSICAL_ADDRESS & !1;
 
 /// Fixed factory A500 Kickstart capacity, in bytes.
 pub const KICKSTART_ROM_SIZE: usize = 256 * 1024;
@@ -315,7 +315,7 @@ impl PhysicalMemory {
     }
 }
 
-impl AddressBus for PhysicalMemory {
+impl CpuBus for PhysicalMemory {
     fn read_byte(&mut self, addr: u32) -> BusResult<u8> {
         PhysicalMemory::read_byte(self, addr)
     }
@@ -332,7 +332,7 @@ impl AddressBus for PhysicalMemory {
         PhysicalMemory::write_word(self, addr, val)
     }
 
-    fn read_word_debug(&self, addr: u32) -> u16 {
+    fn read_word_untimed(&self, addr: u32) -> u16 {
         PhysicalMemory::read_word_debug(self, addr)
     }
 }

@@ -27,8 +27,8 @@ use crate::host_runtime::{Frontend, Lifecycle, Startup, Wake};
 use crate::media::StartupDisk;
 use crate::test_support::indexed_sector_write;
 use crate::video::VideoExchange;
+use config::cpu_bus::{BusResult, CpuBus};
 use debugger::DebuggerSession;
-use physical_memory::{AddressBus, BusResult};
 use std::{fs, path::Path};
 
 fn rom() -> Vec<u8> {

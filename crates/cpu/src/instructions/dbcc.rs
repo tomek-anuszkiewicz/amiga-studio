@@ -13,7 +13,7 @@ use crate::micro::encoding::condition;
 use crate::micro::types::MicroStep;
 use crate::state::CpuState;
 use crate::Cpu;
-use physical_memory::{AddressBus, BusResult};
+use config::cpu_bus::{BusResult, CpuBus};
 
 /// Taken branch execution steps (10 CPU clocks / 5 CCKs)
 pub static STEPS_DBCC_BRANCH_TAKEN: [MicroStep; 5] = [
@@ -50,7 +50,7 @@ pub static STEPS_DBCC_COUNTER_EXPIRED: [MicroStep; 7] = [
 
 impl Cpu {
     /// Discard the target word and redirect the next prefetch to the fallthrough.
-    fn step_dbcc_expired_target_finish_idle(&mut self, _bus: &mut dyn AddressBus) -> BusResult<()> {
+    fn step_dbcc_expired_target_finish_idle(&mut self, _bus: &mut dyn CpuBus) -> BusResult<()> {
         self.state.micro_mut().ea_addr = self.state.pc();
         BusResult::Ready(())
     }

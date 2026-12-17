@@ -7,12 +7,13 @@
 
 use agnus::Agnus;
 use cia::Cia;
+use config::cpu_bus::{BusResult, CpuBus};
 use config::custom_reg;
 use config::{A500Config, DelayedMutation, MutationMode, RtcModel, VideoStandard};
 use denise::{Denise, DeniseModel};
 use memory_bus::MemoryBus;
 use paula::Paula;
-use physical_memory::{AddressBus, BusResult, PhysicalMemory};
+use physical_memory::PhysicalMemory;
 use rtc::RtcMsm6242b;
 
 struct TestMotherboard {

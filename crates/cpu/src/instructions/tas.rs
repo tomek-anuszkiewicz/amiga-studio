@@ -13,11 +13,11 @@ use crate::micro::encoding::{extended_mode, mode};
 use crate::micro::types::MicroStep;
 use crate::state::CpuState;
 use crate::Cpu;
-use physical_memory::{AddressBus, BusResult};
+use config::cpu_bus::{BusResult, CpuBus};
 
 impl Cpu {
     /// CCK2: identifies the TAS write so the platform can apply its RMW erratum.
-    pub fn step_bus_write_tas_byte(&mut self, bus: &mut dyn AddressBus) -> BusResult<()> {
+    pub fn step_bus_write_tas_byte(&mut self, bus: &mut dyn CpuBus) -> BusResult<()> {
         bus.write_tas_byte(
             self.state.micro().ea_addr & physical_memory::MASK_PHYSICAL_ADDRESS,
             self.state.micro().destination as u8,

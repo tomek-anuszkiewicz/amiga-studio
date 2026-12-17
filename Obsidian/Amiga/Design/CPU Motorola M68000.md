@@ -22,7 +22,7 @@ execution classes are outside its scope.
 
 The [machine loop](Machine%20Loop.md) owns the CPU and advances it in Color Clock
 (CCK) steps. The CPU requests each access through an external
-[AddressBus](../../../crates/physical_memory/src/address_bus.rs). [MemoryBus](MemoryBus.md)
+[CpuBus](../../../crates/config/src/cpu_bus.rs). [MemoryBus](MemoryBus.md)
 routes the requests to RAM, ROM and devices.
 [Agnus](Agnus.md) arbitrates Chip RAM access for DMA, while
 [Paula's interrupt controller](Interrupts.md) supplies the CPU interrupt level.
@@ -73,7 +73,7 @@ Address lines A23-A1 select a word location. The upper and lower data strobes
 acknowledge (DTACK) distinguish the access and its completion. Function-code
 lines identify user or supervisor program or data space. Interrupt-priority
 inputs (IPL) and reset and handshake lines provide separate control paths.
-The AddressBus callbacks expose selected parts of that interface. The full
+The CpuBus callbacks expose selected parts of that interface. The full
 sequence of electrical pin transitions still needs a separate check.
 
 An ordinary byte or word bus cycle takes four CPU clocks, or two CCKs. In the
@@ -158,7 +158,7 @@ transaction ordering.
 | Vector | Cause and boundary |
 | --- | --- |
 | 0-1 | Reset supplies initial SSP and PC; it does not stack an exception frame. |
-| 2 | External Bus Error is not available through the current AddressBus interface. |
+| 2 | External Bus Error is not available through the current CpuBus interface. |
 | 3 | Address Error on an odd word/long transfer or instruction target. |
 | 4, 10, 11 | Illegal opcode and Line A/F decode exceptions. |
 | 5-7 | Instruction-generated divide-by-zero, CHK and TRAPV exceptions. |
@@ -182,7 +182,7 @@ instruction word, the saved SR, and the high and low words of the saved PC,
 in that order. The information word carries read/write status in bit 4, an
 instruction/not marker in bit 3 and a function code in bits 2-0 alongside
 retained instruction bits. The model derives these fields from the fault path.
-Separate electrical FC or instruction/not pins are outside the AddressBus
+Separate electrical FC or instruction/not pins are outside the CpuBus
 interface.
 
 RESET, STOP, RTE, writes to the full SR and USP transfers require supervisor
@@ -279,7 +279,7 @@ input for the physical HALT pin.
 ## Amiga-specific TAS bus behavior
 
 TAS performs a read-modify-write transfer and sets flags from the original
-byte. The CPU issues a distinct TAS write through AddressBus. On this Amiga
+byte. The CPU issues a distinct TAS write through CpuBus. On this Amiga
 bus, [MemoryBus](MemoryBus.md) discards the TAS write phase for Chip and Slow
 RAM, permits it for Fast RAM and uses ordinary byte routing for other banks.
 The effect is a CPU and motherboard interaction specific to TAS. Ordinary

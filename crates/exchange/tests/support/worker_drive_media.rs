@@ -7,9 +7,9 @@ use crate::commands::{HostCommand, HostRequest, HostValue, RestoreMedia, StudioC
 use crate::machine_config::{DeviceKind, MachineConfig};
 use crate::media::{MachineSetup, PreparedDisk, PreparedTrack};
 use crate::save_metadata::SaveAssociation;
+use config::cpu_bus::{BusResult, CpuBus};
 use config::VideoStandard;
 use debugger::DebuggerSession;
-use physical_memory::{AddressBus, BusResult};
 use save_state::RestoreSources;
 
 #[path = "../../../save_state/tests/support/sector_disk.rs"]

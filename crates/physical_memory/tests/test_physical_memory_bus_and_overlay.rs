@@ -2,7 +2,8 @@
 
 use config::chip_ram::ChipRamAccess;
 
-use physical_memory::{A500Config, A500Preset, BusResult, PhysicalMemory};
+use config::cpu_bus::BusResult;
+use physical_memory::{A500Config, A500Preset, PhysicalMemory};
 
 #[test]
 fn test_boot_overlay_and_cia_control() {

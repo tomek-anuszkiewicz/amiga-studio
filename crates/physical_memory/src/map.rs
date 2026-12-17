@@ -3,7 +3,8 @@
 //! Dispatches memory banks using a 256-entry table
 //! of direct function pointers to bank read/write handler methods.
 
-use super::{BusResult, PhysicalMemory, OPEN_BUS_BYTE, OPEN_BUS_WORD};
+use super::{PhysicalMemory, OPEN_BUS_BYTE, OPEN_BUS_WORD};
+use config::cpu_bus::BusResult;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 const FAST_RAM_BASE: u32 = 0x200000;

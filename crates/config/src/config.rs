@@ -6,6 +6,7 @@
 pub mod address_map;
 pub mod big_array;
 pub mod chip_ram;
+pub mod cpu_bus;
 pub mod dmal;
 mod fatal;
 pub mod floppy_geometry;

@@ -1,6 +1,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
-use physical_memory::{BusResult, MemoryBank, PhysicalMemory};
+use config::cpu_bus::BusResult;
+use physical_memory::{MemoryBank, PhysicalMemory};
 
 #[test]
 fn test_bank_map_classification() {
@@ -84,10 +85,10 @@ fn test_bank_handler_direct_method_pointer_dispatch() {
     let chip_handler = bus.bank_map[0x00];
     assert_eq!(
         (chip_handler.write_byte)(&mut bus, 0x000100, 0x42),
-        physical_memory::BusResult::Ready(())
+        config::cpu_bus::BusResult::Ready(())
     );
     let val = (chip_handler.read_byte)(&mut bus, 0x000100);
-    assert_eq!(val, physical_memory::BusResult::Ready(0x42));
+    assert_eq!(val, config::cpu_bus::BusResult::Ready(0x42));
 
     // Verify through normal bus read
     assert_eq!(bus.read_byte_debug(0x000100), 0x42);

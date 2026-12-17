@@ -3,12 +3,11 @@ use super::{extend_digest, RamImage, DIGEST_START, GUARD, GUARD_BYTES};
 use agnus::Agnus;
 use cia::Cia;
 use config::chip_ram::ChipRamAccess;
+use config::cpu_bus::{BusResult, CpuBus};
 use denise::{Denise, DeniseModel};
 use memory_bus::MemoryBus;
 use paula::Paula;
-use physical_memory::{
-    A500Config, AddressBus, BusResult, MemoryBank, PhysicalMemory, VideoStandard,
-};
+use physical_memory::{A500Config, MemoryBank, PhysicalMemory, VideoStandard};
 use rtc::RtcMsm6242b;
 use serde_json::{json, Value};
 

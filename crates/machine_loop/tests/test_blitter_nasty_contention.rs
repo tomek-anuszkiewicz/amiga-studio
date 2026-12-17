@@ -8,8 +8,8 @@
 use config::custom_reg;
 mod common;
 use common::MachineHarness;
+use config::cpu_bus::BusResult;
 use config::A500Preset;
-use physical_memory::BusResult;
 
 #[test]
 fn test_blitter_nasty_blocks_chip_ram_and_allows_fast_ram() {

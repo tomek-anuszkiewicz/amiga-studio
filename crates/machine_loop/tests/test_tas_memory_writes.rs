@@ -8,7 +8,7 @@ mod common;
 
 use common::MachineHarness;
 use config::A500Preset;
-use machine_loop::{AddressBus, BusResult};
+use machine_loop::{BusResult, CpuBus};
 
 fn check_tas_memory_region(base: u32, suppress_write: bool) {
     let mut failures = Vec::new();

@@ -12,10 +12,10 @@ use super::{
 #[cfg(any(unix, windows))]
 use super::{owner_with_latched_motors, ADF_BYTES};
 use crate::commands::{HostCommand, HostValue, StudioCommand, StudioValue};
+use config::cpu_bus::{BusResult, CpuBus};
 use config::custom_reg::{agnus, paula};
 use debugger::DebuggerSession;
 use machine_loop::floppy as drive;
-use physical_memory::{AddressBus, BusResult};
 use std::{
     fs,
     path::Path,

@@ -33,7 +33,7 @@ pub use state::{
 };
 
 use crate::micro::types;
-use physical_memory::{AddressBus, BusResult};
+pub use config::cpu_bus::{BusResult, CpuBus};
 use serde::{Deserialize, Serialize};
 
 const BIT_ADDRESS_ERROR_READ: u16 = 0x10;
@@ -61,17 +61,17 @@ impl Cpu {
     }
 
     /// Reset: Zeroes data/address registers and USP, then initialises supervisor vectors
-    pub fn reset(&mut self, bus: &mut dyn AddressBus) {
+    pub fn reset(&mut self, bus: &mut dyn CpuBus) {
         self.state.clear_registers();
         self.reset_internal(bus);
     }
 
     /// Warm Reset: Preserves data/address registers and USP intact, then reloads supervisor vectors
-    pub fn reset_warm(&mut self, bus: &mut dyn AddressBus) {
+    pub fn reset_warm(&mut self, bus: &mut dyn CpuBus) {
         self.reset_internal(bus);
     }
 
-    fn reset_internal(&mut self, bus: &mut dyn AddressBus) {
+    fn reset_internal(&mut self, bus: &mut dyn CpuBus) {
         self.state.set_sr(crate::state::SR_RESET_DEFAULT);
         self.state.set_stopped(false);
         self.state.set_halted(false);
@@ -82,15 +82,15 @@ impl Cpu {
 
         // Fetch initial SSP from Vector 0 ($000000)
         let ssp_addr = crate::state::vector::addr(crate::state::vector::RESET_SSP);
-        let ssp_hi = bus.read_word_debug(ssp_addr);
-        let ssp_lo = bus.read_word_debug(ssp_addr + 2);
+        let ssp_hi = bus.read_word_untimed(ssp_addr);
+        let ssp_lo = bus.read_word_untimed(ssp_addr + 2);
         let initial_ssp = ((ssp_hi as u32) << 16) | (ssp_lo as u32);
         self.state.set_ssp(initial_ssp);
 
         // Fetch initial PC from Vector 1 ($000004)
         let pc_addr = crate::state::vector::addr(crate::state::vector::RESET_PC);
-        let pc_hi = bus.read_word_debug(pc_addr);
-        let pc_lo = bus.read_word_debug(pc_addr + 2);
+        let pc_hi = bus.read_word_untimed(pc_addr);
+        let pc_lo = bus.read_word_untimed(pc_addr + 2);
         self.state.set_pc(((pc_hi as u32) << 16) | (pc_lo as u32));
         self.state.set_instruction_pc(self.state.pc());
 
@@ -106,10 +106,10 @@ impl Cpu {
         }
 
         // Prime prefetch pipeline
-        self.state.set_ir(bus.read_word_debug(self.state.pc()));
+        self.state.set_ir(bus.read_word_untimed(self.state.pc()));
         self.state.set_pc(self.state.pc().wrapping_add(2));
         self.state
-            .set_prefetch(bus.read_word_debug(self.state.pc()));
+            .set_prefetch(bus.read_word_untimed(self.state.pc()));
         self.state.set_pc(self.state.pc().wrapping_add(2));
 
         // Initiate the initial instruction descriptor immediately so CPU micro-state is fully ready
@@ -151,7 +151,7 @@ impl Cpu {
 
     /// CCK phase stepping primitive (each invocation steps exactly 1 CCK = 2 CPU clocks).
     /// Performs instruction boundary validation and initiates the active instruction if uninitialized.
-    pub fn step_cck(&mut self, bus: &mut dyn AddressBus) -> bool {
+    pub fn step_cck(&mut self, bus: &mut dyn CpuBus) -> bool {
         self.prepare_execution() && self.execute_cck(bus)
     }
 
@@ -165,7 +165,7 @@ impl Cpu {
         self.ensure_instruction_ready()
     }
 
-    fn execute_cck(&mut self, bus: &mut dyn AddressBus) -> bool {
+    fn execute_cck(&mut self, bus: &mut dyn CpuBus) -> bool {
         // Every active CCK phase step advances global and instruction clocks by 2 CPU clocks (1 CCK)
         self.advance_clocks(MicroStep::CCK_CLOCKS as u32);
 
@@ -366,7 +366,7 @@ impl Cpu {
     }
 
     /// Executes exactly one full M68000 instruction via direct table dispatch
-    pub fn step_instruction(&mut self, bus: &mut dyn AddressBus) -> u32 {
+    pub fn step_instruction(&mut self, bus: &mut dyn CpuBus) -> u32 {
         if !self.prepare_execution() {
             return 0;
         }
@@ -386,14 +386,15 @@ impl Cpu {
     ///
     /// This bypasses the 68000 vector table cold reset sequence to allow immediate
     /// execution in unit tests or synthetic debugger harnesses.
-    pub fn set_pc_and_prime_prefetch(&mut self, target_pc: u32, bus: &mut dyn AddressBus) {
+    pub fn set_pc_and_prime_prefetch(&mut self, target_pc: u32, bus: &mut dyn CpuBus) {
         self.state.set_instruction_pc(target_pc);
         self.state.set_pc(target_pc);
-        self.state
-            .set_ir(bus.read_word_debug(self.state.pc() & physical_memory::MASK_PHYSICAL_ADDRESS));
+        self.state.set_ir(
+            bus.read_word_untimed(self.state.pc() & physical_memory::MASK_PHYSICAL_ADDRESS),
+        );
         self.state.set_pc(self.state.pc().wrapping_add(2));
         self.state.set_prefetch(
-            bus.read_word_debug(self.state.pc() & physical_memory::MASK_PHYSICAL_ADDRESS),
+            bus.read_word_untimed(self.state.pc() & physical_memory::MASK_PHYSICAL_ADDRESS),
         );
         self.state.set_pc(self.state.pc().wrapping_add(2));
         self.state.micro_mut().reset();

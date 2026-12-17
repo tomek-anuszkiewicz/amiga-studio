@@ -278,7 +278,8 @@ fn execution_profile(fixture: &Fixture, workload: &RoundTrip) -> Result<Executio
     let mut cpu = fixture.initial_cpu.clone();
     let mut bus = fixture.initial_bus.clone();
     let counts = execute_on_bus(fixture, &mut cpu, &mut bus, |pc, next_pc, bus| {
-        let (instruction, length) = disassembler::disassemble(pc, |addr| bus.read_word_debug(addr));
+        let (instruction, length) =
+            disassembler::disassemble(pc, |addr| bus.read_word_untimed(addr));
         let words = &instruction.words[..instruction.word_count];
         let opcode = words[0];
         let mnemonic = instruction.mnemonic;

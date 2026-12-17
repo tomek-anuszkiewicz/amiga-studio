@@ -1,8 +1,9 @@
 //! Scripted refusals and transfer observations for ordinary CPU tests.
 #![allow(dead_code)]
 
+use config::cpu_bus::{BusResult, CpuBus};
 use cpu::{Cpu, CpuState};
-use physical_memory::{AddressBus, BusResult, PhysicalMemory};
+use physical_memory::PhysicalMemory;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Access {
@@ -75,7 +76,7 @@ impl RecordingBus {
     }
 }
 
-impl AddressBus for RecordingBus {
+impl CpuBus for RecordingBus {
     fn read_byte(&mut self, addr: u32) -> BusResult<u8> {
         if self.accept(Access::ReadByte(addr)) {
             self.memory.read_byte(addr)
@@ -108,7 +109,7 @@ impl AddressBus for RecordingBus {
         }
     }
 
-    fn read_word_debug(&self, addr: u32) -> u16 {
+    fn read_word_untimed(&self, addr: u32) -> u16 {
         self.memory.read_word_debug(addr)
     }
 }
@@ -184,7 +185,7 @@ pub fn run_next_instruction(cpu: &mut Cpu, bus: &mut RecordingBus, base_clocks: 
     panic!("instruction did not complete within the fixture limit");
 }
 
-pub fn retire_to(cpu: &mut Cpu, bus: &mut dyn AddressBus, next_pc: u32) {
+pub fn retire_to(cpu: &mut Cpu, bus: &mut dyn CpuBus, next_pc: u32) {
     for _ in 0..2048 {
         if cpu.step_cck(bus) {
             assert_eq!(cpu.state.instruction_pc(), next_pc);

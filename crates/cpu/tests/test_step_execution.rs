@@ -1,7 +1,8 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
+use config::cpu_bus::BusResult;
 use cpu::Cpu;
-use physical_memory::{BusResult, PhysicalMemory};
+use physical_memory::PhysicalMemory;
 
 #[test]
 fn test_cck_unblocked_read_cycle() {

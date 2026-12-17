@@ -1,7 +1,7 @@
 //! Specialized Micro-Step Execution Handlers for M68000 CPU
 
 use crate::Cpu;
-use physical_memory::{AddressBus, BusResult};
+use config::cpu_bus::{BusResult, CpuBus};
 
 impl Cpu {
     // ========================================================================
@@ -9,7 +9,7 @@ impl Cpu {
     // ========================================================================
 
     /// CCK1: Reads source byte from memory into `self.state.micro.source`
-    pub fn step_bus_read_src_byte(&mut self, bus: &mut dyn AddressBus) -> BusResult<()> {
+    pub fn step_bus_read_src_byte(&mut self, bus: &mut dyn CpuBus) -> BusResult<()> {
         let addr = self.state.micro().ea_addr & physical_memory::MASK_PHYSICAL_ADDRESS;
         match bus.read_byte(addr) {
             BusResult::WaitState => BusResult::WaitState,
@@ -21,7 +21,7 @@ impl Cpu {
     }
 
     /// CCK1: Reads source word from memory into `self.state.micro.source`
-    pub fn step_bus_read_src_word(&mut self, bus: &mut dyn AddressBus) -> BusResult<()> {
+    pub fn step_bus_read_src_word(&mut self, bus: &mut dyn CpuBus) -> BusResult<()> {
         let addr = self.state.micro().ea_addr;
         if (addr & 1) != 0 {
             self.trigger_address_error(addr, true, false);
@@ -38,7 +38,7 @@ impl Cpu {
     }
 
     /// CCK1: Reads destination byte from memory into `self.state.micro.destination`
-    pub fn step_bus_read_dst_byte(&mut self, bus: &mut dyn AddressBus) -> BusResult<()> {
+    pub fn step_bus_read_dst_byte(&mut self, bus: &mut dyn CpuBus) -> BusResult<()> {
         let addr = self.state.micro().ea_addr & physical_memory::MASK_PHYSICAL_ADDRESS;
         match bus.read_byte(addr) {
             BusResult::WaitState => BusResult::WaitState,
@@ -50,7 +50,7 @@ impl Cpu {
     }
 
     /// CCK1: Reads destination word from memory into `self.state.micro.destination`
-    pub fn step_bus_read_dst_word(&mut self, bus: &mut dyn AddressBus) -> BusResult<()> {
+    pub fn step_bus_read_dst_word(&mut self, bus: &mut dyn CpuBus) -> BusResult<()> {
         let addr = self.state.micro().ea_addr;
         if (addr & 1) != 0 {
             self.trigger_address_error(addr, true, false);
@@ -67,7 +67,7 @@ impl Cpu {
     }
 
     /// CCK1: Reads source byte from memory using `self.state.micro.addr1` into `self.state.micro.source`
-    pub fn step_bus_read_addr1_byte(&mut self, bus: &mut dyn AddressBus) -> BusResult<()> {
+    pub fn step_bus_read_addr1_byte(&mut self, bus: &mut dyn CpuBus) -> BusResult<()> {
         let addr = self.state.micro().addr1 & physical_memory::MASK_PHYSICAL_ADDRESS;
         match bus.read_byte(addr) {
             BusResult::WaitState => BusResult::WaitState,
@@ -79,7 +79,7 @@ impl Cpu {
     }
 
     /// CCK1: Reads source word from memory using `self.state.micro.addr1` into `self.state.micro.source`
-    pub fn step_bus_read_addr1_word(&mut self, bus: &mut dyn AddressBus) -> BusResult<()> {
+    pub fn step_bus_read_addr1_word(&mut self, bus: &mut dyn CpuBus) -> BusResult<()> {
         let addr = self.state.micro().addr1;
         if (addr & 1) != 0 {
             self.trigger_address_error(addr, true, false);
@@ -96,7 +96,7 @@ impl Cpu {
     }
 
     /// CCK1: Reads destination byte from memory using `self.state.micro.addr2` into `self.state.micro.destination`
-    pub fn step_bus_read_addr2_byte(&mut self, bus: &mut dyn AddressBus) -> BusResult<()> {
+    pub fn step_bus_read_addr2_byte(&mut self, bus: &mut dyn CpuBus) -> BusResult<()> {
         let addr = self.state.micro().addr2 & physical_memory::MASK_PHYSICAL_ADDRESS;
         match bus.read_byte(addr) {
             BusResult::WaitState => BusResult::WaitState,
@@ -108,7 +108,7 @@ impl Cpu {
     }
 
     /// CCK1: Reads destination word from memory using `self.state.micro.addr2` into `self.state.micro.destination`
-    pub fn step_bus_read_addr2_word(&mut self, bus: &mut dyn AddressBus) -> BusResult<()> {
+    pub fn step_bus_read_addr2_word(&mut self, bus: &mut dyn CpuBus) -> BusResult<()> {
         let addr = self.state.micro().addr2;
         if (addr & 1) != 0 {
             self.trigger_address_error(addr, true, false);
@@ -125,7 +125,7 @@ impl Cpu {
     }
 
     /// CCK1: Reads high word of 32-bit source operand using `self.state.micro.addr1` into bits 16..31 of `source`
-    pub fn step_bus_read_addr1_long_high(&mut self, bus: &mut dyn AddressBus) -> BusResult<()> {
+    pub fn step_bus_read_addr1_long_high(&mut self, bus: &mut dyn CpuBus) -> BusResult<()> {
         let addr = self.state.micro().addr1;
         if (addr & 1) != 0 {
             self.trigger_address_error(addr, true, false);
@@ -142,7 +142,7 @@ impl Cpu {
     }
 
     /// CCK1: Reads low word of 32-bit source operand using `self.state.micro.addr1.wrapping_add(2)` into bits 0..15 of `source`
-    pub fn step_bus_read_addr1_long_low(&mut self, bus: &mut dyn AddressBus) -> BusResult<()> {
+    pub fn step_bus_read_addr1_long_low(&mut self, bus: &mut dyn CpuBus) -> BusResult<()> {
         let addr = self.state.micro().addr1.wrapping_add(2);
         if (addr & 1) != 0 {
             self.trigger_address_error(addr, true, false);
@@ -160,7 +160,7 @@ impl Cpu {
     }
 
     /// CCK1: Reads high word of 32-bit destination operand using `self.state.micro.addr2` into bits 16..31 of `destination`
-    pub fn step_bus_read_addr2_long_high(&mut self, bus: &mut dyn AddressBus) -> BusResult<()> {
+    pub fn step_bus_read_addr2_long_high(&mut self, bus: &mut dyn CpuBus) -> BusResult<()> {
         let addr = self.state.micro().addr2;
         if (addr & 1) != 0 {
             self.trigger_address_error(addr, true, false);
@@ -177,7 +177,7 @@ impl Cpu {
     }
 
     /// CCK1: Reads low word of 32-bit destination operand using `self.state.micro.addr2.wrapping_add(2)` into bits 0..15 of `destination`
-    pub fn step_bus_read_addr2_long_low(&mut self, bus: &mut dyn AddressBus) -> BusResult<()> {
+    pub fn step_bus_read_addr2_long_low(&mut self, bus: &mut dyn CpuBus) -> BusResult<()> {
         let addr = self.state.micro().addr2.wrapping_add(2);
         if (addr & 1) != 0 {
             self.trigger_address_error(addr, true, false);
@@ -195,7 +195,7 @@ impl Cpu {
     }
 
     /// CCK2: Writes byte from `self.state.micro.destination` to memory using `self.state.micro.addr2`
-    pub fn step_bus_write_addr2_byte(&mut self, bus: &mut dyn AddressBus) -> BusResult<()> {
+    pub fn step_bus_write_addr2_byte(&mut self, bus: &mut dyn CpuBus) -> BusResult<()> {
         let addr = self.state.micro().addr2;
         let val = (self.state.micro().destination & 0xFF) as u8;
         let addr_masked = addr & physical_memory::MASK_PHYSICAL_ADDRESS;
@@ -206,7 +206,7 @@ impl Cpu {
     }
 
     /// CCK2: Writes word from `self.state.micro.destination` to memory using `self.state.micro.addr2`
-    pub fn step_bus_write_addr2_word(&mut self, bus: &mut dyn AddressBus) -> BusResult<()> {
+    pub fn step_bus_write_addr2_word(&mut self, bus: &mut dyn CpuBus) -> BusResult<()> {
         let addr = self.state.micro().addr2;
         if (addr & 1) != 0 {
             self.trigger_address_error(addr, false, false);
@@ -221,7 +221,7 @@ impl Cpu {
     }
 
     /// CCK2: Writes low word of 32-bit destination to memory at predecrement address `addr2 + 2`
-    pub fn step_bus_write_addr2_pd_long_low(&mut self, bus: &mut dyn AddressBus) -> BusResult<()> {
+    pub fn step_bus_write_addr2_pd_long_low(&mut self, bus: &mut dyn CpuBus) -> BusResult<()> {
         let addr = self.state.micro().addr2.wrapping_add(2);
         if (addr & 1) != 0 {
             self.trigger_address_error(addr, false, false);
@@ -236,7 +236,7 @@ impl Cpu {
     }
 
     /// CCK2: Writes high word of 32-bit destination to memory at predecrement address `addr2`
-    pub fn step_bus_write_addr2_pd_long_high(&mut self, bus: &mut dyn AddressBus) -> BusResult<()> {
+    pub fn step_bus_write_addr2_pd_long_high(&mut self, bus: &mut dyn CpuBus) -> BusResult<()> {
         let addr = self.state.micro().addr2;
         if (addr & 1) != 0 {
             self.trigger_address_error(addr, false, false);
@@ -251,7 +251,7 @@ impl Cpu {
     }
 
     /// CCK1: Reads high word of 32-bit source operand into bits 16..31 of `source`
-    pub fn step_bus_read_src_long_high(&mut self, bus: &mut dyn AddressBus) -> BusResult<()> {
+    pub fn step_bus_read_src_long_high(&mut self, bus: &mut dyn CpuBus) -> BusResult<()> {
         let addr = self.state.micro().ea_addr;
         if (addr & 1) != 0 {
             self.trigger_address_error(addr, true, false);
@@ -268,7 +268,7 @@ impl Cpu {
     }
 
     /// CCK1: Reads low word of 32-bit source operand into bits 0..15 of `source`
-    pub fn step_bus_read_src_long_low(&mut self, bus: &mut dyn AddressBus) -> BusResult<()> {
+    pub fn step_bus_read_src_long_low(&mut self, bus: &mut dyn CpuBus) -> BusResult<()> {
         let addr = self.state.micro().ea_addr.wrapping_add(2);
         if (addr & 1) != 0 {
             self.trigger_address_error(addr, true, false);
@@ -286,7 +286,7 @@ impl Cpu {
     }
 
     /// CCK1: Reads high word of 32-bit destination operand into bits 16..31 of `destination`
-    pub fn step_bus_read_dst_long_high(&mut self, bus: &mut dyn AddressBus) -> BusResult<()> {
+    pub fn step_bus_read_dst_long_high(&mut self, bus: &mut dyn CpuBus) -> BusResult<()> {
         let addr = self.state.micro().ea_addr;
         if (addr & 1) != 0 {
             self.trigger_address_error(addr, true, false);
@@ -303,7 +303,7 @@ impl Cpu {
     }
 
     /// CCK1: Reads low word of 32-bit destination operand into bits 0..15 of `destination`
-    pub fn step_bus_read_dst_long_low(&mut self, bus: &mut dyn AddressBus) -> BusResult<()> {
+    pub fn step_bus_read_dst_long_low(&mut self, bus: &mut dyn CpuBus) -> BusResult<()> {
         let addr = self.state.micro().ea_addr.wrapping_add(2);
         if (addr & 1) != 0 {
             self.trigger_address_error(addr, true, false);
@@ -321,7 +321,7 @@ impl Cpu {
     }
 
     /// CCK1: Reads high word of 32-bit split source operand (predecrement) into bits 16..31 of `source`
-    pub fn step_bus_read_src_split_high(&mut self, bus: &mut dyn AddressBus) -> BusResult<()> {
+    pub fn step_bus_read_src_split_high(&mut self, bus: &mut dyn CpuBus) -> BusResult<()> {
         let addr = self.state.micro().ea_addr;
         if (addr & 1) != 0 {
             self.trigger_address_error(addr, true, false);
@@ -339,7 +339,7 @@ impl Cpu {
     }
 
     /// CCK1: Reads high word of 32-bit split destination operand (predecrement) into bits 16..31 of `destination`
-    pub fn step_bus_read_dst_split_high(&mut self, bus: &mut dyn AddressBus) -> BusResult<()> {
+    pub fn step_bus_read_dst_split_high(&mut self, bus: &mut dyn CpuBus) -> BusResult<()> {
         let addr = self.state.micro().ea_addr;
         if (addr & 1) != 0 {
             self.trigger_address_error(addr, true, false);
@@ -357,7 +357,7 @@ impl Cpu {
     }
 
     /// CCK2: Writes byte from `self.state.micro.destination` to memory
-    pub fn step_bus_write_dst_byte(&mut self, bus: &mut dyn AddressBus) -> BusResult<()> {
+    pub fn step_bus_write_dst_byte(&mut self, bus: &mut dyn CpuBus) -> BusResult<()> {
         let addr = self.state.micro().ea_addr;
         let val = (self.state.micro().destination & 0xFF) as u8;
         let addr_masked = addr & physical_memory::MASK_PHYSICAL_ADDRESS;
@@ -368,7 +368,7 @@ impl Cpu {
     }
 
     /// CCK1: Checks destination alignment before the word/long write bus cycle.
-    pub fn step_bus_write_dst_idle(&mut self, _bus: &mut dyn AddressBus) -> BusResult<()> {
+    pub fn step_bus_write_dst_idle(&mut self, _bus: &mut dyn CpuBus) -> BusResult<()> {
         let addr = self.state.micro().ea_addr;
         if (addr & 1) != 0 {
             self.trigger_address_error(addr, false, false);
@@ -377,7 +377,7 @@ impl Cpu {
     }
 
     /// CCK2: Writes word from `self.state.micro.destination` to memory
-    pub fn step_bus_write_dst_word(&mut self, bus: &mut dyn AddressBus) -> BusResult<()> {
+    pub fn step_bus_write_dst_word(&mut self, bus: &mut dyn CpuBus) -> BusResult<()> {
         let addr = self.state.micro().ea_addr;
         if (addr & 1) != 0 {
             self.trigger_address_error(addr, false, false);
@@ -392,7 +392,7 @@ impl Cpu {
     }
 
     /// CCK2: Writes high word of 32-bit destination to memory
-    pub fn step_bus_write_dst_long_high(&mut self, bus: &mut dyn AddressBus) -> BusResult<()> {
+    pub fn step_bus_write_dst_long_high(&mut self, bus: &mut dyn CpuBus) -> BusResult<()> {
         let addr = self.state.micro().ea_addr;
         if (addr & 1) != 0 {
             self.trigger_address_error(addr, false, false);
@@ -407,7 +407,7 @@ impl Cpu {
     }
 
     /// CCK2: Completes a predecrement word store and retires the staged prefetch.
-    pub fn step_bus_write_dst_pd_word(&mut self, bus: &mut dyn AddressBus) -> BusResult<()> {
+    pub fn step_bus_write_dst_pd_word(&mut self, bus: &mut dyn CpuBus) -> BusResult<()> {
         let addr = self.state.micro().ea_addr;
         if (addr & 1) != 0 {
             self.trigger_address_error(addr, false, false);
@@ -426,7 +426,7 @@ impl Cpu {
     }
 
     /// CCK2: Writes low word of 32-bit destination to memory + 2
-    pub fn step_bus_write_dst_long_low(&mut self, bus: &mut dyn AddressBus) -> BusResult<()> {
+    pub fn step_bus_write_dst_long_low(&mut self, bus: &mut dyn CpuBus) -> BusResult<()> {
         let addr = self.state.micro().ea_addr.wrapping_add(2);
         if (addr & 1) != 0 {
             self.trigger_address_error(addr, false, false);
@@ -441,7 +441,7 @@ impl Cpu {
     }
 
     /// CCK2: Writes low word of 32-bit destination to memory at predecrement address (An - 2)
-    pub fn step_bus_write_dst_pd_long_low(&mut self, bus: &mut dyn AddressBus) -> BusResult<()> {
+    pub fn step_bus_write_dst_pd_long_low(&mut self, bus: &mut dyn CpuBus) -> BusResult<()> {
         let addr = self.state.micro().ea_addr;
         if (addr & 1) != 0 {
             self.trigger_address_error(addr, false, false);
@@ -460,7 +460,7 @@ impl Cpu {
     }
 
     /// CCK2: Writes high word of 32-bit destination to memory at predecrement address (An - 4)
-    pub fn step_bus_write_dst_pd_long_high(&mut self, bus: &mut dyn AddressBus) -> BusResult<()> {
+    pub fn step_bus_write_dst_pd_long_high(&mut self, bus: &mut dyn CpuBus) -> BusResult<()> {
         let addr = self.state.micro().ea_addr.wrapping_sub(2);
         if (addr & 1) != 0 {
             self.trigger_address_error(addr, false, false);
@@ -483,7 +483,7 @@ impl Cpu {
     }
 
     /// CCK1: Extension word fetch from PC directly into `self.state.prefetch`
-    pub fn step_fetch_extension_read(&mut self, bus: &mut dyn AddressBus) -> BusResult<()> {
+    pub fn step_fetch_extension_read(&mut self, bus: &mut dyn CpuBus) -> BusResult<()> {
         let addr = self.state.pc() & physical_memory::MASK_PHYSICAL_ADDRESS;
         match bus.read_word(addr) {
             BusResult::WaitState => BusResult::WaitState,
@@ -495,13 +495,13 @@ impl Cpu {
     }
 
     /// CCK2: Extension word finish - advances PC += 2
-    pub fn step_fetch_extension_finish(&mut self, _bus: &mut dyn AddressBus) -> BusResult<()> {
+    pub fn step_fetch_extension_finish(&mut self, _bus: &mut dyn CpuBus) -> BusResult<()> {
         self.state.set_pc(self.state.pc().wrapping_add(2));
         BusResult::Ready(())
     }
 
     /// CCK1: Prefetch next opcode from PC into `self.state.micro.irc`
-    pub fn step_prefetch_next_read(&mut self, bus: &mut dyn AddressBus) -> BusResult<()> {
+    pub fn step_prefetch_next_read(&mut self, bus: &mut dyn CpuBus) -> BusResult<()> {
         let addr = self.state.pc() & physical_memory::MASK_PHYSICAL_ADDRESS;
         match bus.read_word(addr) {
             BusResult::WaitState => BusResult::WaitState,
@@ -513,7 +513,7 @@ impl Cpu {
     }
 
     /// CCK2: Prefetch to IRC finish - advances prefetch pipeline into IR
-    pub fn step_prefetch_irc_finish(&mut self, _bus: &mut dyn AddressBus) -> BusResult<()> {
+    pub fn step_prefetch_irc_finish(&mut self, _bus: &mut dyn CpuBus) -> BusResult<()> {
         self.state.set_ir(self.state.prefetch());
         self.state.set_prefetch(self.state.micro().irc);
         self.state.set_pc(self.state.pc().wrapping_add(2));
@@ -522,7 +522,7 @@ impl Cpu {
     }
 
     /// CCK2: Advances the completed prefetch address while retaining IR until the store completes.
-    pub fn step_prefetch_irc_advance_idle(&mut self, _bus: &mut dyn AddressBus) -> BusResult<()> {
+    pub fn step_prefetch_irc_advance_idle(&mut self, _bus: &mut dyn CpuBus) -> BusResult<()> {
         self.state.set_pc(self.state.pc().wrapping_add(2));
         BusResult::Ready(())
     }

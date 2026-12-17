@@ -7,12 +7,13 @@
 
 use agnus::Agnus;
 use cia::Cia;
+use config::cpu_bus::{BusResult, CpuBus};
 use config::{cia_reg, custom_reg};
 use config::{A500Config, A500Preset, RtcModel, VideoStandard};
 use denise::{Denise, DeniseModel};
 use memory_bus::MemoryBus;
 use paula::Paula;
-use physical_memory::{AddressBus, BusResult, MemoryBank, PhysicalMemory};
+use physical_memory::{MemoryBank, PhysicalMemory};
 use rtc::RtcMsm6242b;
 
 // These routing tests inspect completed transfers. Phase/retry tests below use raw calls.

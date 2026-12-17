@@ -5,7 +5,7 @@ mod common;
 use config::custom_reg;
 use config::{A500Config, VideoStandard};
 use machine_loop::BusResult;
-use machine_loop::{A500Machine, AddressBus};
+use machine_loop::{A500Machine, CpuBus};
 
 #[test]
 fn test_dmacon_routing_to_all_subsystems() {

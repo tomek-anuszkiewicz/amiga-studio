@@ -35,8 +35,8 @@ The descriptor supplies decoded register indices and an ordered slice of
 
 | Part | Role |
 | --- | --- |
-| `alu_fn` | Optional internal action on `CpuState`: arithmetic, effective-address calculation, flags, or path selection. It does not call `AddressBus`. |
-| `bus_fn` | Optional action with access to `Cpu` and `AddressBus`. It returns `Ready` or `WaitState`. |
+| `alu_fn` | Optional internal action on `CpuState`: arithmetic, effective-address calculation, flags, or path selection. It does not call `CpuBus`. |
+| `bus_fn` | Optional action with access to `Cpu` and `CpuBus`. It returns `Ready` or `WaitState`. |
 | `base_clocks` | Assigned CPU clocks. An ordinary CCK step uses two; a zero-clock ALU action can run within the current CCK. |
 
 An ALU callback can run as part of a timed bus step. The engine calls it once
@@ -81,6 +81,11 @@ countdown without a memory callback. A dynamic handler such as `MOVEM` can
 stay on the same step while advancing its own transfer cursor.
 
 ## Bus transfer and contention
+
+The CPU depends on the shared `CpuBus` contract for its 24-bit address space.
+The bus decides whether to complete each attempt. Reset vectors and prefetch
+setup use the side-effect-free `read_word_untimed` operation. This operation
+does not advance either the CPU or the board clock.
 
 An ordinary byte or word bus cycle occupies **four CPU clocks: two CCKs**.
 One CCK invokes the memory callback and the other provides setup or completion.

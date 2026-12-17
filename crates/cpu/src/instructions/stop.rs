@@ -11,7 +11,7 @@ use crate::micro::common;
 use crate::micro::types::MicroStep;
 use crate::state::CpuState;
 use crate::Cpu;
-use physical_memory::{AddressBus, BusResult};
+use config::cpu_bus::{BusResult, CpuBus};
 
 // ============================================================================
 // STOP #<imm> Handler
@@ -36,7 +36,7 @@ pub static ALU_STOP: MicroStep = MicroStep {
 
 impl Cpu {
     /// Final internal CCK: stop at the instruction after the immediate word.
-    pub fn step_stop_idle(&mut self, _bus: &mut dyn AddressBus) -> BusResult<()> {
+    pub fn step_stop_idle(&mut self, _bus: &mut dyn CpuBus) -> BusResult<()> {
         self.state.set_stopped(true);
         self.state.set_instruction_pc(self.state.pc());
         self.state.micro_mut().reset();

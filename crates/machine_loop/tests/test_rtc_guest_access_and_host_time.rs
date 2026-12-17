@@ -7,7 +7,7 @@
 
 use config::{A500Config, RtcModel, VideoStandard};
 use machine_loop::BusResult;
-use machine_loop::{A500Machine, AddressBus};
+use machine_loop::{A500Machine, CpuBus};
 
 const UTC: i64 = 631152000;
 

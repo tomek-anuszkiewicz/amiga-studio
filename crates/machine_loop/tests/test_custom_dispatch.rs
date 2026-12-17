@@ -1,7 +1,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use config::{custom_reg, A500Config, VideoStandard};
-use machine_loop::{A500Machine, A500State, AddressBus};
+use machine_loop::{A500Machine, A500State, CpuBus};
 
 fn idle_machine() -> A500Machine {
     let mut machine = A500Machine::new(A500Config::bare_512k(VideoStandard::Pal));

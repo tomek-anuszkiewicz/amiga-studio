@@ -1,6 +1,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
-use physical_memory::{BusResult, KickstartSizeError, PhysicalMemory};
+use config::cpu_bus::BusResult;
+use physical_memory::{KickstartSizeError, PhysicalMemory};
 
 #[test]
 fn rom_loading_rejects_other_sizes_before_writing() {

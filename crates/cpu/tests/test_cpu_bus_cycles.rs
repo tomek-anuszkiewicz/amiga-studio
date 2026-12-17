@@ -3,8 +3,9 @@
 mod common;
 
 use common::{Access, RecordingBus};
+use config::cpu_bus::BusResult;
 use cpu::{Cpu, MicroStep};
-use physical_memory::{BusResult, PhysicalMemory};
+use physical_memory::PhysicalMemory;
 
 #[test]
 fn test_clocks_remaining_micro_stepping() {
@@ -95,7 +96,7 @@ fn transfer_cpu() -> Cpu {
     cpu
 }
 
-type Handler = fn(&mut Cpu, &mut dyn physical_memory::AddressBus) -> BusResult<()>;
+type Handler = fn(&mut Cpu, &mut dyn config::cpu_bus::CpuBus) -> BusResult<()>;
 type Latch = fn(&Cpu) -> u32;
 
 #[test]

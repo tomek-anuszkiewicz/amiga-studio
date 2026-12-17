@@ -5,13 +5,13 @@
 
 use crate::state::CpuState;
 use crate::Cpu;
-use physical_memory::{AddressBus, BusResult};
+use config::cpu_bus::{BusResult, CpuBus};
 use serde::{Deserialize, Serialize};
 
 /// Atomic step execution function.
 /// Takes the full CPU and memory bus, returning `BusResult<()>` indicating whether
 /// the bus cycle completed (`Ready(())`) or stalled on wait states (`WaitState`).
-pub type BusFn = fn(cpu: &mut Cpu, bus: &mut dyn AddressBus) -> BusResult<()>;
+pub type BusFn = fn(cpu: &mut Cpu, bus: &mut dyn CpuBus) -> BusResult<()>;
 
 /// Pure internal ALU operation.
 /// Operates strictly on `CpuState` using pre-decoded register indices.

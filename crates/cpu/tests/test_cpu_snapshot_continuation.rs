@@ -179,50 +179,50 @@ impl TracedBus {
         self.cck % 7 == 0 || self.cck % 7 == 1
     }
 }
-impl physical_memory::AddressBus for TracedBus {
-    fn read_byte(&mut self, addr: u32) -> physical_memory::BusResult<u8> {
+impl config::cpu_bus::CpuBus for TracedBus {
+    fn read_byte(&mut self, addr: u32) -> config::cpu_bus::BusResult<u8> {
         let value = self.memory.read_byte_debug(addr);
         let wait = self.wait();
         self.trace
             .push((self.cck, addr, false, u16::from(value), wait));
         if wait {
-            physical_memory::BusResult::WaitState
+            config::cpu_bus::BusResult::WaitState
         } else {
-            physical_memory::BusResult::Ready(value)
+            config::cpu_bus::BusResult::Ready(value)
         }
     }
-    fn read_word(&mut self, addr: u32) -> physical_memory::BusResult<u16> {
+    fn read_word(&mut self, addr: u32) -> config::cpu_bus::BusResult<u16> {
         let value = self.memory.read_word_debug(addr);
         let wait = self.wait();
         self.trace.push((self.cck, addr, false, value, wait));
         if wait {
-            physical_memory::BusResult::WaitState
+            config::cpu_bus::BusResult::WaitState
         } else {
-            physical_memory::BusResult::Ready(value)
+            config::cpu_bus::BusResult::Ready(value)
         }
     }
-    fn write_byte(&mut self, addr: u32, value: u8) -> physical_memory::BusResult<()> {
+    fn write_byte(&mut self, addr: u32, value: u8) -> config::cpu_bus::BusResult<()> {
         let wait = self.wait();
         self.trace
             .push((self.cck, addr, true, u16::from(value), wait));
         if wait {
-            physical_memory::BusResult::WaitState
+            config::cpu_bus::BusResult::WaitState
         } else {
             self.memory.write_byte_debug(addr, value);
-            physical_memory::BusResult::Ready(())
+            config::cpu_bus::BusResult::Ready(())
         }
     }
-    fn write_word(&mut self, addr: u32, value: u16) -> physical_memory::BusResult<()> {
+    fn write_word(&mut self, addr: u32, value: u16) -> config::cpu_bus::BusResult<()> {
         let wait = self.wait();
         self.trace.push((self.cck, addr, true, value, wait));
         if wait {
-            physical_memory::BusResult::WaitState
+            config::cpu_bus::BusResult::WaitState
         } else {
             self.memory.write_word_debug(addr, value);
-            physical_memory::BusResult::Ready(())
+            config::cpu_bus::BusResult::Ready(())
         }
     }
-    fn read_word_debug(&self, addr: u32) -> u16 {
+    fn read_word_untimed(&self, addr: u32) -> u16 {
         self.memory.read_word_debug(addr)
     }
 }

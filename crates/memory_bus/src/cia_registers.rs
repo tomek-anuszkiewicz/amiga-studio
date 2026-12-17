@@ -3,8 +3,9 @@
 use crate::MemoryBus;
 use cia::Cia;
 use config::address_map::{CIA_BANK_FIRST, CIA_BANK_LAST};
+use config::cpu_bus::BusResult;
 use config::{cia_reg, OPEN_BUS_BYTE};
-use physical_memory::{BusResult, PhysicalMemory};
+use physical_memory::PhysicalMemory;
 
 /// Full canonical identities for the two independently selected receivers.
 struct CiaSelection {

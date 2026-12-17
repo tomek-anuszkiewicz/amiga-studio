@@ -1,7 +1,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use config::{cia_reg, A500Config, VideoStandard};
-use machine_loop::{A500Machine, A500State, AddressBus, BusResult};
+use machine_loop::{A500Machine, A500State, BusResult, CpuBus};
 
 mod common;
 

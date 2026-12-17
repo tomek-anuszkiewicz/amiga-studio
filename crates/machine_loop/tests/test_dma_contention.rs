@@ -1,8 +1,8 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
+use config::cpu_bus::{BusResult, CpuBus};
 use config::A500Config;
 use machine_loop::A500Machine;
-use physical_memory::{AddressBus, BusResult};
 
 #[test]
 fn test_fixed_dma_slot_cpu_wait_states() {

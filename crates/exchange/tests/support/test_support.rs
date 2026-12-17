@@ -293,7 +293,7 @@ fn prepare_monitor_pattern(
 }
 
 #[cfg(feature = "native-test-observation")]
-fn fail_read(_: &mut physical_memory::PhysicalMemory, _: u32) -> physical_memory::BusResult<u16> {
+fn fail_read(_: &mut physical_memory::PhysicalMemory, _: u32) -> config::cpu_bus::BusResult<u16> {
     config::fatal_emulation_error(format_args!("Injected internal invariant for GUI shutdown"));
 }
 

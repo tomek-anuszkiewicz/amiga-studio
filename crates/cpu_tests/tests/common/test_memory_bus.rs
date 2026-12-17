@@ -10,7 +10,7 @@
 //!   ultra-fast zero-allocation test loops ($O(1)$ memory access and $O(K)$ clean resets).
 
 use super::transactions::{BusAccessSize, RecordedTransaction};
-use physical_memory::{AddressBus, BusResult};
+use cpu::{BusResult, CpuBus};
 use std::collections::HashMap;
 
 /// 24-bit address space size (16 MB = 16,777,216 bytes)
@@ -209,7 +209,7 @@ impl TestMemoryBus {
     }
 }
 
-impl AddressBus for TestMemoryBus {
+impl CpuBus for TestMemoryBus {
     fn read_byte(&mut self, addr: u32) -> BusResult<u8> {
         let val = match &self.storage {
             TestMemoryStorage::Flat { mem, .. } => mem[(addr as usize) & 0x00FF_FFFF],
@@ -304,7 +304,7 @@ impl AddressBus for TestMemoryBus {
         BusResult::Ready(())
     }
 
-    fn read_word_debug(&self, addr: u32) -> u16 {
+    fn read_word_untimed(&self, addr: u32) -> u16 {
         TestMemoryBus::read_word_debug(self, addr)
     }
 }

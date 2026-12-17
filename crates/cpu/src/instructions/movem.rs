@@ -9,7 +9,7 @@ use crate::micro::encoding::{extended_mode, mode};
 use crate::micro::types::MicroStep;
 use crate::state::CpuState;
 use crate::Cpu;
-use physical_memory::{AddressBus, BusResult};
+use config::cpu_bus::{BusResult, CpuBus};
 
 const BIT_LOAD_DIRECTION: u16 = 0x0400;
 const BIT_LONG_SIZE: u16 = 0x0040;
@@ -245,7 +245,7 @@ fn movem_write_reg(state: &mut CpuState, bit_idx: u8, val: u32) {
 }
 
 /// Executes a single bus step of the MOVEM multi-register transfer state machine
-pub fn execute_movem_transfer(cpu: &mut Cpu, bus: &mut dyn AddressBus) -> BusResult<()> {
+pub fn execute_movem_transfer(cpu: &mut Cpu, bus: &mut dyn CpuBus) -> BusResult<()> {
     let ir = cpu.state.ir();
     let is_reg_to_mem = (ir & BIT_LOAD_DIRECTION) == 0;
     let is_long = (ir & BIT_LONG_SIZE) != 0;

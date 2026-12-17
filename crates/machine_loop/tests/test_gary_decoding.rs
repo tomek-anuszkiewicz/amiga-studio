@@ -3,7 +3,7 @@
 //! Gary decode through the production scheduler, without firmware or disk media.
 
 use config::{A500Config, A500Preset, VideoStandard};
-use machine_loop::{A500Machine, AddressBus, BusResult};
+use machine_loop::{A500Machine, BusResult};
 
 mod common;
 

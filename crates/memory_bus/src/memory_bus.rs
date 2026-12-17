@@ -7,10 +7,11 @@
 use agnus::Agnus;
 use cia::Cia;
 use config::address_map::{CIA_BANK_FIRST, CIA_BANK_LAST, CUSTOM_BANK_FIRST, CUSTOM_BANK_LAST};
+use config::cpu_bus::{BusResult, CpuBus};
 use config::OPEN_BUS_BYTE;
 use denise::Denise;
 use paula::Paula;
-use physical_memory::{AddressBus, BusResult, MemoryBank, PhysicalMemory};
+use physical_memory::{MemoryBank, PhysicalMemory};
 use rtc::RtcMsm6242b;
 
 pub use physical_memory;
@@ -18,7 +19,7 @@ pub use physical_memory;
 mod cia_registers;
 mod custom_registers;
 
-/// Zero-cost stack-allocated router implementing `AddressBus` across all subsystems
+/// Zero-cost stack-allocated router implementing `CpuBus` across all subsystems
 #[derive(Debug)]
 pub struct MemoryBus<'a> {
     pub mem: &'a mut PhysicalMemory,
@@ -40,7 +41,7 @@ impl<'a> MemoryBus<'a> {
     const BIT_CIAA_PA_OVL: u8 = 0x01;
 }
 
-impl<'a> AddressBus for MemoryBus<'a> {
+impl<'a> CpuBus for MemoryBus<'a> {
     fn read_byte(&mut self, addr: u32) -> BusResult<u8> {
         let addr = addr & physical_memory::MASK_PHYSICAL_ADDRESS;
         let bank = (addr >> 16) as u8;
@@ -199,7 +200,14 @@ impl<'a> AddressBus for MemoryBus<'a> {
         result
     }
 
-    fn read_word_debug(&self, addr: u32) -> u16 {
+    fn read_word_untimed(&self, addr: u32) -> u16 {
+        self.read_word_debug(addr)
+    }
+}
+
+impl MemoryBus<'_> {
+    /// Inspects the live board without advancing time or applying read effects.
+    pub fn read_word_debug(&self, addr: u32) -> u16 {
         let addr = addr & physical_memory::MASK_PHYSICAL_ADDRESS;
         let bank = (addr >> 16) as u8;
         match bank {
