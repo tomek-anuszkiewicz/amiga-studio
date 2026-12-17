@@ -586,11 +586,11 @@ fn test_move_from_usp() {
 }
 
 fn test_stop() {
+    use common::test_memory_bus::TestMemoryBus;
     use cpu::Cpu;
-    use physical_memory::PhysicalMemory;
 
     let mut cpu = Cpu::new();
-    let mut bus = PhysicalMemory::new();
+    let mut bus = TestMemoryBus::new_flat();
     cpu.state.set_supervisor(true);
     cpu.state.set_sr(0x2700);
     cpu.state.set_ir(0x4E72); // STOP #$2000

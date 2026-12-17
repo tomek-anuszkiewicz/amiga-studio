@@ -64,8 +64,12 @@ defines the record fields and explains what they represent.
 ### 1.2 Input Scope and Complete Verification
 
 The test sets the CPU's starting state from `initial`, including both prefetch
-words, and fills an isolated memory fixture from `initial.ram`. It advances the
-CPU in Color Clock steps until the instruction finishes. Every executed case
+words, and fills a flat 16 MiB memory fixture from `initial.ram`. Before each
+vector it clears previously written bytes, the transfer log and the callback
+clock. Untouched bytes read as zero. The sparse fixture has a configurable
+default, initially `$FF`. The handwritten STOP case also uses the flat
+fixture. The driver advances the CPU in Color Clock steps until the
+instruction finishes. Every executed case
 compares the data and address registers, both stack pointers, status register,
 formal final PC and both final prefetch words. Every case also compares
 `length` and timed memory callbacks. The current runner always performs all of
