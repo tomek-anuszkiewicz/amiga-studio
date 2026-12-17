@@ -1,13 +1,13 @@
 {
   "schema": 1,
-  "id": "performance-2026-12-14-r1",
+  "id": "performance-2026-12-17-fps-r1",
   "status": "approved",
   "cases": {
     "MX-FPS-01": {
       "approved": true,
-      "approval": "The engineer approved the measured Windows MSVC PGO readings on 2026-12-13 and their use in the existing references on 2026-12-14.",
+      "approval": "The engineer approved these peak FPS observations from the fresh PGO comparison on 2026-12-17.",
       "unit": "fields/s",
-      "fps": 143.8621081693197,
+      "fps": 146.30882249166712,
       "tolerance": 0.05,
       "inputs": {
         "platform": "native",
@@ -64,17 +64,17 @@
       "evidence": [
         {
           "case_id": "MX-FPS-01",
-          "report": ".agent/tmp/native-release-pgo/direct-calibration/performance/run-cyqya90d/performance.json",
-          "sha256": "e6a770a59d23a7f89f0d8676ff4114e10d40a44039a808fdeeb034f91ee3d94a",
-          "profile_sha256": "11279564f36aa14a9eb5b13b7785724d6d6960397da82e6f198dac794b22e69f"
+          "report": ".agent/tmp/review-repairs-93a921e/fresh-pgo-2gjq04ca/performance.json",
+          "sha256": "7a2dd428fe4d1c1c23df09fe715870bed99e82351eadb48ca30f146f4f3b1011",
+          "profile_sha256": "7dd314a373d0b8d52f820b244aac153e6685b7adb5ebdbd3a00e8f8f72bebade"
         }
       ]
     },
     "MX-FPS-02": {
       "approved": true,
-      "approval": "The engineer approved the measured Windows MSVC PGO readings on 2026-12-13 and their use in the existing references on 2026-12-14.",
+      "approval": "The engineer approved these peak FPS observations from the fresh PGO comparison on 2026-12-17.",
       "unit": "fields/s",
-      "fps": 141.59632304263775,
+      "fps": 140.59030578989766,
       "tolerance": 0.05,
       "inputs": {
         "platform": "native",
@@ -143,17 +143,17 @@
       "evidence": [
         {
           "case_id": "MX-FPS-02",
-          "report": ".agent/tmp/native-release-pgo/direct-calibration/performance/run-cyqya90d/performance.json",
-          "sha256": "e6a770a59d23a7f89f0d8676ff4114e10d40a44039a808fdeeb034f91ee3d94a",
-          "profile_sha256": "11279564f36aa14a9eb5b13b7785724d6d6960397da82e6f198dac794b22e69f"
+          "report": ".agent/tmp/review-repairs-93a921e/fresh-pgo-2gjq04ca/performance.json",
+          "sha256": "7a2dd428fe4d1c1c23df09fe715870bed99e82351eadb48ca30f146f4f3b1011",
+          "profile_sha256": "7dd314a373d0b8d52f820b244aac153e6685b7adb5ebdbd3a00e8f8f72bebade"
         }
       ]
     },
     "MX-FPS-03": {
       "approved": true,
-      "approval": "final-performance-verification/approval-2026-12-06",
+      "approval": "The engineer approved these peak FPS observations from the fresh PGO comparison on 2026-12-17.",
       "unit": "fields/s",
-      "fps": 93.3371052424058,
+      "fps": 92.99442033477992,
       "tolerance": 0.05,
       "inputs": {
         "platform": "browser",
@@ -231,21 +231,16 @@
       "evidence": [
         {
           "case_id": "MX-FPS-03",
-          "report": ".agent/tmp/final-performance-calibration/calibration-one/final-performance/run-mk3c2vay/performance.json",
-          "sha256": "b3f6491a9f600b75c4f8d34eb0db92bee5ad6cc678cfb6518b59e21e84c9ce14"
-        },
-        {
-          "case_id": "MX-FPS-03",
-          "report": ".agent/tmp/final-performance-calibration/calibration-two/final-performance/run-wd53boi9/performance.json",
-          "sha256": "7254885146e8c1a5943da74224c3570cd184ceb21e1f0e7514977858df539ea1"
+          "report": ".agent/tmp/review-repairs-93a921e/fresh-pgo-2gjq04ca/performance.json",
+          "sha256": "7a2dd428fe4d1c1c23df09fe715870bed99e82351eadb48ca30f146f4f3b1011"
         }
       ]
     },
     "MX-FPS-04": {
       "approved": true,
-      "approval": "final-performance-verification/approval-2026-12-06",
+      "approval": "The engineer approved these peak FPS observations from the fresh PGO comparison on 2026-12-17.",
       "unit": "fields/s",
-      "fps": 88.26448291695465,
+      "fps": 88.70903436727534,
       "tolerance": 0.05,
       "inputs": {
         "platform": "browser",
@@ -309,13 +304,8 @@
       "evidence": [
         {
           "case_id": "MX-FPS-04",
-          "report": ".agent/tmp/final-performance-calibration/calibration-one/final-performance/run-mk3c2vay/performance.json",
-          "sha256": "b3f6491a9f600b75c4f8d34eb0db92bee5ad6cc678cfb6518b59e21e84c9ce14"
-        },
-        {
-          "case_id": "MX-FPS-04",
-          "report": ".agent/tmp/final-performance-calibration/calibration-two/final-performance/run-wd53boi9/performance.json",
-          "sha256": "7254885146e8c1a5943da74224c3570cd184ceb21e1f0e7514977858df539ea1"
+          "report": ".agent/tmp/review-repairs-93a921e/fresh-pgo-2gjq04ca/performance.json",
+          "sha256": "7a2dd428fe4d1c1c23df09fe715870bed99e82351eadb48ca30f146f4f3b1011"
         }
       ]
     }

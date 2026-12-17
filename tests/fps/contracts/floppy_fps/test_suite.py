@@ -169,8 +169,8 @@ class FloppyFpsTests(unittest.TestCase):
     def test_native_floppy_game_compares_library_peak_and_rejects_manual_reference(self):
         temporary = Path(self.enterContext(tempfile.TemporaryDirectory()))
         cases = {
-            case("FL-FPS-02"): (172.8262750283415, 173),
-            case("FL-FPS-06"): (171.40489933001612, 171),
+            case("FL-FPS-02"): (171.86573848509545, 173),
+            case("FL-FPS-06"): (177.2449012716027, 171),
         }
         records, digest = reference.load(peak.REFERENCE_PATHS[selection.FLOPPY_FPS])
         prepared = prepared_with(cases, temporary, references=records)
