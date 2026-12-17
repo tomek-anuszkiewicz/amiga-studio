@@ -6,7 +6,7 @@ category: "Design"
 subsystem: "general"
 status: "active"
 created: 2026-08-31
-updated: 2026-12-15
+updated: 2026-12-16
 related: ["[General Architecture.md](../General%20Architecture.md)", "[MemoryBus.md](../MemoryBus.md)", "[CPU Motorola M68000.md](../CPU%20Motorola%20M68000.md)", "[Machine Loop.md](../Machine%20Loop.md)", "[Agnus.md](../Agnus.md)", "[RTC.md](../RTC.md)"]
 tracked_paths:
   - "crates/machine_loop/src/state.rs"
@@ -54,13 +54,14 @@ Subtracting the queued word count gives the number of input words the
 [Paula disk engine](../Paula.md#reconstructed-disk-engine-contract) still needs to assemble. This identifies a block whose
 input has ended while the last words await RAM service.
 
-The state uses access timestamps in place of CPU admission countdowns
-and shared Chip RAM transfer descriptions. It retains the active CPU sequence
-identity, CPU bus-cycle start, operation the bus refused and the CPU must retry,
-and last shared Chip RAM access. Cloning or restoring preserves an occupied
-cycle without creating another transfer opportunity. Pending keyboard releases
-survive a full type-ahead queue, preserving release delivery through another
-capture and exact restoration.
+The saved CPU state retains the active execution sequence, the current
+micro-step and its remaining clocks so execution can resume at the same
+point. In builds with the Chip RAM DMA transfer check, the machine loop tracks
+the grant and whether a word has transferred only during the current board CCK.
+Each board CCK starts a fresh check, including the first one after restoration.
+
+Pending keyboard releases survive a full type-ahead queue, preserving release
+delivery through another capture and exact restoration.
 
 The snapshot records attached drives, their mechanics, connector levels waiting
 to be sampled and the machine reset generation. The [live session](GUI.md) owns
