@@ -91,14 +91,12 @@ impl<const N: usize> Eq for MutationQueue<N> {}
 
 impl<const N: usize> MutationQueue<N> {
     /// Diagnostic context supplied at the actual motherboard write, never polled.
-    #[inline]
     pub fn set_issue_context(&mut self, queue: &'static str, producer: &'static str) {
         self.issue_queue = queue;
         self.issue_producer = producer;
     }
 
     /// Atomic fan-out preflight; use the same replacement rule as insertion.
-    #[inline]
     #[track_caller]
     pub fn require_capacity(&self, reg: u16, value: u16, delay: u8, mode: MutationMode) {
         if delay != 0
@@ -114,7 +112,6 @@ impl<const N: usize> MutationQueue<N> {
     }
 
     #[cold]
-    #[inline(never)]
     #[track_caller]
     fn overflow(&self, reg: u16, value: u16, delay: u8, mode: MutationMode) -> ! {
         crate::fatal_emulation_error(format_args!(
@@ -124,28 +121,23 @@ impl<const N: usize> MutationQueue<N> {
     }
 
     /// Pending writes; callers cannot invalidate the occupied prefix.
-    #[inline]
     pub fn pending(&self) -> &[DelayedMutation] {
         &self.entries[..self.len]
     }
 
-    #[inline]
     pub fn len(&self) -> usize {
         self.len
     }
 
-    #[inline]
     pub fn is_empty(&self) -> bool {
         self.len == 0
     }
 
-    #[inline]
     pub fn is_full(&self) -> bool {
         self.len == N
     }
 
     /// Cancels pending writes and the previous tick's observation.
-    #[inline]
     pub fn clear(&mut self) {
         self.len = 0;
         self.due_len = 0;
@@ -213,7 +205,6 @@ impl<const N: usize> MutationQueue<N> {
     /// Every write matured by the last tick, in retained issue order.
     /// The borrow prevents mutation while observing the slice; staging afterward
     /// leaves it intact until the next tick or clear.
-    #[inline]
     pub fn due(&self) -> &[(u16, u16)] {
         &self.due[..self.due_len]
     }

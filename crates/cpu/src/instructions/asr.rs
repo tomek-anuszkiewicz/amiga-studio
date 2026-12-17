@@ -18,7 +18,6 @@ use crate::Cpu;
 // Leaf ALU ASR Functions (Branchless & Endian-Neutral)
 // ============================================================================
 
-#[inline(always)]
 pub fn asr_b(state: &mut CpuState, count: u32, val: u8) -> u8 {
     let msb = (val & BIT_BYTE_SIGN) != 0;
     if count == 0 {
@@ -45,7 +44,6 @@ pub fn asr_b(state: &mut CpuState, count: u32, val: u8) -> u8 {
     res
 }
 
-#[inline(always)]
 pub fn asr_w(state: &mut CpuState, count: u32, val: u16) -> u16 {
     let msb = (val & BIT_WORD_SIGN) != 0;
     if count == 0 {
@@ -72,7 +70,6 @@ pub fn asr_w(state: &mut CpuState, count: u32, val: u16) -> u16 {
     res
 }
 
-#[inline(always)]
 pub fn asr_l(state: &mut CpuState, count: u32, val: u32) -> u32 {
     let msb = (val & BIT_LONG_SIGN) != 0;
     if count == 0 {

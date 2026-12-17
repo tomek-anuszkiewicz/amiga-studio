@@ -222,7 +222,6 @@ pub const fn decode_movem_steps(
 // Multi-Register Transfer Execution: MOVEM
 // ============================================================================
 
-#[inline(always)]
 fn movem_read_reg(state: &CpuState, is_predec: bool, bit_idx: u8) -> u32 {
     if is_predec {
         if bit_idx < REGISTER_BANK_COUNT {
@@ -237,7 +236,6 @@ fn movem_read_reg(state: &CpuState, is_predec: bool, bit_idx: u8) -> u32 {
     }
 }
 
-#[inline(always)]
 fn movem_write_reg(state: &mut CpuState, bit_idx: u8, val: u32) {
     if bit_idx < REGISTER_BANK_COUNT {
         state.set_d_long(bit_idx as usize, val);

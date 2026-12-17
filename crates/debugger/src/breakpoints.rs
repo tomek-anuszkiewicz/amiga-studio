@@ -25,7 +25,6 @@ pub enum ConditionRegister {
 
 impl ConditionRegister {
     /// Extracts the register's 32-bit value from the CPU state
-    #[inline]
     pub fn get_value(&self, state: &CpuState) -> u32 {
         match *self {
             ConditionRegister::D(idx) => state.d_long(idx as usize),
@@ -192,7 +191,6 @@ impl BreakpointManager {
     }
 
     /// Checks if a PC breakpoint exists and is active for the specified address
-    #[inline]
     pub fn has_pc_breakpoint(&self, addr: u32) -> bool {
         let addr = addr & physical_memory::MASK_PHYSICAL_ADDRESS;
         self.pc_breakpoints
@@ -201,7 +199,6 @@ impl BreakpointManager {
     }
 
     /// Checks if a PC breakpoint is hit at the given address, evaluating any conditions against `state`
-    #[inline]
     pub fn check_pc_with_state(&self, pc: u32, state: &CpuState) -> bool {
         let pc = pc & physical_memory::MASK_PHYSICAL_ADDRESS;
         for bp in &self.pc_breakpoints {
@@ -219,7 +216,6 @@ impl BreakpointManager {
     }
 
     /// Checks if an unconditional PC breakpoint is hit at the given address
-    #[inline]
     pub fn check_pc(&self, pc: u32) -> bool {
         let pc = pc & physical_memory::MASK_PHYSICAL_ADDRESS;
         self.pc_breakpoints
@@ -292,7 +288,6 @@ impl BreakpointManager {
     }
 
     /// Total count of all configured breakpoints and watchpoints
-    #[inline]
     pub fn total_count(&self) -> usize {
         self.pc_breakpoints.len() + self.watchpoints.len()
     }

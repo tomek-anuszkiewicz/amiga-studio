@@ -30,7 +30,6 @@ const FETCH_EXT_FINISH: MicroStep = common::FETCH_EXT_FINISH;
 // Cycle Calculation Helper
 // ============================================================================
 
-#[inline(always)]
 pub fn calc_muls_internal_clocks(src: u16) -> u16 {
     let d = ((src << 1) ^ src) & 0xFFFF;
     MULTIPLY_BASE_CLOCKS + MULTIPLY_CLOCKS_PER_BIT * (d.count_ones() as u16)

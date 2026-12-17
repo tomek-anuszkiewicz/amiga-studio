@@ -221,32 +221,27 @@ impl PhysicalMemory {
     }
 
     /// Queries whether the low-memory overlay is currently engaged
-    #[inline]
     pub fn is_low_memory_overlay_active(&self) -> bool {
         self.low_memory_overlay
     }
 
     /// Reads an 8-bit byte from the 24-bit physical address space, delegating directly to the bank handler.
-    #[inline(always)]
     pub fn read_byte(&mut self, addr: u32) -> BusResult<u8> {
         (self.bank_map[((addr >> 16) & 0xFF) as usize].read_byte)(self, addr)
     }
 
     /// Reads a 16-bit Big-Endian word from the 24-bit physical address space, delegating directly to the bank handler.
-    #[inline(always)]
     pub fn read_word(&mut self, addr: u32) -> BusResult<u16> {
         (self.bank_map[((addr >> 16) & 0xFF) as usize].read_word)(self, addr)
     }
 
     /// Writes an 8-bit byte to the 24-bit physical address space, delegating directly to the bank handler.
-    #[inline(always)]
     pub fn write_byte(&mut self, addr: u32, val: u8) -> BusResult<()> {
         let write_fn = self.bank_map[((addr >> 16) & 0xFF) as usize].write_byte;
         write_fn(self, addr, val)
     }
 
     /// Writes a 16-bit Big-Endian word to the 24-bit physical address space, delegating directly to the bank handler.
-    #[inline(always)]
     pub fn write_word(&mut self, addr: u32, val: u16) -> BusResult<()> {
         let write_fn = self.bank_map[((addr >> 16) & 0xFF) as usize].write_word;
         write_fn(self, addr, val)
@@ -279,26 +274,22 @@ impl PhysicalMemory {
     }
 
     /// Side-effect-free byte read for debugger inspection and test result assertions
-    #[inline(always)]
     pub fn read_byte_debug(&self, addr: u32) -> u8 {
         (self.bank_map[((addr >> 16) & 0xFF) as usize].read_byte_debug)(self, addr)
     }
 
     /// Side-effect-free word read for disassemblers, debugger inspection, and test result assertions
-    #[inline(always)]
     pub fn read_word_debug(&self, addr: u32) -> u16 {
         (self.bank_map[((addr >> 16) & 0xFF) as usize].read_word_debug)(self, addr)
     }
 
     /// Side-effect-free byte write for debugger modification
-    #[inline(always)]
     pub fn write_byte_debug(&mut self, addr: u32, val: u8) {
         let write_fn = self.bank_map[((addr >> 16) & 0xFF) as usize].write_byte_debug;
         write_fn(self, addr, val);
     }
 
     /// Side-effect-free word write for debugger modification
-    #[inline(always)]
     pub fn write_word_debug(&mut self, addr: u32, val: u16) {
         let write_fn = self.bank_map[((addr >> 16) & 0xFF) as usize].write_word_debug;
         write_fn(self, addr, val);
@@ -325,27 +316,22 @@ impl PhysicalMemory {
 }
 
 impl AddressBus for PhysicalMemory {
-    #[inline(always)]
     fn read_byte(&mut self, addr: u32) -> BusResult<u8> {
         PhysicalMemory::read_byte(self, addr)
     }
 
-    #[inline(always)]
     fn read_word(&mut self, addr: u32) -> BusResult<u16> {
         PhysicalMemory::read_word(self, addr)
     }
 
-    #[inline(always)]
     fn write_byte(&mut self, addr: u32, val: u8) -> BusResult<()> {
         PhysicalMemory::write_byte(self, addr, val)
     }
 
-    #[inline(always)]
     fn write_word(&mut self, addr: u32, val: u16) -> BusResult<()> {
         PhysicalMemory::write_word(self, addr, val)
     }
 
-    #[inline(always)]
     fn read_word_debug(&self, addr: u32) -> u16 {
         PhysicalMemory::read_word_debug(self, addr)
     }

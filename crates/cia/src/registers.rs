@@ -54,12 +54,10 @@ const REGISTER_CRA: u16 = 14;
 const REGISTER_CRB: u16 = 15;
 
 impl Cia {
-    #[inline]
     pub fn pra(&self) -> u8 {
         (self.pra & self.ddra) | (self.pins.port_a_input & !self.ddra)
     }
 
-    #[inline]
     pub fn prb(&mut self) -> u8 {
         self.schedule_port_handshake();
         self.prb_debug()
@@ -71,47 +69,38 @@ impl Cia {
         self.timer_port_outputs(port)
     }
 
-    #[inline]
     pub fn ddra(&self) -> u8 {
         self.ddra
     }
 
-    #[inline]
     pub fn ddrb(&self) -> u8 {
         self.ddrb
     }
 
-    #[inline]
     pub fn talo(&self) -> u8 {
         self.ta_counter as u8
     }
 
-    #[inline]
     pub fn tahi(&self) -> u8 {
         (self.ta_counter >> 8) as u8
     }
 
-    #[inline]
     pub fn tblo(&self) -> u8 {
         self.tb_counter as u8
     }
 
-    #[inline]
     pub fn tbhi(&self) -> u8 {
         (self.tb_counter >> 8) as u8
     }
 
-    #[inline]
     pub fn sdr(&self) -> u8 {
         self.sdr
     }
 
-    #[inline]
     pub fn cra(&self) -> u8 {
         self.cra & !MASK_CRA_WRITE_ONLY
     }
 
-    #[inline]
     pub fn crb(&self) -> u8 {
         self.crb & !BIT_CONTROL_LOAD
     }
@@ -124,7 +113,6 @@ impl Cia {
     }
 
     /// Inspects pending interrupts without acknowledging them.
-    #[inline]
     pub fn icr_debug(&self) -> u8 {
         self.icr_data
     }
@@ -137,7 +125,6 @@ impl Cia {
     }
 
     /// Returns the held or live middle byte without changing the latch.
-    #[inline]
     pub fn todmid(&self) -> u8 {
         (self.visible_tod() >> 8) as u8
     }
@@ -152,7 +139,6 @@ impl Cia {
         (value >> 16) as u8
     }
 
-    #[inline]
     fn visible_tod(&self) -> u32 {
         if self.tod_latched {
             self.tod_latch_val
@@ -162,17 +148,14 @@ impl Cia {
     }
 
     /// Inspects the live TOD low byte without releasing a latch.
-    #[inline]
     pub fn todlo_debug(&self) -> u8 {
         self.tod as u8
     }
     /// Inspects the live TOD middle byte without modifying the latch.
-    #[inline]
     pub fn todmid_debug(&self) -> u8 {
         (self.tod >> 8) as u8
     }
     /// Inspects the live TOD high byte without acquiring a latch.
-    #[inline]
     pub fn todhi_debug(&self) -> u8 {
         (self.tod >> 16) as u8
     }
@@ -186,7 +169,6 @@ impl Cia {
     }
 
     /// Preflights a synchronized fan-out without modifying either receiver.
-    #[inline]
     pub fn require_register_capacity(&self, selector: u16, value: u8) {
         self.mutations.require_capacity(
             selector,
@@ -208,7 +190,6 @@ impl Cia {
         )
     }
 
-    #[inline]
     pub fn set_pra(&mut self, value: u8) -> bool {
         self.schedule_register(REGISTER_PRA, value)
     }
@@ -219,7 +200,6 @@ impl Cia {
         self.pra_mutated = true;
     }
 
-    #[inline]
     pub fn set_prb(&mut self, value: u8) -> bool {
         self.schedule_register(REGISTER_PRB, value)
     }
@@ -231,7 +211,6 @@ impl Cia {
         self.schedule_port_handshake();
     }
 
-    #[inline]
     pub fn set_ddra(&mut self, value: u8) -> bool {
         self.schedule_register(REGISTER_DDRA, value)
     }
@@ -241,7 +220,6 @@ impl Cia {
         self.pra_mutated = true;
     }
 
-    #[inline]
     pub fn set_ddrb(&mut self, value: u8) -> bool {
         self.schedule_register(REGISTER_DDRB, value)
     }
@@ -251,7 +229,6 @@ impl Cia {
         self.prb_mutated = true;
     }
 
-    #[inline]
     pub fn set_talo(&mut self, value: u8) -> bool {
         self.schedule_register(REGISTER_TALO, value)
     }
@@ -260,7 +237,6 @@ impl Cia {
         self.ta_latch = (self.ta_latch & 0xFF00) | (val as u16)
     }
 
-    #[inline]
     pub fn set_tahi(&mut self, value: u8) -> bool {
         self.schedule_register(REGISTER_TAHI, value)
     }
@@ -278,7 +254,6 @@ impl Cia {
         }
     }
 
-    #[inline]
     pub fn set_tblo(&mut self, value: u8) -> bool {
         self.schedule_register(REGISTER_TBLO, value)
     }
@@ -287,7 +262,6 @@ impl Cia {
         self.tb_latch = (self.tb_latch & 0xFF00) | (val as u16)
     }
 
-    #[inline]
     pub fn set_tbhi(&mut self, value: u8) -> bool {
         self.schedule_register(REGISTER_TBHI, value)
     }
@@ -305,7 +279,6 @@ impl Cia {
         }
     }
 
-    #[inline]
     pub fn set_todlo(&mut self, value: u8) -> bool {
         self.schedule_register(REGISTER_TODLO, value)
     }
@@ -319,7 +292,6 @@ impl Cia {
         }
     }
 
-    #[inline]
     pub fn set_todmid(&mut self, value: u8) -> bool {
         self.schedule_register(REGISTER_TODMID, value)
     }
@@ -334,7 +306,6 @@ impl Cia {
         }
     }
 
-    #[inline]
     pub fn set_todhi(&mut self, value: u8) -> bool {
         self.schedule_register(REGISTER_TODHI, value)
     }
@@ -348,7 +319,6 @@ impl Cia {
         }
     }
 
-    #[inline]
     pub fn set_sdr(&mut self, value: u8) -> bool {
         self.schedule_register(REGISTER_SDR, value)
     }
@@ -360,7 +330,6 @@ impl Cia {
         }
     }
 
-    #[inline]
     pub fn set_icr(&mut self, value: u8) -> bool {
         self.schedule_register(REGISTER_ICR, value)
     }
@@ -377,7 +346,6 @@ impl Cia {
         }
     }
 
-    #[inline]
     pub fn set_cra(&mut self, value: u8) -> bool {
         self.schedule_register(REGISTER_CRA, value)
     }
@@ -397,7 +365,6 @@ impl Cia {
         }
     }
 
-    #[inline]
     pub fn set_crb(&mut self, value: u8) -> bool {
         self.schedule_register(REGISTER_CRB, value)
     }

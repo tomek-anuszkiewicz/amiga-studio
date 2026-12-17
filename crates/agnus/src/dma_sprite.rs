@@ -72,19 +72,16 @@ impl SpriteDma {
         }
     }
 
-    #[inline]
     pub fn set_position(&mut self, sprite: usize, value: u16) {
         self.sprpos[sprite] = value;
         self.compared_line = None;
     }
 
-    #[inline]
     pub fn set_control(&mut self, sprite: usize, value: u16) {
         self.sprctl[sprite] = value;
         self.compared_line = None;
     }
 
-    #[inline]
     fn update(&mut self, vpos: u16, first_line: u16) {
         if self.compared_line != Some((vpos, first_line)) {
             self.compare(vpos, first_line);
@@ -125,13 +122,11 @@ impl Agnus {
         }
     }
 
-    #[inline]
     fn sprite_stop(&self, sprite: usize) -> u16 {
         let ctl = self.sprite_dma.sprctl[sprite];
         (ctl >> 8) | ((ctl & BIT_STOP_HIGH) << 7)
     }
 
-    #[inline]
     pub(super) fn sprite_requests(&mut self) -> u8 {
         let first_line = self.sprite_control_line();
         self.sprite_dma.update(self.vpos, first_line);

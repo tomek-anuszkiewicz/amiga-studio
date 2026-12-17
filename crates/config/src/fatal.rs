@@ -4,7 +4,6 @@
 /// partially advanced machine. Call only inside an invariant failure branch so
 /// diagnostic formatting and allocation stay outside successful execution.
 #[cold]
-#[inline(never)]
 #[allow(
     clippy::panic,
     reason = "Fatal internal invariants terminate the machine owner at the host boundary"

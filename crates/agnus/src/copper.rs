@@ -52,17 +52,14 @@ impl Copper {
     }
 
     /// DMACON gates bus use; it does not discard a partially fetched instruction.
-    #[inline]
     pub fn set_dma_enabled(&mut self, enabled: bool) {
         self.dma_enabled = enabled;
     }
 
-    #[inline]
     pub fn is_active_fetching(&self) -> bool {
         self.dma_enabled && matches!(self.state, CopperState::FetchIR1 | CopperState::FetchIR2)
     }
 
-    #[inline]
     pub fn is_danger_enabled(&self) -> bool {
         self.copcon & copcon::BIT_CDANG != 0
     }

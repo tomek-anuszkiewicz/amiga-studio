@@ -433,7 +433,6 @@ impl FloppyDrive {
         track.read_distance(self.motion.angular_tick(), self.motion.clock_hz)
     }
 
-    #[inline]
     pub(super) fn step_media(
         &mut self,
         pins: &crate::FloppyPins,
@@ -463,7 +462,6 @@ impl FloppyDrive {
         )
     }
 
-    #[inline(never)]
     fn step_media_io(
         &mut self,
         advanced: bool,

@@ -245,7 +245,6 @@ impl Denise {
     }
 
     /// Shifts out 1 pixel (MSB first) across all 6 bitplanes
-    #[inline]
     pub fn shift_pixel(&mut self) -> u8 {
         let mut pixel = 0;
         for (plane, shifter) in self.shifters.iter_mut().enumerate() {
@@ -278,13 +277,11 @@ impl Denise {
     }
 
     /// Returns true if High-Resolution (640-pixel) mode is enabled
-    #[inline]
     pub fn is_hires(&self) -> bool {
         self.bplcon0.hires
     }
 
     /// Returns true if Dual Playfield mode is enabled
-    #[inline]
     fn is_dual_playfield(&self) -> bool {
         self.bplcon0.dual_playfield
     }

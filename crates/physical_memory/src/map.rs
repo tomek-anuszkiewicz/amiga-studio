@@ -69,7 +69,6 @@ pub struct BankHandler {
 }
 
 impl PartialEq for BankHandler {
-    #[inline(always)]
     fn eq(&self, other: &Self) -> bool {
         self.bank == other.bank
     }
@@ -90,14 +89,12 @@ impl Default for BankHandler {
 }
 
 impl PartialEq<MemoryBank> for BankHandler {
-    #[inline(always)]
     fn eq(&self, other: &MemoryBank) -> bool {
         self.bank == *other
     }
 }
 
 impl PartialEq<BankHandler> for MemoryBank {
-    #[inline(always)]
     fn eq(&self, other: &BankHandler) -> bool {
         *self == other.bank
     }
@@ -122,7 +119,6 @@ impl<'de> Deserialize<'de> for BankHandler {
     }
 }
 
-#[inline]
 fn read_chip_ram(bus: &mut PhysicalMemory, addr: u32) -> BusResult<u8> {
     if bus.chip_ram_blocked {
         BusResult::WaitState
@@ -131,7 +127,6 @@ fn read_chip_ram(bus: &mut PhysicalMemory, addr: u32) -> BusResult<u8> {
     }
 }
 
-#[inline]
 fn read_chip_ram_word(bus: &mut PhysicalMemory, addr: u32) -> BusResult<u16> {
     if bus.chip_ram_blocked {
         BusResult::WaitState
@@ -140,7 +135,6 @@ fn read_chip_ram_word(bus: &mut PhysicalMemory, addr: u32) -> BusResult<u16> {
     }
 }
 
-#[inline]
 fn write_chip_ram(bus: &mut PhysicalMemory, addr: u32, val: u8) -> BusResult<()> {
     if bus.chip_ram_blocked {
         BusResult::WaitState
@@ -150,7 +144,6 @@ fn write_chip_ram(bus: &mut PhysicalMemory, addr: u32, val: u8) -> BusResult<()>
     }
 }
 
-#[inline]
 fn write_chip_ram_word(bus: &mut PhysicalMemory, addr: u32, val: u16) -> BusResult<()> {
     if bus.chip_ram_blocked {
         BusResult::WaitState
@@ -160,7 +153,6 @@ fn write_chip_ram_word(bus: &mut PhysicalMemory, addr: u32, val: u16) -> BusResu
     }
 }
 
-#[inline]
 fn read_fast_ram_internal(bus: &PhysicalMemory, addr: u32) -> u8 {
     if let Some(fast_ram) = &bus.fast_ram {
         let offset = (addr - FAST_RAM_BASE) as usize;
@@ -170,12 +162,10 @@ fn read_fast_ram_internal(bus: &PhysicalMemory, addr: u32) -> u8 {
     }
 }
 
-#[inline]
 fn read_fast_ram_debug(bus: &PhysicalMemory, addr: u32) -> u8 {
     read_fast_ram_internal(bus, addr)
 }
 
-#[inline]
 fn read_fast_ram_word_internal(bus: &PhysicalMemory, addr: u32) -> u16 {
     if let Some(fast_ram) = &bus.fast_ram {
         let offset = (addr - FAST_RAM_BASE) as usize;
@@ -185,12 +175,10 @@ fn read_fast_ram_word_internal(bus: &PhysicalMemory, addr: u32) -> u16 {
     }
 }
 
-#[inline]
 fn read_fast_ram_word_debug(bus: &PhysicalMemory, addr: u32) -> u16 {
     read_fast_ram_word_internal(bus, addr)
 }
 
-#[inline]
 fn write_fast_ram_internal(bus: &mut PhysicalMemory, addr: u32, val: u8) {
     if let Some(fast_ram) = &mut bus.fast_ram {
         let offset = (addr - FAST_RAM_BASE) as usize;
@@ -198,12 +186,10 @@ fn write_fast_ram_internal(bus: &mut PhysicalMemory, addr: u32, val: u8) {
     }
 }
 
-#[inline]
 fn write_fast_ram_debug(bus: &mut PhysicalMemory, addr: u32, val: u8) {
     write_fast_ram_internal(bus, addr, val);
 }
 
-#[inline]
 fn write_fast_ram_word_internal(bus: &mut PhysicalMemory, addr: u32, val: u16) {
     if let Some(fast_ram) = &mut bus.fast_ram {
         let offset = (addr - FAST_RAM_BASE) as usize;
@@ -213,34 +199,28 @@ fn write_fast_ram_word_internal(bus: &mut PhysicalMemory, addr: u32, val: u16) {
     }
 }
 
-#[inline]
 fn write_fast_ram_word_debug(bus: &mut PhysicalMemory, addr: u32, val: u16) {
     write_fast_ram_word_internal(bus, addr, val);
 }
 
-#[inline]
 fn read_fast_ram(bus: &mut PhysicalMemory, addr: u32) -> BusResult<u8> {
     BusResult::Ready(read_fast_ram_internal(bus, addr))
 }
 
-#[inline]
 fn read_fast_ram_word(bus: &mut PhysicalMemory, addr: u32) -> BusResult<u16> {
     BusResult::Ready(read_fast_ram_word_internal(bus, addr))
 }
 
-#[inline]
 fn write_fast_ram(bus: &mut PhysicalMemory, addr: u32, val: u8) -> BusResult<()> {
     write_fast_ram_internal(bus, addr, val);
     BusResult::Ready(())
 }
 
-#[inline]
 fn write_fast_ram_word(bus: &mut PhysicalMemory, addr: u32, val: u16) -> BusResult<()> {
     write_fast_ram_word_internal(bus, addr, val);
     BusResult::Ready(())
 }
 
-#[inline]
 fn read_slow_ram_internal(bus: &PhysicalMemory, addr: u32) -> u8 {
     if let Some(slow_ram) = &bus.slow_ram {
         let offset = (addr - SLOW_RAM_BASE) as usize;
@@ -250,12 +230,10 @@ fn read_slow_ram_internal(bus: &PhysicalMemory, addr: u32) -> u8 {
     }
 }
 
-#[inline]
 fn read_slow_ram_debug(bus: &PhysicalMemory, addr: u32) -> u8 {
     read_slow_ram_internal(bus, addr)
 }
 
-#[inline]
 fn read_slow_ram_word_internal(bus: &PhysicalMemory, addr: u32) -> u16 {
     if let Some(slow_ram) = &bus.slow_ram {
         let offset = (addr - SLOW_RAM_BASE) as usize;
@@ -265,12 +243,10 @@ fn read_slow_ram_word_internal(bus: &PhysicalMemory, addr: u32) -> u16 {
     }
 }
 
-#[inline]
 fn read_slow_ram_word_debug(bus: &PhysicalMemory, addr: u32) -> u16 {
     read_slow_ram_word_internal(bus, addr)
 }
 
-#[inline]
 fn write_slow_ram_internal(bus: &mut PhysicalMemory, addr: u32, val: u8) {
     if let Some(slow_ram) = &mut bus.slow_ram {
         let offset = (addr - SLOW_RAM_BASE) as usize;
@@ -278,12 +254,10 @@ fn write_slow_ram_internal(bus: &mut PhysicalMemory, addr: u32, val: u8) {
     }
 }
 
-#[inline]
 fn write_slow_ram_debug(bus: &mut PhysicalMemory, addr: u32, val: u8) {
     write_slow_ram_internal(bus, addr, val);
 }
 
-#[inline]
 fn write_slow_ram_word_internal(bus: &mut PhysicalMemory, addr: u32, val: u16) {
     if let Some(slow_ram) = &mut bus.slow_ram {
         let offset = (addr - SLOW_RAM_BASE) as usize;
@@ -293,12 +267,10 @@ fn write_slow_ram_word_internal(bus: &mut PhysicalMemory, addr: u32, val: u16) {
     }
 }
 
-#[inline]
 fn write_slow_ram_word_debug(bus: &mut PhysicalMemory, addr: u32, val: u16) {
     write_slow_ram_word_internal(bus, addr, val);
 }
 
-#[inline]
 fn read_slow_ram(bus: &mut PhysicalMemory, addr: u32) -> BusResult<u8> {
     if bus.chip_ram_blocked {
         BusResult::WaitState
@@ -307,7 +279,6 @@ fn read_slow_ram(bus: &mut PhysicalMemory, addr: u32) -> BusResult<u8> {
     }
 }
 
-#[inline]
 fn read_slow_ram_word(bus: &mut PhysicalMemory, addr: u32) -> BusResult<u16> {
     if bus.chip_ram_blocked {
         BusResult::WaitState
@@ -316,7 +287,6 @@ fn read_slow_ram_word(bus: &mut PhysicalMemory, addr: u32) -> BusResult<u16> {
     }
 }
 
-#[inline]
 fn write_slow_ram(bus: &mut PhysicalMemory, addr: u32, val: u8) -> BusResult<()> {
     if bus.chip_ram_blocked {
         BusResult::WaitState
@@ -326,7 +296,6 @@ fn write_slow_ram(bus: &mut PhysicalMemory, addr: u32, val: u8) -> BusResult<()>
     }
 }
 
-#[inline]
 fn write_slow_ram_word(bus: &mut PhysicalMemory, addr: u32, val: u16) -> BusResult<()> {
     if bus.chip_ram_blocked {
         BusResult::WaitState
@@ -336,19 +305,16 @@ fn write_slow_ram_word(bus: &mut PhysicalMemory, addr: u32, val: u16) -> BusResu
     }
 }
 
-#[inline]
 fn read_kickstart_rom_internal(bus: &PhysicalMemory, addr: u32) -> u8 {
     let mask = super::MASK_KICKSTART_ADDRESS;
     let idx = (addr as usize) & mask;
     bus.kickstart_rom.0[idx]
 }
 
-#[inline]
 fn read_kickstart_rom_debug(bus: &PhysicalMemory, addr: u32) -> u8 {
     read_kickstart_rom_internal(bus, addr)
 }
 
-#[inline]
 fn read_kickstart_rom_word_internal(bus: &PhysicalMemory, addr: u32) -> u16 {
     let mask = super::MASK_KICKSTART_ADDRESS;
     let idx = (addr as usize) & mask;
@@ -358,12 +324,10 @@ fn read_kickstart_rom_word_internal(bus: &PhysicalMemory, addr: u32) -> u16 {
     ])
 }
 
-#[inline]
 fn read_kickstart_rom_word_debug(bus: &PhysicalMemory, addr: u32) -> u16 {
     read_kickstart_rom_word_internal(bus, addr)
 }
 
-#[inline]
 fn write_kickstart_rom_internal(bus: &mut PhysicalMemory, addr: u32, val: u8) {
     if addr >= config::address_map::KICKSTART_BASE {
         let mask = super::MASK_KICKSTART_ADDRESS;
@@ -372,12 +336,10 @@ fn write_kickstart_rom_internal(bus: &mut PhysicalMemory, addr: u32, val: u8) {
     }
 }
 
-#[inline]
 fn write_kickstart_rom_debug(bus: &mut PhysicalMemory, addr: u32, val: u8) {
     write_kickstart_rom_internal(bus, addr, val);
 }
 
-#[inline]
 fn write_kickstart_rom_word_internal(bus: &mut PhysicalMemory, addr: u32, val: u16) {
     if addr >= config::address_map::KICKSTART_BASE {
         let mask = super::MASK_KICKSTART_ADDRESS;
@@ -389,84 +351,67 @@ fn write_kickstart_rom_word_internal(bus: &mut PhysicalMemory, addr: u32, val: u
     }
 }
 
-#[inline]
 fn write_kickstart_rom_word_debug(bus: &mut PhysicalMemory, addr: u32, val: u16) {
     write_kickstart_rom_word_internal(bus, addr, val);
 }
 
-#[inline]
 fn read_kickstart_rom(bus: &mut PhysicalMemory, addr: u32) -> BusResult<u8> {
     BusResult::Ready(read_kickstart_rom_internal(bus, addr))
 }
 
-#[inline]
 fn read_kickstart_rom_word(bus: &mut PhysicalMemory, addr: u32) -> BusResult<u16> {
     BusResult::Ready(read_kickstart_rom_word_internal(bus, addr))
 }
 
-#[inline]
 fn write_kickstart_rom(_bus: &mut PhysicalMemory, _addr: u32, _val: u8) -> BusResult<()> {
     BusResult::Ready(())
 }
 
-#[inline]
 fn write_kickstart_rom_word(_bus: &mut PhysicalMemory, _addr: u32, _val: u16) -> BusResult<()> {
     BusResult::Ready(())
 }
 
-#[inline]
 fn read_open_bus_internal(_bus: &PhysicalMemory, _addr: u32) -> u8 {
     OPEN_BUS_BYTE
 }
 
-#[inline]
 fn read_open_bus_debug(bus: &PhysicalMemory, addr: u32) -> u8 {
     read_open_bus_internal(bus, addr)
 }
 
-#[inline]
 fn read_open_bus_word_internal(_bus: &PhysicalMemory, _addr: u32) -> u16 {
     OPEN_BUS_WORD
 }
 
-#[inline]
 fn read_open_bus_word_debug(bus: &PhysicalMemory, addr: u32) -> u16 {
     read_open_bus_word_internal(bus, addr)
 }
 
-#[inline]
 fn write_open_bus_internal(_bus: &mut PhysicalMemory, _addr: u32, _val: u8) {}
 
-#[inline]
 fn write_open_bus_debug(bus: &mut PhysicalMemory, addr: u32, val: u8) {
     write_open_bus_internal(bus, addr, val);
 }
 
-#[inline]
 fn write_open_bus_word_internal(_bus: &mut PhysicalMemory, _addr: u32, _val: u16) {}
 
-#[inline]
 fn write_open_bus_word_debug(bus: &mut PhysicalMemory, addr: u32, val: u16) {
     write_open_bus_word_internal(bus, addr, val);
 }
 
-#[inline]
 fn read_open_bus(bus: &mut PhysicalMemory, addr: u32) -> BusResult<u8> {
     BusResult::Ready(read_open_bus_internal(bus, addr))
 }
 
-#[inline]
 fn read_open_bus_word(bus: &mut PhysicalMemory, addr: u32) -> BusResult<u16> {
     BusResult::Ready(read_open_bus_word_internal(bus, addr))
 }
 
-#[inline]
 fn write_open_bus(bus: &mut PhysicalMemory, addr: u32, val: u8) -> BusResult<()> {
     write_open_bus_internal(bus, addr, val);
     BusResult::Ready(())
 }
 
-#[inline]
 fn write_open_bus_word(bus: &mut PhysicalMemory, addr: u32, val: u16) -> BusResult<()> {
     write_open_bus_word_internal(bus, addr, val);
     BusResult::Ready(())

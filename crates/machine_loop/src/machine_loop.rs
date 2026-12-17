@@ -69,13 +69,11 @@ impl A500Machine {
     }
 
     /// Constructs a stack-allocated MemoryBus router spanning all subsystems
-    #[inline]
     pub fn memory_bus(&mut self) -> MemoryBus<'_> {
         self.cpu_and_bus().1
     }
 
     /// Borrow the CPU and its board wiring as disjoint parts of the machine.
-    #[inline]
     fn cpu_and_bus(&mut self) -> (&mut Cpu, MemoryBus<'_>) {
         (
             &mut self.cpu,
@@ -314,14 +312,12 @@ impl A500Machine {
     }
 
     /// Test & Debugger helper: Sets CPU PC to `target_pc` and primes prefetch pipeline
-    #[inline]
     pub fn set_pc_and_prime_prefetch(&mut self, target_pc: u32) {
         let (cpu, mut bus) = self.cpu_and_bus();
         cpu.set_pc_and_prime_prefetch(target_pc, &mut bus);
     }
 }
 
-#[inline]
 fn step_agnus_and_disk(
     agnus: &mut agnus::Agnus,
     paula: &mut paula::Paula,
@@ -347,7 +343,6 @@ struct CheckedDmaChipRam<'a> {
 
 #[cfg(not(feature = "final"))]
 impl CheckedDmaChipRam<'_> {
-    #[inline]
     fn admit_word(&mut self, operation: &str, address: u32) {
         if !self.granted {
             config::fatal_emulation_error(format_args!(
@@ -365,18 +360,15 @@ impl CheckedDmaChipRam<'_> {
 
 #[cfg(not(feature = "final"))]
 impl ChipRamAccess for CheckedDmaChipRam<'_> {
-    #[inline]
     fn report_dma_grant(&mut self, granted: bool) {
         self.granted = granted;
     }
 
-    #[inline]
     fn read_chip_word(&mut self, address: u32) -> u16 {
         self.admit_word("read", address);
         self.memory.read_chip_word(address)
     }
 
-    #[inline]
     fn write_chip_word(&mut self, address: u32, value: u16) {
         self.admit_word("write", address);
         self.memory.write_chip_word(address, value);

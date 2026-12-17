@@ -87,7 +87,6 @@ impl TestMemoryBus {
     }
 
     /// Enables or disables transaction recording
-    #[inline]
     pub fn enable_transaction_recording(&mut self, enabled: bool) {
         if enabled {
             self.transaction_log = Some(Vec::new());
@@ -97,19 +96,16 @@ impl TestMemoryBus {
     }
 
     /// Returns a slice of recorded transactions, if recording is enabled
-    #[inline]
     pub fn recorded_transactions(&self) -> Option<&[RecordedTransaction]> {
         self.transaction_log.as_deref()
     }
 
     /// Returns the default byte returned when reading unpopulated memory
-    #[inline]
     pub fn unmapped_byte(&self) -> u8 {
         self.unmapped_byte
     }
 
     /// Sets the byte returned when reading unpopulated memory (0x00 for flat SingleStepTests)
-    #[inline]
     pub fn set_unmapped_byte(&mut self, val: u8) {
         self.unmapped_byte = val;
     }
@@ -155,7 +151,6 @@ impl TestMemoryBus {
     }
 
     /// Side-effect-free byte read for debugger inspection and test result assertions
-    #[inline]
     pub fn read_byte_debug(&self, addr: u32) -> u8 {
         match &self.storage {
             TestMemoryStorage::Flat { mem, .. } => mem[(addr as usize) & 0x00FF_FFFF],
@@ -164,7 +159,6 @@ impl TestMemoryBus {
     }
 
     /// Side-effect-free word read for debugger inspection and test result assertions
-    #[inline]
     pub fn read_word_debug(&self, addr: u32) -> u16 {
         let (b0, b1) = match &self.storage {
             TestMemoryStorage::Flat { mem, .. } => {
@@ -182,7 +176,6 @@ impl TestMemoryBus {
     }
 
     /// Side-effect-free byte write for test setup
-    #[inline]
     pub fn write_byte_debug(&mut self, addr: u32, val: u8) {
         match &mut self.storage {
             TestMemoryStorage::Flat { mem, dirty } => {
@@ -197,7 +190,6 @@ impl TestMemoryBus {
     }
 
     /// Side-effect-free word write for test setup
-    #[inline]
     pub fn write_word_debug(&mut self, addr: u32, val: u16) {
         let bytes = val.to_be_bytes();
         match &mut self.storage {
@@ -218,7 +210,6 @@ impl TestMemoryBus {
 }
 
 impl AddressBus for TestMemoryBus {
-    #[inline]
     fn read_byte(&mut self, addr: u32) -> BusResult<u8> {
         let val = match &self.storage {
             TestMemoryStorage::Flat { mem, .. } => mem[(addr as usize) & 0x00FF_FFFF],
@@ -236,7 +227,6 @@ impl AddressBus for TestMemoryBus {
         BusResult::Ready(val)
     }
 
-    #[inline]
     fn read_word(&mut self, addr: u32) -> BusResult<u16> {
         let (b0, b1) = match &self.storage {
             TestMemoryStorage::Flat { mem, .. } => {
@@ -263,7 +253,6 @@ impl AddressBus for TestMemoryBus {
         BusResult::Ready(val)
     }
 
-    #[inline]
     fn write_byte(&mut self, addr: u32, val: u8) -> BusResult<()> {
         match &mut self.storage {
             TestMemoryStorage::Flat { mem, dirty } => {
@@ -287,7 +276,6 @@ impl AddressBus for TestMemoryBus {
         BusResult::Ready(())
     }
 
-    #[inline]
     fn write_word(&mut self, addr: u32, val: u16) -> BusResult<()> {
         let bytes = val.to_be_bytes();
         match &mut self.storage {
@@ -316,7 +304,6 @@ impl AddressBus for TestMemoryBus {
         BusResult::Ready(())
     }
 
-    #[inline]
     fn read_word_debug(&self, addr: u32) -> u16 {
         TestMemoryBus::read_word_debug(self, addr)
     }

@@ -117,27 +117,23 @@ impl Cpu {
     }
 
     /// Advances the global cycle counter
-    #[inline(always)]
     pub fn advance_clocks(&mut self, clocks: u32) {
         self.state
             .set_cycle_counter(self.state.cycle_counter().wrapping_add(clocks as u64));
     }
 
     /// Returns total elapsed CPU clock cycles since reset
-    #[inline(always)]
     pub fn cycle_counter(&self) -> u64 {
         self.state.cycle_counter()
     }
 
     /// Resets the global cycle counter to zero
-    #[inline(always)]
     pub fn reset_cycle_counter(&mut self) {
         self.state.set_cycle_counter(0);
     }
 
     /// Ensures active instruction micro-steps are initialized before execution begins.
     /// Returns `true` if valid steps are ready, or `false` if unmapped/empty (halting the CPU).
-    #[inline(always)]
     fn ensure_instruction_ready(&mut self) -> bool {
         let needs_initialization =
             self.state.micro().micro_step == 0 && self.state.micro().current_steps.is_empty();
@@ -155,7 +151,6 @@ impl Cpu {
 
     /// CCK phase stepping primitive (each invocation steps exactly 1 CCK = 2 CPU clocks).
     /// Performs instruction boundary validation and initiates the active instruction if uninitialized.
-    #[inline]
     pub fn step_cck(&mut self, bus: &mut dyn AddressBus) -> bool {
         self.prepare_execution() && self.execute_cck(bus)
     }
@@ -170,7 +165,6 @@ impl Cpu {
         self.ensure_instruction_ready()
     }
 
-    #[inline(always)]
     fn execute_cck(&mut self, bus: &mut dyn AddressBus) -> bool {
         // Every active CCK phase step advances global and instruction clocks by 2 CPU clocks (1 CCK)
         self.advance_clocks(MicroStep::CCK_CLOCKS as u32);
@@ -270,7 +264,6 @@ impl Cpu {
     }
 
     /// Retires the active instruction sequentially or via branch target refill
-    #[inline(always)]
     pub(crate) fn retire_current_instruction(&mut self) {
         if self.state.micro().target_refill {
             let target = self.state.micro().ea_addr;
@@ -296,7 +289,6 @@ impl Cpu {
     }
 
     /// Loads the active instruction's micro-step descriptor from the static table
-    #[inline(always)]
     pub(crate) fn initiate_current_instruction(&mut self) {
         let desc = &crate::micro::dispatch_table::OPCODE_DESCRIPTOR_TABLE[self.state.ir() as usize];
         if !desc.steps.is_empty() {
@@ -307,7 +299,6 @@ impl Cpu {
 
     /// Checks if a supported A500 interrupt (level 1-6) exceeds the SR mask,
     /// and if so, initiates the autovector exception processing sequence.
-    #[inline(always)]
     pub fn check_and_trigger_interrupt(&mut self) -> bool {
         if let Some(level) = self.state.is_interrupt_pending() {
             self.trigger_interrupt(level);
@@ -318,7 +309,6 @@ impl Cpu {
     }
 
     /// Triggers an Autovector Interrupt exception sequence (44 CPU clocks / 22 CCKs)
-    #[inline(never)]
     fn trigger_interrupt(&mut self, level: u8) {
         self.state.set_trace_pending(false);
         self.state.micro_mut().reset();
@@ -329,7 +319,6 @@ impl Cpu {
     }
 
     /// Queues trace before interrupt arbitration, including STOP completion.
-    #[inline(never)]
     fn trigger_trace(&mut self) {
         self.state.set_trace_pending(false);
         self.state.set_stopped(false);
@@ -338,13 +327,11 @@ impl Cpu {
     }
 
     /// Restores the complete execution value, including a redirected sequence.
-    #[inline]
     pub fn restore_state(&mut self, state: CpuState) {
         self.state = state;
     }
 
     /// Triggers a cycle-exact Group 0 Address Error on unaligned word/long access (50 CPU clocks / 25 CCKs)
-    #[inline(never)]
     pub fn trigger_address_error(
         &mut self,
         fault_addr: u32,
@@ -399,7 +386,6 @@ impl Cpu {
     ///
     /// This bypasses the 68000 vector table cold reset sequence to allow immediate
     /// execution in unit tests or synthetic debugger harnesses.
-    #[inline]
     pub fn set_pc_and_prime_prefetch(&mut self, target_pc: u32, bus: &mut dyn AddressBus) {
         self.state.set_instruction_pc(target_pc);
         self.state.set_pc(target_pc);

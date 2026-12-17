@@ -52,12 +52,10 @@ pub struct CollisionControl {
 }
 
 impl CollisionControl {
-    #[inline]
     pub fn value(&self) -> u16 {
         self.value
     }
 
-    #[inline]
     pub(crate) fn plane_collisions(&self, planes: u8, sprite_collisions: u16) -> u16 {
         self.plane_masks[usize::from(planes)] & (sprite_collisions | BIT_PLAYFIELD_COLLISION)
     }
@@ -350,13 +348,11 @@ impl Sprites {
         }
     }
 
-    #[inline]
     pub(crate) fn collision_bits(&self) -> u16 {
         self.collision_bits
     }
 
     /// Consume current output only; future cached collisions never enter CLXDAT early.
-    #[inline]
     pub fn evaluate_pixel(
         &mut self,
         horizontal: u16,

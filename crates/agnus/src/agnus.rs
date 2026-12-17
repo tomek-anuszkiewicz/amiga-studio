@@ -281,19 +281,16 @@ impl Agnus {
     }
 
     /// Polls and clears any custom register write emitted by the Copper on this cycle
-    #[inline]
     pub fn poll_copper_write(&mut self) -> Option<(u16, u16)> {
         self.pending_copper_write.take()
     }
 
     /// Polls and clears any bitplane DMA word fetched from Chip RAM on this cycle
-    #[inline]
     pub fn poll_bpl_dma(&mut self) -> Option<(u8, u16)> {
         self.pending_bpl_dma.take()
     }
 
     /// Queries whether a specific DMA channel is enabled in DMACON
-    #[inline]
     pub fn is_dma_enabled(&self, mask: u16) -> bool {
         let master_enabled = (self.dma.dmacon & dmacon::BIT_DMAEN) != 0;
         let channel_enabled = (self.dma.dmacon & mask) != 0;
@@ -301,7 +298,6 @@ impl Agnus {
     }
 
     /// Returns true if Blitter Nasty (BLTPRI, bit 10) is enabled
-    #[inline]
     pub fn is_blitter_nasty(&self) -> bool {
         (self.dma.dmacon & dmacon::BIT_BLTPRI) != 0
     }

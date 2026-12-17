@@ -14,21 +14,18 @@ use crate::Cpu;
 // Leaf ALU NOT Functions (Branchless & Endian-Neutral)
 // ============================================================================
 
-#[inline(always)]
 pub fn not_b(state: &mut CpuState, d: u8) -> u8 {
     let res = !d;
     state.set_ccr_nz_clear_vc((res & BIT_BYTE_SIGN) != 0, res == 0);
     res
 }
 
-#[inline(always)]
 pub fn not_w(state: &mut CpuState, d: u16) -> u16 {
     let res = !d;
     state.set_ccr_nz_clear_vc((res & BIT_WORD_SIGN) != 0, res == 0);
     res
 }
 
-#[inline(always)]
 pub fn not_l(state: &mut CpuState, d: u32) -> u32 {
     let res = !d;
     state.set_ccr_nz_clear_vc((res & BIT_LONG_SIGN) != 0, res == 0);

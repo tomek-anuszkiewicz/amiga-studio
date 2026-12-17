@@ -142,11 +142,10 @@ short-circuiting, evaluation order, side effects and hardware timing. Make it
 possible to trace branches to registers, signals and clock phases. Put a concise
 hardware explanation beside code for silicon states whose purpose is unclear.
 
-Use `inline(always)` for ultra-hot ALU/CCR helpers and CPU register accessors,
-`inline` for small public accessors and cross-crate forwarders, and `inline(never)`
-for cold exception/trap handlers. Do not force-inline large control-flow functions
-(roughly over 15–20 lines) or indirect dispatch-table targets. Preserve configured
-ALU/CCR/exception checks; performance conclusions require comparable measurement.
+Let the Rust compiler make inlining decisions. Keep first-party Rust source
+free of attributes that direct inlining. The CPU must define the five required
+condition code register (CCR) setters. Performance conclusions require
+comparable measurements.
 
 For claims about enforcement, identify the compiler, Clippy rule or architecture
 check and what it checks in the selected build or checkout. Use source review

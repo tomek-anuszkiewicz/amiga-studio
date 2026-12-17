@@ -14,19 +14,16 @@ pub enum BusResult<T> {
 
 impl<T> BusResult<T> {
     /// Returns true if the bus access resulted in a wait state
-    #[inline(always)]
     pub fn is_wait(&self) -> bool {
         matches!(self, BusResult::WaitState)
     }
 
     /// Returns true if the bus access completed successfully
-    #[inline(always)]
     pub fn is_ready(&self) -> bool {
         matches!(self, BusResult::Ready(_))
     }
 
     /// Unwraps the value or returns a default fallback
-    #[inline(always)]
     pub fn unwrap_or(self, default: T) -> T {
         match self {
             BusResult::Ready(val) => val,

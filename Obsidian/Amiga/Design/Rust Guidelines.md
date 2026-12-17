@@ -53,9 +53,12 @@ The [architecture](General%20Architecture.md) describes which subsystem owns eac
 Specifications and shared practices govern dependency permissions, required
 module layout, constraints on frequently executed code and when verification
 runs. Architecture review defines the detailed criteria for cohesion,
-visibility, numeric naming and inlining. The configured checkers enforce
-rules they can verify automatically. Each criterion still applies if it
-moves to another document.
+visibility and numeric naming. The configured checkers enforce rules they
+can verify automatically. Each criterion still applies if it moves to
+another document.
+
+Let the Rust compiler decide which functions to inline. Keep project Rust
+source free of attributes that direct inlining.
 
 ## References
 

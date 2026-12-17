@@ -157,7 +157,6 @@ impl DmaScheduler {
     }
 
     /// Sets BPLCON0 register value
-    #[inline]
     pub fn set_bplcon0(&mut self, val: u16) {
         self.bplcon0 = val;
     }
@@ -174,44 +173,37 @@ impl DmaScheduler {
     }
 
     /// Sets the vertical bitplane DMA start line.
-    #[inline]
     pub fn set_vstart(&mut self, vstart: u16) {
         self.vstart = vstart;
     }
 
     /// Sets the vertical bitplane DMA stop line.
-    #[inline]
     pub fn set_vstop(&mut self, vstop: u16) {
         self.vstop = vstop;
     }
 
     /// Sets DDFSTRT register value ($092)
-    #[inline]
     pub fn set_ddfstrt(&mut self, val: u16) {
         self.ddfstrt = val;
     }
 
     /// Sets DDFSTOP register value ($094)
-    #[inline]
     pub fn set_ddfstop(&mut self, val: u16) {
         self.ddfstop = val;
     }
 
     /// Returns the active number of bitplane DMA channels (0..6)
-    #[inline]
     pub fn planecount(&self) -> u8 {
         ((self.bplcon0 >> bplcon0::BIT_BPU_SHIFT) & (bplcon0::MASK_BPU >> bplcon0::BIT_BPU_SHIFT))
             as u8
     }
 
     /// Returns true if High-Resolution mode is active (BPLCON0 bit 15)
-    #[inline]
     pub fn is_hires(&self) -> bool {
         (self.bplcon0 & bplcon0::BIT_HIRES) != 0
     }
 
     /// DDFSTOP requests a final full eight-CCK group at the next group boundary.
-    #[inline]
     pub fn is_in_ddf_window(&self, hpos: u16) -> bool {
         if hpos < self.ddfstrt || self.ddfstop < self.ddfstrt {
             return false;
@@ -221,7 +213,6 @@ impl DmaScheduler {
     }
 
     /// Modulo belongs to each plane's final word, not the first hires half-group.
-    #[inline]
     pub fn is_last_bpl_block(&self, hpos: u16) -> bool {
         if !self.is_in_ddf_window(hpos) {
             return false;
@@ -232,7 +223,6 @@ impl DmaScheduler {
     }
 
     /// Returns true if the vertical position is inside the DIW bitplane DMA window.
-    #[inline]
     fn is_in_vertical_display(&self, vpos: u16) -> bool {
         vpos >= self.vstart && (vpos < self.vstop || self.vstop < self.vstart)
     }
@@ -249,19 +239,16 @@ impl DmaScheduler {
     }
 
     /// Returns true if the master DMA enable bit (DMAEN, bit 9) is asserted
-    #[inline]
     pub fn is_dma_enabled(&self) -> bool {
         (self.dmacon & dmacon::BIT_DMAEN) != 0
     }
 
     /// Returns true if Blitter Nasty mode (BLTPRI, bit 10) is active
-    #[inline]
     pub fn is_blitter_nasty(&self) -> bool {
         (self.dmacon & dmacon::BIT_BLTPRI) != 0
     }
 
     /// Returns the fixed DMA channel mapped to a horizontal Color Clock slot (HPOS)
-    #[inline]
     fn fixed_slot_for_hpos(hpos: u16, line_ccks: u16) -> Option<DmaChannel> {
         if hpos.wrapping_add(1) == line_ccks {
             return Some(DmaChannel::Refresh);
@@ -270,7 +257,6 @@ impl DmaScheduler {
     }
 
     /// The E0 exclusion is retained model timing; parity is relative to HPOS.
-    #[inline]
     fn is_copper_slot(hpos: u16) -> bool {
         hpos % DMA_SLOT_PERIOD_CCK == COPPER_MEMORY_PHASE && hpos != COPPER_END_OF_LINE_EXCLUSION
     }

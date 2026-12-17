@@ -37,7 +37,6 @@ pub enum BlitterPhase {
 }
 
 impl BlitterPhase {
-    #[inline]
     fn requires_bus(self) -> bool {
         matches!(
             self,
@@ -209,26 +208,22 @@ impl Blitter {
     }
 
     /// Sets Blitter DMA enabled state from DMACON
-    #[inline]
     pub fn set_dma_enabled(&mut self, enabled: bool) {
         self.dma_enabled = enabled;
     }
 
     /// Sets Blitter Nasty priority mode from DMACON (BLTPRI, bit 10)
-    #[inline]
     pub fn set_bltpri(&mut self, enabled: bool) {
         self.bltpri = enabled;
     }
 
     /// Action method: finishes the active blit, resets busy, and asserts Level 3 `_BLITINT`
-    #[inline]
     pub fn finish_blit(&mut self) {
         self.is_busy = false;
         self.blit_irq = true;
     }
 
     /// Polls and clears the blitter interrupt request strobe (_BLITINT)
-    #[inline]
     pub fn poll_blit_irq(&mut self) -> bool {
         let irq = self.blit_irq;
         self.blit_irq = false;
@@ -256,7 +251,6 @@ impl Blitter {
     }
 
     /// One CCK, with at most one word transferred when Agnus grants the bus.
-    #[inline]
     pub fn step_cck(
         &mut self,
         chip_ram: &mut impl config::chip_ram::ChipRamAccess,

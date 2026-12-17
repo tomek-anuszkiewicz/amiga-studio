@@ -17,7 +17,6 @@ const MASK_PAULA_DMA: u16 = dmacon::BIT_DSKEN | dmacon::MASK_AUD_ALL;
 
 impl Paula {
     /// Capacity preflight for an atomic transfer with multiple receivers.
-    #[inline]
     pub fn require_register_capacity(&self, offset: u16, value: u16) {
         let delay = if offset == reg::REGISTER_DMACON {
             DMACON_WRITE_DELAY_CCK
@@ -29,14 +28,12 @@ impl Paula {
     }
 
     /// Applies a CPU-selected RGA sync address without using the data-write queue.
-    #[inline]
     pub fn strobe_sync(&mut self, address: u16) {
         if self.receive_sync_strobe(address) {
             self.set_interrupt_request(intreq::BIT_VERTB);
         }
     }
 
-    #[inline]
     pub fn set_dmacon(&mut self, val: u16) -> bool {
         self.mutations.stage(
             reg::REGISTER_DMACON,
@@ -46,7 +43,6 @@ impl Paula {
         )
     }
 
-    #[inline]
     pub fn set_intena(&mut self, val: u16) -> bool {
         self.mutations.stage(
             reg::REGISTER_INTENA,
@@ -56,7 +52,6 @@ impl Paula {
         )
     }
 
-    #[inline]
     pub fn set_intreq(&mut self, val: u16) -> bool {
         self.mutations.stage(
             reg::REGISTER_INTREQ,
@@ -66,7 +61,6 @@ impl Paula {
         )
     }
 
-    #[inline]
     pub fn set_adkcon(&mut self, val: u16) -> bool {
         self.mutations.stage(
             reg::REGISTER_ADKCON,
@@ -76,7 +70,6 @@ impl Paula {
         )
     }
 
-    #[inline]
     pub fn set_dskdat(&mut self, val: u16) -> bool {
         self.mutations.stage(
             reg::REGISTER_DSKDAT,
@@ -86,7 +79,6 @@ impl Paula {
         )
     }
 
-    #[inline]
     pub fn set_dsklen(&mut self, val: u16) -> bool {
         self.mutations.stage(
             reg::REGISTER_DSKLEN,
@@ -96,7 +88,6 @@ impl Paula {
         )
     }
 
-    #[inline]
     pub fn set_dsksync(&mut self, val: u16) -> bool {
         self.mutations.stage(
             reg::REGISTER_DSKSYNC,
@@ -106,7 +97,6 @@ impl Paula {
         )
     }
 
-    #[inline]
     pub fn set_serdat(&mut self, val: u16) -> bool {
         self.mutations.stage(
             reg::REGISTER_SERDAT,
@@ -116,7 +106,6 @@ impl Paula {
         )
     }
 
-    #[inline]
     pub fn set_serper(&mut self, val: u16) -> bool {
         self.mutations.stage(
             reg::REGISTER_SERPER,
@@ -126,7 +115,6 @@ impl Paula {
         )
     }
 
-    #[inline]
     pub fn set_potgo(&mut self, val: u16) -> bool {
         self.mutations.stage(
             reg::REGISTER_POTGO,
@@ -136,7 +124,6 @@ impl Paula {
         )
     }
 
-    #[inline]
     pub fn set_audlen(&mut self, index: usize, val: u16) -> bool {
         if index >= config::AUDIO_CHANNEL_COUNT {
             return false;
@@ -149,7 +136,6 @@ impl Paula {
         )
     }
 
-    #[inline]
     pub fn set_audper(&mut self, index: usize, val: u16) -> bool {
         if index >= config::AUDIO_CHANNEL_COUNT {
             return false;
@@ -162,7 +148,6 @@ impl Paula {
         )
     }
 
-    #[inline]
     pub fn set_audvol(&mut self, index: usize, val: u16) -> bool {
         if index >= config::AUDIO_CHANNEL_COUNT {
             return false;
@@ -175,7 +160,6 @@ impl Paula {
         )
     }
 
-    #[inline]
     pub fn set_auddat(&mut self, index: usize, val: u16) -> bool {
         if index >= config::AUDIO_CHANNEL_COUNT {
             return false;
@@ -280,13 +264,11 @@ impl Paula {
     }
 
     /// Returns composite DSKBYTR status with live flags without side effects (for debuggers and peek inspection)
-    #[inline]
     pub fn peek_dskbytr(&self) -> u16 {
         self.assemble_dskbytr()
     }
 
     /// Reads composite live DSKBYTR with Clear-on-Read hardware side-effects (clears bit 15 DSKBYT)
-    #[inline]
     pub fn read_dskbytr(&mut self) -> u16 {
         let val = self.peek_dskbytr();
         self.dskbytr &= !BIT_DSKBYTR_DSKBYT;
@@ -294,7 +276,6 @@ impl Paula {
     }
 
     /// Assembles composite live DSKBYTR status from raw read word, DSKLEN, and Paula DMA enables.
-    #[inline]
     fn assemble_dskbytr(&self) -> u16 {
         let dmaon = if self.disk_dma_enabled() {
             BIT_DSKBYTR_DMAON
@@ -310,13 +291,11 @@ impl Paula {
     }
 
     /// Writes INTENA register following SET/CLR bit 15 logic
-    #[inline]
     fn apply_intena(&mut self, val: u16) {
         self.interrupts.write_intena(val);
     }
 
     /// Writes INTREQ register following SET/CLR bit 15 logic
-    #[inline]
     fn apply_intreq(&mut self, val: u16) {
         self.interrupts.write_intreq(val);
         if val & intreq::BIT_SET_CLR == 0 && val & intreq::BIT_RBF != 0 {
@@ -325,87 +304,73 @@ impl Paula {
     }
 
     /// Reads Audio/Disk Control register (ADKCONR at $DFF010)
-    #[inline(always)]
     pub fn adkconr(&self) -> u16 {
         self.adkcon
     }
 
     /// Reads Audio/Disk Control register without side-effects for debugging
-    #[inline(always)]
     pub fn adkconr_debug(&self) -> u16 {
         self.adkcon
     }
 
     /// Reads Potentiometer 0 data register (POT0DAT at $DFF012)
-    #[inline(always)]
     pub fn pot0dat(&self) -> u16 {
         self.pot0dat
     }
 
     /// Reads Potentiometer 0 data register without side-effects for debugging
-    #[inline(always)]
     pub fn pot0dat_debug(&self) -> u16 {
         self.pot0dat
     }
 
     /// Reads Potentiometer 1 data register (POT1DAT at $DFF014)
-    #[inline(always)]
     pub fn pot1dat(&self) -> u16 {
         self.pot1dat
     }
 
     /// Reads Potentiometer 1 data register without side-effects for debugging
-    #[inline(always)]
     pub fn pot1dat_debug(&self) -> u16 {
         self.pot1dat
     }
 
     /// Reads Potentiometer Port control/data register (POTGOR at $DFF016)
-    #[inline(always)]
     pub fn potgor(&self) -> u16 {
         self.potgor
     }
 
     /// Reads Potentiometer Port control/data register without side-effects for debugging
-    #[inline(always)]
     pub fn potgor_debug(&self) -> u16 {
         self.potgor
     }
 
     /// Reads Serial port data and status register (SERDATR at $DFF018)
-    #[inline(always)]
     pub fn serdatr(&self) -> u16 {
         self.serial_port
             .read_status(self.interrupts.intreq & intreq::BIT_RBF != 0)
     }
 
     /// Reads Serial port data and status register without side-effects for debugging
-    #[inline(always)]
     pub fn serdatr_debug(&self) -> u16 {
         self.serial_port
             .read_status(self.interrupts.intreq & intreq::BIT_RBF != 0)
     }
 
     /// Reads Interrupt enable register (INTENAR at $DFF01C)
-    #[inline(always)]
     pub fn intenar(&self) -> u16 {
         self.interrupts.read_intenar()
     }
 
     /// Reads Interrupt enable register without side-effects for debugging
-    #[inline(always)]
     pub fn intenar_debug(&self) -> u16 {
         self.interrupts.read_intenar()
     }
 
     /// Reads Interrupt request register (INTREQR at $DFF01E)
-    #[inline(always)]
     pub fn intreqr(&self) -> u16 {
         self.interrupts.read_intreqr()
     }
 
     /// Reads Interrupt request register without side-effects for debugging
-    #[inline(always)]
     pub fn intreqr_debug(&self) -> u16 {
         self.interrupts.read_intreqr()
     }

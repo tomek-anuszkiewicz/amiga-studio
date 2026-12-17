@@ -51,7 +51,6 @@ impl Default for CiaPins {
 
 impl Cia {
     /// Released inputs pull high; outputs drive their committed Port A latch.
-    #[inline]
     pub fn port_a_output_pins(&self) -> u8 {
         self.pra | !self.ddra
     }
@@ -80,13 +79,11 @@ impl Cia {
     }
 
     /// Drives external Port A levels independently of the output latch/direction.
-    #[inline]
     pub fn set_input_pins_a(&mut self, pins: u8, mask: u8) {
         self.pins.port_a_input = (self.pins.port_a_input & !mask) | (pins & mask);
     }
 
     /// Polls whether Port A output data was written, clearing the flag and returning the written byte
-    #[inline]
     pub fn poll_pra_output(&mut self) -> Option<u8> {
         if self.pra_mutated {
             self.pra_mutated = false;

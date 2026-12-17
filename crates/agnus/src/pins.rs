@@ -70,7 +70,6 @@ impl Agnus {
     }
 
     /// Captures the motherboard request level without synthesizing a DMA grant.
-    #[inline]
     pub fn receive_dmal(&mut self, high: bool) {
         self.pins.dmal_input_high = high;
     }

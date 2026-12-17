@@ -17,7 +17,6 @@ const CLEAR_HIGH_WORD_CLOCKS: u16 = 6;
 // Leaf ALU BCLR Functions (Branchless & Endian-Neutral)
 // ============================================================================
 
-#[inline(always)]
 pub fn bclr_l(state: &mut CpuState, bit_num: u32, val: u32) -> u32 {
     let bit_idx = bit_num & (u32::BITS - 1);
     let mask = 1 << bit_idx;
@@ -25,7 +24,6 @@ pub fn bclr_l(state: &mut CpuState, bit_num: u32, val: u32) -> u32 {
     val & !mask
 }
 
-#[inline(always)]
 pub fn bclr_b(state: &mut CpuState, bit_num: u32, val: u8) -> u8 {
     let bit_idx = bit_num & (u8::BITS - 1);
     let mask = 1 << bit_idx;

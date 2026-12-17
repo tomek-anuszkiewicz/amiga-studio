@@ -33,7 +33,6 @@ const FETCH_EXT_FINISH: MicroStep = common::FETCH_EXT_FINISH;
 // Cycle Calculation Helper
 // ============================================================================
 
-#[inline(always)]
 pub fn calc_divu_internal_clocks(dividend: u32, divisor: u16) -> u16 {
     let mut d = dividend;
     let hdivisor = (divisor as u32) << 16;

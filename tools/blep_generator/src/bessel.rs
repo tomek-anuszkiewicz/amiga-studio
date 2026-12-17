@@ -66,7 +66,6 @@ const B_I0: [f64; 25] = [
 ];
 
 /// Evaluates a Chebyshev polynomial series using Clenshaw's recurrence algorithm.
-#[inline]
 fn evaluate_chebyshev(x: f64, coefficients: &[f64]) -> f64 {
     let mut p = 0;
     let mut b0 = coefficients[p];

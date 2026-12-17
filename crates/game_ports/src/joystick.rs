@@ -36,7 +36,6 @@ impl Joystick {
     }
 
     /// Updates directional switches
-    #[inline]
     pub fn set_directions(&mut self, up: bool, down: bool, left: bool, right: bool) {
         self.direction_contacts = if up { BIT_PIN_UP } else { 0 }
             | if down { BIT_PIN_DOWN } else { 0 }
@@ -45,19 +44,16 @@ impl Joystick {
     }
 
     /// Updates primary fire button
-    #[inline]
     pub fn set_fire1(&mut self, pressed: bool) {
         self.fire1 = pressed;
     }
 
     /// Updates secondary fire button
-    #[inline]
     pub fn set_fire2(&mut self, pressed: bool) {
         self.fire2 = pressed;
     }
 
     /// Each closed switch pulls its connector pin low; no JOY register lives here.
-    #[inline]
     pub fn direction_pins(&self) -> u8 {
         MASK_DIRECTION_PINS & !self.direction_contacts
     }

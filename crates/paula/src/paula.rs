@@ -168,19 +168,16 @@ impl Paula {
     }
 
     /// Returns true if DSKLEN is configured for write to disk (bit 14 set)
-    #[inline]
     pub fn is_dsk_write(&self) -> bool {
         (self.dsklen & BIT_DSKLEN_WRITE_FLAG) != 0
     }
 
     /// Asserts interrupt request bits immediately
-    #[inline]
     pub fn set_interrupt_request(&mut self, mask: u16) {
         self.interrupts.request(mask);
     }
 
     /// Evaluates pending, enabled interrupt sources and returns the highest active IPL (0..6)
-    #[inline]
     pub fn pending_interrupt_level(&self) -> u8 {
         self.interrupts.pending_level()
     }

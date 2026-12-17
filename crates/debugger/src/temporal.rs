@@ -58,7 +58,6 @@ impl TemporalHistory {
     }
 
     /// Queries whether temporal recording is currently active
-    #[inline]
     pub fn is_recording(&self) -> bool {
         self.recording_enabled
     }
@@ -70,7 +69,6 @@ impl TemporalHistory {
     }
 
     /// Explicitly sets temporal recording active state
-    #[inline]
     pub fn set_recording(&mut self, enabled: bool) {
         self.recording_enabled = enabled;
     }
@@ -132,19 +130,16 @@ impl TemporalHistory {
     }
 
     /// Number of frames currently held in the ring buffer
-    #[inline]
     pub fn len(&self) -> usize {
         self.buffer.len()
     }
 
     /// Maximum number of frames that can be held
-    #[inline]
     pub fn capacity(&self) -> usize {
         self.capacity
     }
 
     /// Queries whether the history buffer is empty
-    #[inline]
     pub fn is_empty(&self) -> bool {
         self.buffer.is_empty()
     }
@@ -166,7 +161,6 @@ impl TemporalHistory {
     }
 
     /// Total number of frames recorded since machine initialization
-    #[inline]
     pub fn total_recorded(&self) -> usize {
         self.total_recorded
     }
@@ -180,7 +174,6 @@ impl TemporalHistory {
     }
 
     /// Current chronological index being scrubbed, or live head (len - 1)
-    #[inline]
     fn current_cursor_or_head(&self) -> usize {
         self.scrub_cursor
             .unwrap_or_else(|| self.len().saturating_sub(1))

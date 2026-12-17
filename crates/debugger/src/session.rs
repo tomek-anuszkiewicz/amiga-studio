@@ -64,7 +64,6 @@ impl DebuggerSession {
     }
 
     /// Direct reference to the machine's physical memory
-    #[inline]
     pub fn bus(&self) -> &PhysicalMemory {
         &self.machine.physical_memory
     }

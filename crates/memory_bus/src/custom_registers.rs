@@ -5,7 +5,6 @@ use config::{custom_reg, OPEN_BUS_WORD};
 
 impl MemoryBus<'_> {
     /// Reads a 16-bit custom register with live read side-effects (e.g. clearing CLXDAT, DSKBYTR)
-    #[inline]
     pub fn read_custom_word(&mut self, offset: u16) -> u16 {
         let offset = offset & config::MASK_CUSTOM_REG_OFFSET;
         match offset {
@@ -40,7 +39,6 @@ impl MemoryBus<'_> {
     }
 
     /// Reads a 16-bit custom register without side-effects for debugging inspection
-    #[inline]
     pub fn read_custom_word_debug(&self, offset: u16) -> u16 {
         let offset = offset & config::MASK_CUSTOM_REG_OFFSET;
         match offset {
@@ -361,7 +359,6 @@ impl MemoryBus<'_> {
     /// Per M68000 bus reality and custom chip architecture, A0 is disconnected from
     /// custom chips and UDS/LDS are not gated; the byte is duplicated on both byte lanes
     /// (D15..D8 and D7..D0) and written as a 16-bit word `(val << 8) | val`.
-    #[inline(always)]
     pub fn write_custom_byte(&mut self, addr: u32, val: u8) -> bool {
         let offset = (addr & config::MASK_CUSTOM_REG_OFFSET as u32) as u16;
         let word_val = ((val as u16) << 8) | (val as u16);

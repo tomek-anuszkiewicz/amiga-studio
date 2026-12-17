@@ -204,39 +204,30 @@ impl A500Config {
     }
 
     // --- Read-Only Getters ---
-    #[inline]
     pub fn active_preset(&self) -> A500Preset {
         self.preset
     }
-    #[inline]
     pub fn video_standard(&self) -> VideoStandard {
         self.video_standard
     }
-    #[inline]
     pub fn chip_ram(&self) -> ChipRamSize {
         self.chip_ram
     }
-    #[inline]
     pub fn slow_ram(&self) -> SlowRamSize {
         self.slow_ram
     }
-    #[inline]
     pub fn fast_ram(&self) -> FastRamSize {
         self.fast_ram
     }
-    #[inline]
     pub fn rtc(&self) -> RtcModel {
         self.rtc
     }
-    #[inline]
     pub fn agnus_model(&self) -> AgnusModel {
         self.agnus_model
     }
-    #[inline]
     pub fn denise_model(&self) -> DeniseModel {
         self.denise_model
     }
-    #[inline]
     pub fn paula_model(&self) -> PaulaModel {
         self.paula_model
     }

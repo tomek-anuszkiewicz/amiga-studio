@@ -153,13 +153,11 @@ impl<Tracks> FloppyDrive<Tracks> {
     }
 
     /// Returns true if the drive head is at Track 0 (cylinder 0)
-    #[inline]
     pub fn is_track0(&self) -> bool {
         self.cylinder == 0
     }
 
     /// Returns true if the drive is ready (spindle motor spinning and disk inserted)
-    #[inline]
     pub fn is_ready(&self) -> bool {
         self.motor_on
             && self.disk_inserted
@@ -167,13 +165,11 @@ impl<Tracks> FloppyDrive<Tracks> {
     }
 
     /// Returns true if the write protection tab is engaged
-    #[inline]
     fn is_write_protected(&self) -> bool {
         self.write_protected
     }
 
     /// Returns true if the disk change condition is active (disk removed or unverified)
-    #[inline]
     pub fn is_disk_changed(&self) -> bool {
         !self.disk_inserted || self.disk_change_flip_flop
     }
@@ -226,7 +222,6 @@ impl FloppyDrive {
     }
 
     /// Action method: sets head side (0 = lower head, 1 = upper head)
-    #[inline]
     fn set_side(&mut self, side: u8) {
         if self.side != side {
             self.side = side;

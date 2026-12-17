@@ -64,13 +64,11 @@ const fn build_color_table() -> [u32; RGB444_COLOR_COUNT] {
 
 /// Converts RGB444 to opaque ARGB through the full-range host color table.
 /// Each channel expands by 17; upper input bits are ignored, without gamma correction.
-#[inline(always)]
 pub fn rgb444_to_argb32(rgb: u16) -> u32 {
     RGB444_TO_ARGB32[usize::from(rgb & MASK_RGB444_COLOR)]
 }
 
 /// Checks whether a given raster coordinate is within the active Display Window (DIW)
-#[inline]
 pub fn is_in_display_window(hcoord: u16, vcoord: u16, diwstrt: u16, diwstop: u16) -> bool {
     let vstart = (diwstrt >> 8) & 0xFF;
     let vstop = ((diwstop >> 8) & 0xFF)
@@ -254,7 +252,6 @@ impl FrameBuilder {
 
     /// Stores one color clock of hires samples at their final visible coordinates.
     /// Partial edge pairs retain the same clipping as individual pair writes.
-    #[inline]
     pub fn write_cck(
         &mut self,
         frame_x: usize,
@@ -278,7 +275,6 @@ impl FrameBuilder {
     }
 
     /// Stores two hires samples at their final visible coordinates.
-    #[inline]
     pub fn write_pixel_pair(&mut self, frame_x: usize, frame_y: usize, pixels: [u32; 2]) {
         if frame_x < self.width as usize - 1 && frame_y < self.height as usize {
             self.buffer
@@ -311,7 +307,6 @@ impl FrameBuilder {
     }
 
     /// Fixed storage stride, equal to the published image width.
-    #[inline]
     pub fn row_stride(&self) -> usize {
         MAX_FRAME_WIDTH
     }

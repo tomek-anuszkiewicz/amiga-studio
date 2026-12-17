@@ -27,7 +27,6 @@ impl Raster {
         self.drawing.len()
     }
 
-    #[inline]
     pub(super) fn write(&mut self, row: usize, first: usize, end: usize) -> &mut [u32] {
         let start = row * MAX_FRAME_WIDTH;
         if let Some(previous) = &self.previous {

@@ -9,7 +9,6 @@ use crate::state::CpuState;
 pub const CONTROL_INDEX_CALC_CLOCKS: u8 = 6;
 
 /// Reads and sign-extends the index register (Xn) specified in a brief extension word
-#[inline(always)]
 pub fn read_index_reg(state: &CpuState, ext: u16) -> u32 {
     let is_address = (ext & field::BIT_INDEX_ADDRESS_REGISTER) != 0;
     let reg_idx = ((ext >> field::BIT_INDEX_REGISTER_SHIFT) & field::MASK_REGISTER) as usize;

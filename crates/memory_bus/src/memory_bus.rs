@@ -41,7 +41,6 @@ impl<'a> MemoryBus<'a> {
 }
 
 impl<'a> AddressBus for MemoryBus<'a> {
-    #[inline(always)]
     fn read_byte(&mut self, addr: u32) -> BusResult<u8> {
         let addr = addr & physical_memory::MASK_PHYSICAL_ADDRESS;
         let bank = (addr >> 16) as u8;
@@ -79,7 +78,6 @@ impl<'a> AddressBus for MemoryBus<'a> {
         result
     }
 
-    #[inline(always)]
     fn read_word(&mut self, addr: u32) -> BusResult<u16> {
         let addr = addr & physical_memory::MASK_PHYSICAL_ADDRESS;
         let bank = (addr >> 16) as u8;
@@ -120,7 +118,6 @@ impl<'a> AddressBus for MemoryBus<'a> {
         result
     }
 
-    #[inline(always)]
     fn write_byte(&mut self, addr: u32, val: u8) -> BusResult<()> {
         let addr = addr & physical_memory::MASK_PHYSICAL_ADDRESS;
         let bank = (addr >> 16) as u8;
@@ -151,7 +148,6 @@ impl<'a> AddressBus for MemoryBus<'a> {
         result
     }
 
-    #[inline]
     fn write_tas_byte(&mut self, addr: u32, val: u8) -> BusResult<()> {
         let addr = addr & physical_memory::MASK_PHYSICAL_ADDRESS;
         let bank = self.mem.bank_map[(addr >> 16) as usize].bank;
@@ -168,7 +164,6 @@ impl<'a> AddressBus for MemoryBus<'a> {
         }
     }
 
-    #[inline(always)]
     fn write_word(&mut self, addr: u32, val: u16) -> BusResult<()> {
         let addr = addr & physical_memory::MASK_PHYSICAL_ADDRESS;
         let bank = (addr >> 16) as u8;
@@ -204,7 +199,6 @@ impl<'a> AddressBus for MemoryBus<'a> {
         result
     }
 
-    #[inline(always)]
     fn read_word_debug(&self, addr: u32) -> u16 {
         let addr = addr & physical_memory::MASK_PHYSICAL_ADDRESS;
         let bank = (addr >> 16) as u8;

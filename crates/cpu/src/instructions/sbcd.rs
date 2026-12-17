@@ -24,7 +24,6 @@ use crate::Cpu;
 // Core Leaf BCD Arithmetic Functions (Branchless & Cycle-Exact CCR)
 // ============================================================================
 
-#[inline(always)]
 pub fn sbcd_b(state: &mut CpuState, src: u8, dst: u8) -> u8 {
     let x_in = if state.is_x() { 1_i16 } else { 0_i16 };
     let s = src as i16;

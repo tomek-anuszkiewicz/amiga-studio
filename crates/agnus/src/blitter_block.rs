@@ -53,7 +53,6 @@ const WORD_PHASES: [[([BlitterPhase; MAX_WORD_PHASES], u8); CHANNEL_COMBINATIONS
 };
 
 /// Table 6-2. Empty phases advance locally without reserving the memory bus.
-#[inline]
 fn word_phases(bltcon0: u16, bltcon1: u16) -> ([BlitterPhase; MAX_WORD_PHASES], u8) {
     let channels = usize::from((bltcon0 & MASK_CHANNELS) >> BIT_CHANNEL_SHIFT);
     WORD_PHASES[usize::from(bltcon1 & field::MASK_FILL != 0)][channels]

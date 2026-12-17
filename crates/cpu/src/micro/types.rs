@@ -18,7 +18,6 @@ pub type BusFn = fn(cpu: &mut Cpu, bus: &mut dyn AddressBus) -> BusResult<()>;
 pub type AluFn = fn(state: &mut CpuState, reg_src: u8, reg_dst: u8);
 
 /// Returns data space Function Code (FC 1 for user, FC 5 for supervisor)
-#[inline(always)]
 pub fn data_fc(state: &CpuState) -> u8 {
     if state.is_supervisor() {
         crate::state::function_code::SUPERVISOR_DATA
@@ -28,7 +27,6 @@ pub fn data_fc(state: &CpuState) -> u8 {
 }
 
 /// Returns program space Function Code (FC 2 for user, FC 6 for supervisor)
-#[inline(always)]
 pub fn prog_fc(state: &CpuState) -> u8 {
     if state.is_supervisor() {
         crate::state::function_code::SUPERVISOR_PROGRAM
@@ -77,7 +75,6 @@ impl MicroStep {
     pub const CCK_CLOCKS: u8 = 2;
 
     /// Creates an instantaneous ALU micro-step (0 base clocks, no bus cycle)
-    #[inline(always)]
     pub const fn alu(alu_fn: AluFn) -> Self {
         Self {
             bus_fn: None,
@@ -87,7 +84,6 @@ impl MicroStep {
     }
 
     /// Creates a 2-clock Color Clock (CCK) micro-step (1 CCK = 2 CPU clocks)
-    #[inline(always)]
     pub const fn cck(bus_fn: BusFn) -> Self {
         Self {
             bus_fn: Some(bus_fn),
@@ -97,7 +93,6 @@ impl MicroStep {
     }
 
     /// Creates a 2-clock CCK idle micro-step (no bus cycle, no ALU action)
-    #[inline(always)]
     pub const fn cck_idle() -> Self {
         Self {
             bus_fn: None,
@@ -107,13 +102,11 @@ impl MicroStep {
     }
 
     /// Returns true if this micro-step executes active work (clock-consuming bus/idle cycles or ALU logic)
-    #[inline(always)]
     pub const fn has_work(&self) -> bool {
         self.base_clocks > 0 || self.alu_fn.is_some()
     }
 
     /// Returns true if this micro-step is an instantaneous pure ALU/EA operation consuming zero clocks
-    #[inline(always)]
     pub const fn is_instantaneous(&self) -> bool {
         self.alu_fn.is_some() && self.base_clocks == 0
     }

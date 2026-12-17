@@ -8,7 +8,6 @@ use config::custom_reg::agnus as reg;
 use config::{MutationMode, PROVISIONAL_CUSTOM_WRITE_DELAY_CCK};
 
 impl Agnus {
-    #[inline]
     pub fn set_copcon(&mut self, val: u16) -> bool {
         self.mutations.stage(
             reg::REGISTER_COPCON,
@@ -18,7 +17,6 @@ impl Agnus {
         )
     }
 
-    #[inline]
     pub fn set_cop1lch(&mut self, val: u16) -> bool {
         self.mutations.stage(
             reg::REGISTER_COP1LCH,
@@ -28,7 +26,6 @@ impl Agnus {
         )
     }
 
-    #[inline]
     pub fn set_cop1lcl(&mut self, val: u16) -> bool {
         self.mutations.stage(
             reg::REGISTER_COP1LCL,
@@ -38,7 +35,6 @@ impl Agnus {
         )
     }
 
-    #[inline]
     pub fn set_cop2lch(&mut self, val: u16) -> bool {
         self.mutations.stage(
             reg::REGISTER_COP2LCH,
@@ -48,7 +44,6 @@ impl Agnus {
         )
     }
 
-    #[inline]
     pub fn set_cop2lcl(&mut self, val: u16) -> bool {
         self.mutations.stage(
             reg::REGISTER_COP2LCL,
@@ -58,7 +53,6 @@ impl Agnus {
         )
     }
 
-    #[inline]
     pub fn set_copins(&mut self, val: u16) -> bool {
         self.mutations.stage(
             reg::REGISTER_COPINS,
@@ -69,13 +63,11 @@ impl Agnus {
     }
 
     /// Triggers COPJMP1 strobe: restarts Copper execution at COP1LC
-    #[inline]
     pub fn strobe_copjmp1(&mut self) {
         self.copper.restart_list1();
     }
 
     /// Triggers COPJMP2 strobe: restarts Copper execution at COP2LC
-    #[inline]
     pub fn strobe_copjmp2(&mut self) {
         self.copper.restart_list2();
     }

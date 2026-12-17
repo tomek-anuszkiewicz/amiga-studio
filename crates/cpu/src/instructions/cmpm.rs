@@ -16,7 +16,6 @@ use crate::Cpu;
 // Core Leaf ALU Compare Functions (Branchless & Cycle-Exact CCR)
 // ============================================================================
 
-#[inline(always)]
 pub fn cmp_b(state: &mut CpuState, s: u8, d: u8) {
     let (res, c) = d.overflowing_sub(s);
     let v = (((s ^ d) & (d ^ res)) & BIT_BYTE_SIGN) != 0;
@@ -25,7 +24,6 @@ pub fn cmp_b(state: &mut CpuState, s: u8, d: u8) {
     state.set_ccr_nzvc(n, z, v, c);
 }
 
-#[inline(always)]
 pub fn cmp_w(state: &mut CpuState, s: u16, d: u16) {
     let (res, c) = d.overflowing_sub(s);
     let v = (((s ^ d) & (d ^ res)) & BIT_WORD_SIGN) != 0;
@@ -34,7 +32,6 @@ pub fn cmp_w(state: &mut CpuState, s: u16, d: u16) {
     state.set_ccr_nzvc(n, z, v, c);
 }
 
-#[inline(always)]
 pub fn cmp_l(state: &mut CpuState, s: u32, d: u32) {
     let (res, c) = d.overflowing_sub(s);
     let v = (((s ^ d) & (d ^ res)) & BIT_LONG_SIGN) != 0;

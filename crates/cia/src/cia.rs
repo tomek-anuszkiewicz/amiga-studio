@@ -174,7 +174,6 @@ impl Cia {
     }
 
     /// Completes synchronization after every receiving chip is ready.
-    #[inline]
     pub fn finish_bus_access(&mut self) {
         self.bus_wait_cck = None;
     }
@@ -188,7 +187,6 @@ impl Cia {
     }
 
     /// Returns true if an unmasked interrupt request is currently pending
-    #[inline]
     pub fn irq_pending(&self) -> bool {
         (self.icr_data & BIT_ICR_PENDING) != 0
     }
@@ -209,14 +207,12 @@ impl Cia {
     }
 
     /// Returns true if the SDR is configured in serial output mode (CRA bit 6 = 1)
-    #[inline]
     pub fn is_sdr_output(&self) -> bool {
         (self.cra & BIT_CRA_SERIAL_OUTPUT) != 0
     }
 
     /// Triggers the FLAG pin negative edge interrupt (ICR bit 4).
     /// Connected to parallel port ACK on CIA-A and disk INDEX on CIA-B.
-    #[inline]
     pub fn trigger_flag_pin(&mut self) {
         self.trigger_icr(BIT_ICR_FLAG); // Bit 4: FLAG pin transition
     }

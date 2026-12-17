@@ -22,7 +22,6 @@ use crate::Cpu;
 // Core Leaf ALU Negation with Extend Functions (Branchless & Cycle-Exact CCR)
 // ============================================================================
 
-#[inline(always)]
 pub fn negx_b(state: &mut CpuState, d: u8) -> u8 {
     let x = if state.is_x() { 1 } else { 0 };
     let (res1, c1) = (0_u8).overflowing_sub(d);
@@ -35,7 +34,6 @@ pub fn negx_b(state: &mut CpuState, d: u8) -> u8 {
     res
 }
 
-#[inline(always)]
 pub fn negx_w(state: &mut CpuState, d: u16) -> u16 {
     let x = if state.is_x() { 1 } else { 0 };
     let (res1, c1) = (0_u16).overflowing_sub(d);
@@ -48,7 +46,6 @@ pub fn negx_w(state: &mut CpuState, d: u16) -> u16 {
     res
 }
 
-#[inline(always)]
 pub fn negx_l(state: &mut CpuState, d: u32) -> u32 {
     let x = if state.is_x() { 1 } else { 0 };
     let (res1, c1) = (0_u32).overflowing_sub(d);

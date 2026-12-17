@@ -91,7 +91,6 @@ pub static BANK_MAP_EXPANDED: [BankHandler; config::address_map::MEMORY_BANK_COU
     build_preset_bank_map(A500Preset::ExpandedPowerUser);
 
 /// Returns a reference to the static compile-time bank dispatch table for the given preset
-#[inline(always)]
 pub const fn get_preset_bank_map(
     preset: A500Preset,
 ) -> &'static [BankHandler; config::address_map::MEMORY_BANK_COUNT] {
@@ -103,7 +102,6 @@ pub const fn get_preset_bank_map(
 }
 
 /// Returns the 256-entry 64 KB memory bank dispatch table based on active configuration
-#[inline(always)]
 pub fn build_bank_map(
     config: &A500Config,
 ) -> [BankHandler; config::address_map::MEMORY_BANK_COUNT] {

@@ -16,17 +16,14 @@ use crate::Cpu;
 // Core Leaf Flag Evaluation (Branchless & Cycle-Exact CCR)
 // ============================================================================
 
-#[inline(always)]
 pub fn tst_b(state: &mut CpuState, val: u8) {
     state.set_ccr_nz_clear_vc((val & BIT_BYTE_SIGN) != 0, val == 0);
 }
 
-#[inline(always)]
 pub fn tst_w(state: &mut CpuState, val: u16) {
     state.set_ccr_nz_clear_vc((val & BIT_WORD_SIGN) != 0, val == 0);
 }
 
-#[inline(always)]
 pub fn tst_l(state: &mut CpuState, val: u32) {
     state.set_ccr_nz_clear_vc((val & BIT_LONG_SIGN) != 0, val == 0);
 }

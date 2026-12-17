@@ -84,7 +84,6 @@ impl TraceRingBuffer {
     }
 
     /// Returns a reference to an entry in chronological order without allocation
-    #[inline]
     pub fn get(&self, chronological_idx: usize) -> Option<&TraceEntry> {
         if chronological_idx >= self.count {
             return None;
@@ -105,12 +104,10 @@ impl TraceRingBuffer {
         self.count = 0;
     }
 
-    #[inline]
     pub fn len(&self) -> usize {
         self.count
     }
 
-    #[inline]
     pub fn is_empty(&self) -> bool {
         self.count == 0
     }

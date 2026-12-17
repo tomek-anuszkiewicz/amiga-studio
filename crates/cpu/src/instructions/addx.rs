@@ -15,7 +15,6 @@ use crate::Cpu;
 // Core Leaf ALU Addition with Extend Functions (Branchless & Cycle-Exact CCR)
 // ============================================================================
 
-#[inline(always)]
 pub fn addx_b(state: &mut CpuState, s: u8, d: u8) -> u8 {
     let x = if state.is_x() { 1 } else { 0 };
     let (res1, c1) = d.overflowing_add(s);
@@ -28,7 +27,6 @@ pub fn addx_b(state: &mut CpuState, s: u8, d: u8) -> u8 {
     res
 }
 
-#[inline(always)]
 pub fn addx_w(state: &mut CpuState, s: u16, d: u16) -> u16 {
     let x = if state.is_x() { 1 } else { 0 };
     let (res1, c1) = d.overflowing_add(s);
@@ -41,7 +39,6 @@ pub fn addx_w(state: &mut CpuState, s: u16, d: u16) -> u16 {
     res
 }
 
-#[inline(always)]
 pub fn addx_l(state: &mut CpuState, s: u32, d: u32) -> u32 {
     let x = if state.is_x() { 1 } else { 0 };
     let (res1, c1) = d.overflowing_add(s);

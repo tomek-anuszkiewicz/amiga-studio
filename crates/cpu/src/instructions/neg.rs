@@ -22,7 +22,6 @@ use crate::Cpu;
 // Core Leaf ALU Negation Functions (Branchless & Cycle-Exact CCR)
 // ============================================================================
 
-#[inline(always)]
 pub fn neg_b(state: &mut CpuState, d: u8) -> u8 {
     let (res, c) = (0_u8).overflowing_sub(d);
     let v = d == BIT_BYTE_SIGN;
@@ -32,7 +31,6 @@ pub fn neg_b(state: &mut CpuState, d: u8) -> u8 {
     res
 }
 
-#[inline(always)]
 pub fn neg_w(state: &mut CpuState, d: u16) -> u16 {
     let (res, c) = (0_u16).overflowing_sub(d);
     let v = d == BIT_WORD_SIGN;
@@ -42,7 +40,6 @@ pub fn neg_w(state: &mut CpuState, d: u16) -> u16 {
     res
 }
 
-#[inline(always)]
 pub fn neg_l(state: &mut CpuState, d: u32) -> u32 {
     let (res, c) = (0_u32).overflowing_sub(d);
     let v = d == BIT_LONG_SIGN;

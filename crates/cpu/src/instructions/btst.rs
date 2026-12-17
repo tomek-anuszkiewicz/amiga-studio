@@ -14,14 +14,12 @@ use crate::Cpu;
 // Leaf ALU BTST Functions (Branchless & Endian-Neutral)
 // ============================================================================
 
-#[inline(always)]
 pub fn btst_l(state: &mut CpuState, bit_num: u32, val: u32) {
     let bit_idx = bit_num & (u32::BITS - 1);
     let mask = 1 << bit_idx;
     state.set_ccr_z_only((val & mask) == 0);
 }
 
-#[inline(always)]
 pub fn btst_b(state: &mut CpuState, bit_num: u32, val: u8) {
     let bit_idx = bit_num & (u8::BITS - 1);
     let mask = 1 << bit_idx;

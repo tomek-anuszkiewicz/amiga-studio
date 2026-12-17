@@ -34,7 +34,6 @@ pub struct BitplaneControl {
 }
 
 impl BitplaneControl {
-    #[inline]
     pub fn value(&self) -> u16 {
         self.value
     }
@@ -74,7 +73,6 @@ impl From<BitplaneControl> for u16 {
 
 impl Denise {
     /// Capacity preflight for an atomic transfer with multiple receivers.
-    #[inline]
     pub fn require_register_capacity(&self, offset: u16, value: u16) {
         let delay = PROVISIONAL_CUSTOM_WRITE_DELAY_CCK;
         self.mutations
@@ -82,30 +80,25 @@ impl Denise {
     }
 
     /// Applies STREQU at accepted selection.
-    #[inline]
     pub fn strobe_strequ(&mut self) {
         self.receive_sync_strobe(reg::REGISTER_STREQU);
     }
 
     /// Applies STRVBL at accepted selection.
-    #[inline]
     pub fn strobe_strvbl(&mut self) {
         self.receive_sync_strobe(reg::REGISTER_STRVBL);
     }
 
     /// Applies STRLONG at accepted selection.
-    #[inline]
     pub fn strobe_strlong(&mut self) {
         self.receive_sync_strobe(reg::REGISTER_STRLONG);
     }
 
     /// Applies STRHOR at accepted selection.
-    #[inline]
     pub fn strobe_strhor(&mut self) {
         self.receive_sync_strobe(reg::REGISTER_STRHOR);
     }
 
-    #[inline]
     pub fn set_bplcon0(&mut self, val: u16) -> bool {
         self.mutations.stage(
             reg::REGISTER_BPLCON0,
@@ -115,7 +108,6 @@ impl Denise {
         )
     }
 
-    #[inline]
     pub fn set_diwstrt(&mut self, val: u16) -> bool {
         self.mutations.stage(
             reg::REGISTER_DIWSTRT,
@@ -125,7 +117,6 @@ impl Denise {
         )
     }
 
-    #[inline]
     pub fn set_diwstop(&mut self, val: u16) -> bool {
         self.mutations.stage(
             reg::REGISTER_DIWSTOP,
@@ -135,7 +126,6 @@ impl Denise {
         )
     }
 
-    #[inline]
     pub fn set_sprpos(&mut self, index: usize, val: u16) -> bool {
         if index >= config::SPRITE_COUNT {
             return false;
@@ -148,7 +138,6 @@ impl Denise {
         )
     }
 
-    #[inline]
     pub fn set_sprctl(&mut self, index: usize, val: u16) -> bool {
         if index >= config::SPRITE_COUNT {
             return false;
@@ -161,7 +150,6 @@ impl Denise {
         )
     }
 
-    #[inline]
     pub fn set_bplcon1(&mut self, val: u16) -> bool {
         self.mutations.stage(
             reg::REGISTER_BPLCON1,
@@ -171,7 +159,6 @@ impl Denise {
         )
     }
 
-    #[inline]
     pub fn set_clxcon(&mut self, val: u16) -> bool {
         self.mutations.stage(
             reg::REGISTER_CLXCON,
@@ -181,7 +168,6 @@ impl Denise {
         )
     }
 
-    #[inline]
     pub fn set_bplcon2(&mut self, val: u16) -> bool {
         self.mutations.stage(
             reg::REGISTER_BPLCON2,
@@ -191,7 +177,6 @@ impl Denise {
         )
     }
 
-    #[inline]
     pub fn set_bpldat(&mut self, index: usize, val: u16) -> bool {
         if index >= config::OCS_BITPLANE_COUNT {
             return false;
@@ -204,7 +189,6 @@ impl Denise {
         )
     }
 
-    #[inline]
     pub fn set_sprdata(&mut self, index: usize, val: u16) -> bool {
         if index >= config::SPRITE_COUNT {
             return false;
@@ -217,7 +201,6 @@ impl Denise {
         )
     }
 
-    #[inline]
     pub fn set_sprdatb(&mut self, index: usize, val: u16) -> bool {
         if index >= config::SPRITE_COUNT {
             return false;
@@ -230,7 +213,6 @@ impl Denise {
         )
     }
 
-    #[inline]
     pub fn set_color(&mut self, index: usize, val: u16) -> bool {
         if index >= Self::COLOR_PALETTE_SIZE {
             return false;
@@ -243,7 +225,6 @@ impl Denise {
         )
     }
 
-    #[inline]
     pub fn set_joytest(&mut self, val: u16) -> bool {
         self.mutations.stage(
             reg::REGISTER_JOYTEST,
@@ -378,7 +359,6 @@ impl Denise {
     /// Writes a 16-bit word into BPLxDAT ($110 + plane * 2).
     ///
     /// When plane 0 (BPL1DAT) is written, all 6 bpldat latches are transferred into the active shift registers.
-    #[inline]
     fn apply_bpldat(&mut self, plane: usize, val: u16) {
         if plane < config::OCS_BITPLANE_COUNT {
             self.bpldat[plane] = val;
@@ -391,25 +371,21 @@ impl Denise {
     }
 
     /// Action method: sets BPLCON0 and updates active display mode flags
-    #[inline]
     fn apply_bplcon0(&mut self, val: u16) {
         self.bplcon0 = val.into();
     }
 
     /// Action method: sets BPLCON1 horizontal scroll offsets
-    #[inline]
     fn apply_bplcon1(&mut self, val: u16) {
         self.bplcon1 = val;
     }
 
     /// Action method: sets BPLCON2 priority flags
-    #[inline]
     fn apply_bplcon2(&mut self, val: u16) {
         self.bplcon2 = val;
     }
 
     /// Reads collision data register (CLXDAT at $DFF00E) and clears it immediately on read
-    #[inline]
     pub fn read_clxdat(&mut self) -> u16 {
         let val = self.clxdat;
         self.clxdat = 0;
@@ -417,37 +393,31 @@ impl Denise {
     }
 
     /// Reads Joystick/Mouse 0 data register (JOY0DAT at $DFF00A)
-    #[inline(always)]
     pub fn joy0dat(&self) -> u16 {
         self.joy0dat
     }
 
     /// Reads Joystick/Mouse 0 data register without side-effects for debugging
-    #[inline(always)]
     pub fn joy0dat_debug(&self) -> u16 {
         self.joy0dat
     }
 
     /// Reads Joystick/Mouse 1 data register (JOY1DAT at $DFF00C)
-    #[inline(always)]
     pub fn joy1dat(&self) -> u16 {
         self.joy1dat
     }
 
     /// Reads Joystick/Mouse 1 data register without side-effects for debugging
-    #[inline(always)]
     pub fn joy1dat_debug(&self) -> u16 {
         self.joy1dat
     }
 
     /// Reads Collision Data register with clear-on-read side-effect (CLXDAT at $DFF00E)
-    #[inline(always)]
     pub fn clxdat(&mut self) -> u16 {
         self.read_clxdat()
     }
 
     /// Reads Collision Data register without clearing for debugging (CLXDAT at $DFF00E)
-    #[inline(always)]
     pub fn clxdat_debug(&self) -> u16 {
         self.clxdat
     }

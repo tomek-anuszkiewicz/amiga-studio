@@ -16,7 +16,6 @@ pub const BLEP_TABLE_LENGTH: usize = 2048;
 pub const BLEP_CUTOFF_FREQUENCY_HZ: f64 = 21000.0;
 
 /// Normalized sinc function: $\text{sinc}(x) = \frac{\sin(\pi x)}{\pi x}$, $\text{sinc}(0) = 1$.
-#[inline]
 pub fn sinc(x: f64) -> f64 {
     if x.abs() < 1e-15 {
         1.0
@@ -47,7 +46,6 @@ pub fn create_bandlimited_impulse(sampling_rate: f64, length: usize, cutoff_freq
 }
 
 /// Safe logarithm clamped at -60 dB to prevent $\ln(0) = -\infty$.
-#[inline]
 fn log_safe(x: f64) -> f64 {
     if x <= 0.0 {
         -60.0

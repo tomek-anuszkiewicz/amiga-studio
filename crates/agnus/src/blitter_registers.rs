@@ -8,7 +8,6 @@ use config::custom_reg::agnus as reg;
 use config::{MutationMode, PROVISIONAL_CUSTOM_WRITE_DELAY_CCK};
 
 impl Agnus {
-    #[inline]
     pub fn set_bltcon0(&mut self, val: u16) -> bool {
         self.mutations.stage(
             reg::REGISTER_BLTCON0,
@@ -18,7 +17,6 @@ impl Agnus {
         )
     }
 
-    #[inline]
     pub fn set_bltcon1(&mut self, val: u16) -> bool {
         self.mutations.stage(
             reg::REGISTER_BLTCON1,
@@ -28,7 +26,6 @@ impl Agnus {
         )
     }
 
-    #[inline]
     pub fn set_bltafwm(&mut self, val: u16) -> bool {
         self.mutations.stage(
             reg::REGISTER_BLTAFWM,
@@ -38,7 +35,6 @@ impl Agnus {
         )
     }
 
-    #[inline]
     pub fn set_bltalwm(&mut self, val: u16) -> bool {
         self.mutations.stage(
             reg::REGISTER_BLTALWM,
@@ -48,7 +44,6 @@ impl Agnus {
         )
     }
 
-    #[inline]
     pub fn set_bltcpth(&mut self, val: u16) -> bool {
         self.mutations.stage(
             reg::REGISTER_BLTCPTH,
@@ -58,7 +53,6 @@ impl Agnus {
         )
     }
 
-    #[inline]
     pub fn set_bltcptl(&mut self, val: u16) -> bool {
         self.mutations.stage(
             reg::REGISTER_BLTCPTL,
@@ -68,7 +62,6 @@ impl Agnus {
         )
     }
 
-    #[inline]
     pub fn set_bltbpth(&mut self, val: u16) -> bool {
         self.mutations.stage(
             reg::REGISTER_BLTBPTH,
@@ -78,7 +71,6 @@ impl Agnus {
         )
     }
 
-    #[inline]
     pub fn set_bltbptl(&mut self, val: u16) -> bool {
         self.mutations.stage(
             reg::REGISTER_BLTBPTL,
@@ -88,7 +80,6 @@ impl Agnus {
         )
     }
 
-    #[inline]
     pub fn set_bltapth(&mut self, val: u16) -> bool {
         self.mutations.stage(
             reg::REGISTER_BLTAPTH,
@@ -98,7 +89,6 @@ impl Agnus {
         )
     }
 
-    #[inline]
     pub fn set_bltaptl(&mut self, val: u16) -> bool {
         self.mutations.stage(
             reg::REGISTER_BLTAPTL,
@@ -108,7 +98,6 @@ impl Agnus {
         )
     }
 
-    #[inline]
     pub fn set_bltdpth(&mut self, val: u16) -> bool {
         self.mutations.stage(
             reg::REGISTER_BLTDPTH,
@@ -118,7 +107,6 @@ impl Agnus {
         )
     }
 
-    #[inline]
     pub fn set_bltdptl(&mut self, val: u16) -> bool {
         self.mutations.stage(
             reg::REGISTER_BLTDPTL,
@@ -128,7 +116,6 @@ impl Agnus {
         )
     }
 
-    #[inline]
     pub fn set_bltsize(&mut self, val: u16) -> bool {
         self.mutations.stage(
             reg::REGISTER_BLTSIZE,
@@ -138,7 +125,6 @@ impl Agnus {
         )
     }
 
-    #[inline]
     pub fn set_bltcmod(&mut self, val: u16) -> bool {
         self.mutations.stage(
             reg::REGISTER_BLTCMOD,
@@ -148,7 +134,6 @@ impl Agnus {
         )
     }
 
-    #[inline]
     pub fn set_bltbmod(&mut self, val: u16) -> bool {
         self.mutations.stage(
             reg::REGISTER_BLTBMOD,
@@ -158,7 +143,6 @@ impl Agnus {
         )
     }
 
-    #[inline]
     pub fn set_bltamod(&mut self, val: u16) -> bool {
         self.mutations.stage(
             reg::REGISTER_BLTAMOD,
@@ -168,7 +152,6 @@ impl Agnus {
         )
     }
 
-    #[inline]
     pub fn set_bltdmod(&mut self, val: u16) -> bool {
         self.mutations.stage(
             reg::REGISTER_BLTDMOD,
@@ -178,7 +161,6 @@ impl Agnus {
         )
     }
 
-    #[inline]
     pub fn set_bltcdat(&mut self, val: u16) -> bool {
         self.mutations.stage(
             reg::REGISTER_BLTCDAT,
@@ -188,7 +170,6 @@ impl Agnus {
         )
     }
 
-    #[inline]
     pub fn set_bltbdat(&mut self, val: u16) -> bool {
         self.mutations.stage(
             reg::REGISTER_BLTBDAT,
@@ -198,7 +179,6 @@ impl Agnus {
         )
     }
 
-    #[inline]
     pub fn set_bltadat(&mut self, val: u16) -> bool {
         self.mutations.stage(
             reg::REGISTER_BLTADAT,

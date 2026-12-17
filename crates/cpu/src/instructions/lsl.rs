@@ -18,7 +18,6 @@ use crate::Cpu;
 // Leaf ALU LSL Functions (Branchless & Endian-Neutral)
 // ============================================================================
 
-#[inline(always)]
 pub fn lsl_b(state: &mut CpuState, count: u32, val: u8) -> u8 {
     let msb = (val & BIT_BYTE_SIGN) != 0;
     if count == 0 {
@@ -36,7 +35,6 @@ pub fn lsl_b(state: &mut CpuState, count: u32, val: u8) -> u8 {
     v
 }
 
-#[inline(always)]
 pub fn lsl_w(state: &mut CpuState, count: u32, val: u16) -> u16 {
     let msb = (val & BIT_WORD_SIGN) != 0;
     if count == 0 {
@@ -54,7 +52,6 @@ pub fn lsl_w(state: &mut CpuState, count: u32, val: u16) -> u16 {
     v
 }
 
-#[inline(always)]
 pub fn lsl_l(state: &mut CpuState, count: u32, val: u32) -> u32 {
     let msb = (val & BIT_LONG_SIGN) != 0;
     if count == 0 {

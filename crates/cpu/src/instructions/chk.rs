@@ -55,7 +55,6 @@ pub static STEPS_CHK_TRAP: [MicroStep; 17] = [
     PREFETCH_TARGET_FINISH,
 ];
 
-#[inline(never)]
 pub fn trigger_chk_trap(state: &mut CpuState, negative_only: bool) {
     let old_sr = state.sr();
     state.set_supervisor(true);
@@ -79,7 +78,6 @@ pub fn trigger_chk_trap(state: &mut CpuState, negative_only: bool) {
 // Micro-Step ALU Callbacks
 // ============================================================================
 
-#[inline(always)]
 fn execute_chk(state: &mut CpuState, bound: i16, reg_dst: u8) {
     let val = state.d_word(reg_dst as usize) as i16;
     if val > bound {

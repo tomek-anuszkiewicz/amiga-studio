@@ -134,7 +134,6 @@ impl CpuMicroState {
     }
 
     /// Initializes active micro-steps for a new instruction
-    #[inline(always)]
     pub fn initiate_instruction(&mut self, desc: &OpcodeDescriptor) {
         self.current_steps = desc.steps;
         self.reg_src = desc.reg_src;

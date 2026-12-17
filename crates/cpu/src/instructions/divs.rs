@@ -34,7 +34,6 @@ const FETCH_EXT_FINISH: MicroStep = common::FETCH_EXT_FINISH;
 // Cycle Calculation Helper
 // ============================================================================
 
-#[inline(always)]
 pub fn calc_divs_internal_clocks(dividend: i32, divisor: i16) -> u16 {
     let mut mcycles = if dividend < 0 {
         NEGATIVE_DIVIDEND_MACHINE_CYCLES

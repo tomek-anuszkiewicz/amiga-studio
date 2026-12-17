@@ -15,7 +15,6 @@ use std::time::Instant;
 /// - Bit 8: `1` (identifies CMPM instead of regular register/memory CMP)
 /// - Bits 5..3: `001` (Address Register Indirect with Postincrement `(Ay)+`)
 /// - Registers `Ax` (bits 11..9), `Ay` (bits 2..0), and `Size` (bits 7..6) are masked out.
-#[inline]
 pub fn is_cmpm_postinc_opcode(op: u32) -> bool {
     (op as u16 & 0xF138) == 0xB108
 }

@@ -15,7 +15,6 @@ use crate::Cpu;
 // Core Leaf ALU Subtraction Functions (Branchless & Cycle-Exact CCR)
 // ============================================================================
 
-#[inline(always)]
 pub fn sub_b(state: &mut CpuState, s: u8, d: u8) -> u8 {
     let (res, c) = d.overflowing_sub(s);
     let v = (((s ^ d) & (d ^ res)) & BIT_BYTE_SIGN) != 0;
@@ -25,7 +24,6 @@ pub fn sub_b(state: &mut CpuState, s: u8, d: u8) -> u8 {
     res
 }
 
-#[inline(always)]
 pub fn sub_w(state: &mut CpuState, s: u16, d: u16) -> u16 {
     let (res, c) = d.overflowing_sub(s);
     let v = (((s ^ d) & (d ^ res)) & BIT_WORD_SIGN) != 0;
@@ -35,7 +33,6 @@ pub fn sub_w(state: &mut CpuState, s: u16, d: u16) -> u16 {
     res
 }
 
-#[inline(always)]
 pub fn sub_l(state: &mut CpuState, s: u32, d: u32) -> u32 {
     let (res, c) = d.overflowing_sub(s);
     let v = (((s ^ d) & (d ^ res)) & BIT_LONG_SIGN) != 0;

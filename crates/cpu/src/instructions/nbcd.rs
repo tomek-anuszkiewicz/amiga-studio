@@ -22,7 +22,6 @@ use crate::Cpu;
 // Core Leaf BCD Arithmetic Functions (Branchless & Cycle-Exact CCR)
 // ============================================================================
 
-#[inline(always)]
 pub fn nbcd_b(state: &mut CpuState, src: u8) -> u8 {
     sbcd_b(state, src, 0)
 }

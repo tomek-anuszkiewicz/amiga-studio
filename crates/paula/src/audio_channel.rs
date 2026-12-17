@@ -152,7 +152,6 @@ impl AudioChannel {
         Attachment::None
     }
 
-    #[inline]
     pub fn output_level(&self) -> i16 {
         i16::from(self.current_sample) * i16::from(self.output_volume)
     }

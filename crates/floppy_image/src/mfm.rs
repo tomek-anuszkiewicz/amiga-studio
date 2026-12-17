@@ -55,13 +55,11 @@ pub enum MfmError {
 }
 
 /// Decodes a 32-bit payload longword from odd and even MFM longwords
-#[inline]
 fn decode_mfm_long(odd: u32, even: u32) -> u32 {
     ((odd & MASK_MFM_DATA_BITS) << 1) | (even & MASK_MFM_DATA_BITS)
 }
 
 /// Encodes a 32-bit payload longword into odd and even MFM longwords with clock bits
-#[inline]
 fn encode_mfm_long(payload: u32) -> (u32, u32) {
     let odd_data = (payload >> 1) & MASK_MFM_DATA_BITS;
     let even_data = payload & MASK_MFM_DATA_BITS;
@@ -74,7 +72,6 @@ fn encode_mfm_long(payload: u32) -> (u32, u32) {
 }
 
 /// Computes the 32-bit XOR checksum over an array of 32-bit MFM longwords
-#[inline]
 fn calculate_mfm_checksum(words: &[u32]) -> u32 {
     words.iter().fold(0u32, |acc, &val| acc ^ val) & MASK_MFM_DATA_BITS
 }
@@ -159,7 +156,6 @@ pub fn encode_amiga_sector(track: u8, sector: u8, data: &[u8; SECTOR_DATA_BYTES]
     out
 }
 
-#[inline]
 fn read_be_u32(slice: &[u8], offset: usize) -> u32 {
     if offset + 4 <= slice.len() {
         u32::from_be_bytes([

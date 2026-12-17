@@ -59,7 +59,6 @@ pub mod vector {
     pub const TRAP_BASE: u32 = 32;
 
     /// Converts an exception vector number to its 24-bit physical vector table address
-    #[inline(always)]
     pub const fn addr(vec: u32) -> u32 {
         vec * super::VECTOR_BYTES
     }
@@ -143,88 +142,67 @@ impl Default for CpuState {
 }
 
 impl CpuState {
-    #[inline(always)]
     pub fn pc(&self) -> u32 {
         self.pc
     }
-    #[inline(always)]
     pub fn set_pc(&mut self, value: u32) {
         self.pc = value;
     }
 
-    #[inline(always)]
     pub fn prefetch(&self) -> u16 {
         self.prefetch
     }
-    #[inline(always)]
     pub fn set_prefetch(&mut self, value: u16) {
         self.prefetch = value;
     }
-    #[inline(always)]
     pub fn ir(&self) -> u16 {
         self.ir
     }
-    #[inline(always)]
     pub fn set_ir(&mut self, value: u16) {
         self.ir = value;
     }
-    #[inline(always)]
     pub fn ipl(&self) -> u8 {
         self.ipl
     }
-    #[inline(always)]
     pub fn set_ipl(&mut self, value: u8) {
         self.ipl = value;
     }
-    #[inline(always)]
     pub(crate) fn is_trace_pending(&self) -> bool {
         self.trace_pending
     }
-    #[inline(always)]
     pub(crate) fn set_trace_pending(&mut self, value: bool) {
         self.trace_pending = value;
     }
-    #[inline(always)]
     pub fn instruction_pc(&self) -> u32 {
         self.instruction_pc
     }
-    #[inline(always)]
     pub fn set_instruction_pc(&mut self, value: u32) {
         self.instruction_pc = value;
     }
-    #[inline(always)]
     pub fn is_stopped(&self) -> bool {
         self.stopped
     }
-    #[inline(always)]
     pub fn set_stopped(&mut self, value: bool) {
         self.stopped = value;
     }
-    #[inline(always)]
     pub fn is_halted(&self) -> bool {
         self.halted
     }
-    #[inline(always)]
     pub fn set_halted(&mut self, value: bool) {
         self.halted = value;
     }
-    #[inline(always)]
     pub fn is_reset_line_asserted(&self) -> bool {
         self.reset_line_asserted
     }
-    #[inline(always)]
     pub(crate) fn set_reset_line_asserted(&mut self, value: bool) {
         self.reset_line_asserted = value;
     }
-    #[inline(always)]
     pub fn micro(&self) -> &crate::micro::CpuMicroState {
         &self.micro
     }
-    #[inline(always)]
     pub fn micro_mut(&mut self) -> &mut crate::micro::CpuMicroState {
         &mut self.micro
     }
-    #[inline(always)]
     pub fn set_cycle_counter(&mut self, value: u64) {
         self.cycle_counter = value;
     }
@@ -232,37 +210,31 @@ impl CpuState {
     // --- Data Register (Dn) Accessors ---
 
     /// Reads lowest 8 bits of data register Dn
-    #[inline(always)]
     pub fn d_byte(&self, reg: usize) -> u8 {
         self.d[reg] as u8
     }
 
     /// Writes lowest 8 bits of data register Dn, preserving upper 24 bits
-    #[inline(always)]
     pub fn set_d_byte(&mut self, reg: usize, val: u8) {
         self.d[reg] = (self.d[reg] & 0xFFFF_FF00) | (val as u32);
     }
 
     /// Reads lowest 16 bits of data register Dn
-    #[inline(always)]
     pub fn d_word(&self, reg: usize) -> u16 {
         self.d[reg] as u16
     }
 
     /// Writes lowest 16 bits of data register Dn, preserving upper 16 bits
-    #[inline(always)]
     pub fn set_d_word(&mut self, reg: usize, val: u16) {
         self.d[reg] = (self.d[reg] & 0xFFFF_0000) | (val as u32);
     }
 
     /// Reads full 32-bit value of data register Dn
-    #[inline(always)]
     pub fn d_long(&self, reg: usize) -> u32 {
         self.d[reg]
     }
 
     /// Writes full 32-bit value of data register Dn
-    #[inline(always)]
     pub fn set_d_long(&mut self, reg: usize, val: u32) {
         self.d[reg] = val;
     }
@@ -271,20 +243,17 @@ impl CpuState {
     // Note: Byte accessors are intentionally omitted because byte operations on An are illegal in the M68000 ISA.
 
     /// Reads lowest 16 bits of address register An
-    #[inline(always)]
     pub fn a_word(&self, reg: usize) -> u16 {
         self.a_long(reg) as u16
     }
 
     /// Reads full 32-bit value of address register An
-    #[inline(always)]
     pub fn a_long(&self, reg: usize) -> u32 {
         self.a[reg]
     }
 
     /// Writes full 32-bit value of address register An.
     /// If modifying A7, automatically synchronizes SSP (if supervisor) or USP (if user).
-    #[inline(always)]
     pub fn set_a_long(&mut self, reg: usize, val: u32) {
         self.a[reg] = val;
         if reg == crate::state::REGISTER_STACK_POINTER {
@@ -297,14 +266,12 @@ impl CpuState {
     }
 
     /// Returns the User Stack Pointer (USP).
-    #[inline(always)]
     pub fn usp(&self) -> u32 {
         self.usp
     }
 
     /// Sets the User Stack Pointer (USP).
     /// If currently in User mode, also updates active A7.
-    #[inline(always)]
     pub fn set_usp(&mut self, val: u32) {
         self.usp = val;
         if (self.sr & BIT_SR_S) == 0 {
@@ -313,14 +280,12 @@ impl CpuState {
     }
 
     /// Returns the Supervisor Stack Pointer (SSP).
-    #[inline(always)]
     pub fn ssp(&self) -> u32 {
         self.ssp
     }
 
     /// Sets the Supervisor Stack Pointer (SSP).
     /// If currently in Supervisor mode, also updates active A7.
-    #[inline(always)]
     pub fn set_ssp(&mut self, val: u32) {
         self.ssp = val;
         if (self.sr & BIT_SR_S) != 0 {
@@ -329,7 +294,6 @@ impl CpuState {
     }
 
     /// Clears data registers D0-D7, address registers A0-A7, USP, and SSP to zero
-    #[inline]
     pub fn clear_registers(&mut self) {
         self.d.fill(0);
         self.a.fill(0);
@@ -338,7 +302,6 @@ impl CpuState {
     }
 
     /// Transitions or sets supervisor mode, swapping active A7 with stored USP/SSP if privilege changes
-    #[inline]
     pub fn set_supervisor(&mut self, supervisor: bool) {
         let old_s = (self.sr & BIT_SR_S) != 0;
         if old_s != supervisor {
@@ -353,13 +316,11 @@ impl CpuState {
     }
 
     /// Returns the full 16-bit Status Register (SR)
-    #[inline(always)]
     pub fn sr(&self) -> u16 {
         self.sr
     }
 
     /// Updates Status Register (SR), masks undefined bits, and swaps active A7 if the Supervisor bit changes
-    #[inline]
     pub fn set_sr(&mut self, new_sr: u16) {
         let masked_sr = new_sr & MASK_SR;
         let new_s = (masked_sr & BIT_SR_S) != 0;
@@ -368,19 +329,16 @@ impl CpuState {
     }
 
     /// Returns true if CPU is running in Supervisor mode
-    #[inline(always)]
     pub fn is_supervisor(&self) -> bool {
         (self.sr & BIT_SR_S) != 0
     }
 
     /// Returns true if the Trace bit (T) is set in SR
-    #[inline(always)]
     pub fn is_trace(&self) -> bool {
         (self.sr & BIT_SR_T) != 0
     }
 
     /// Sets or clears the Trace bit (T) in SR
-    #[inline(always)]
     pub fn set_trace(&mut self, trace: bool) {
         if trace {
             self.sr |= BIT_SR_T;
@@ -390,19 +348,16 @@ impl CpuState {
     }
 
     /// Clears the Trace bit (T) in SR
-    #[inline(always)]
     pub fn clear_trace(&mut self) {
         self.set_trace(false);
     }
 
     /// Returns the 3-bit interrupt priority mask from SR (bits 8..=10, levels 0..=7)
-    #[inline(always)]
     pub fn interrupt_mask(&self) -> u8 {
         ((self.sr >> BIT_SR_INTERRUPT_SHIFT) & MASK_SR_INTERRUPT_LEVEL) as u8
     }
 
     /// Sets the 3-bit interrupt priority mask in SR (bits 8..=10)
-    #[inline(always)]
     pub fn set_interrupt_mask(&mut self, mask: u8) {
         self.sr = (self.sr & !MASK_SR_I)
             | (((mask as u16) & MASK_SR_INTERRUPT_LEVEL) << BIT_SR_INTERRUPT_SHIFT);
@@ -410,7 +365,6 @@ impl CpuState {
 
     /// Checks whether an A500 interrupt level (1-6) exceeds the SR mask.
     /// External level-seven NMI is outside the supported motherboard scope.
-    #[inline(always)]
     pub fn is_interrupt_pending(&self) -> Option<u8> {
         if self.ipl > self.interrupt_mask() && self.ipl < NMI_LEVEL {
             Some(self.ipl)
@@ -420,13 +374,11 @@ impl CpuState {
     }
 
     /// Returns the 8-bit Condition Code Register (lower byte of SR, bits 0..=4)
-    #[inline(always)]
     pub fn ccr(&self) -> u8 {
         (self.sr & MASK_CCR_ALL) as u8
     }
 
     /// Sets the Condition Code Register (lower byte of SR, bits 0..=4)
-    #[inline(always)]
     pub fn set_ccr(&mut self, ccr: u8) {
         self.sr = (self.sr & !MASK_CCR_ALL) | ((ccr as u16) & MASK_CCR_ALL);
     }
@@ -435,7 +387,6 @@ impl CpuState {
 
     /// Sets all 5 flags (X, N, Z, V, C) simultaneously in a single 16-bit operation without branching.
     /// Used by: ADD, ADDI, ADDQ, SUB, SUBI, SUBQ, NEG, arithmetic shifts, etc.
-    #[inline(always)]
     pub fn set_ccr_xnzvc(&mut self, x: bool, n: bool, z: bool, v: bool, c: bool) {
         let flags = ((x as u16) << BIT_CCR_X_SHIFT)
             | ((n as u16) << BIT_CCR_N_SHIFT)
@@ -447,7 +398,6 @@ impl CpuState {
 
     /// Sets N, Z, V, C simultaneously without branching, strictly preserving Extend (X).
     /// Used by: CMP, CMPI, CMPA, CMPM, CHK.
-    #[inline(always)]
     pub fn set_ccr_nzvc(&mut self, n: bool, z: bool, v: bool, c: bool) {
         let flags = ((n as u16) << BIT_CCR_N_SHIFT)
             | ((z as u16) << BIT_CCR_Z_SHIFT)
@@ -458,7 +408,6 @@ impl CpuState {
 
     /// Sets N and Z, clears V=0 and C=0, and strictly preserves Extend (X).
     /// Used by: ORI, ANDI, EORI, OR, AND, EOR, NOT, MOVE, MOVEQ, CLR, EXT, TST, TAS, SWAP.
-    #[inline(always)]
     pub fn set_ccr_nz_clear_vc(&mut self, n: bool, z: bool) {
         let flags = ((n as u16) << BIT_CCR_N_SHIFT) | ((z as u16) << BIT_CCR_Z_SHIFT);
         self.sr = (self.sr & !MASK_CCR_NZVC) | flags;
@@ -466,7 +415,6 @@ impl CpuState {
 
     /// Sets Zero (Z) flag branchlessly, strictly preserving X, N, V, C.
     /// Used by: BTST, BSET, BCLR, BCHG.
-    #[inline(always)]
     pub fn set_ccr_z_only(&mut self, z: bool) {
         let flag = (z as u16) << BIT_CCR_Z_SHIFT;
         self.sr = (self.sr & !BIT_CCR_Z) | flag;
@@ -474,40 +422,33 @@ impl CpuState {
 
     /// Sets Overflow (V=1), clears Carry (C=0), and strictly preserves X, N, Z.
     /// Used by: DIVU and DIVS on division overflow (68000 hardware behavior).
-    #[inline(always)]
     pub fn set_ccr_v_clear_c(&mut self) {
         self.sr = (self.sr & !(BIT_CCR_V | BIT_CCR_C)) | BIT_CCR_V;
     }
 
     // --- Condition Code Helpers ---
 
-    #[inline(always)]
     pub fn is_x(&self) -> bool {
         (self.sr & BIT_CCR_X) != 0
     }
 
-    #[inline(always)]
     pub fn is_n(&self) -> bool {
         (self.sr & BIT_CCR_N) != 0
     }
 
-    #[inline(always)]
     pub fn is_z(&self) -> bool {
         (self.sr & BIT_CCR_Z) != 0
     }
 
-    #[inline(always)]
     pub fn is_v(&self) -> bool {
         (self.sr & BIT_CCR_V) != 0
     }
 
-    #[inline(always)]
     pub fn is_c(&self) -> bool {
         (self.sr & BIT_CCR_C) != 0
     }
 
     /// Evaluates M68000 branch/conditional tests (conditions 0000..1111)
-    #[inline(always)]
     pub fn eval_condition(&self, cond: u8) -> bool {
         let c = self.is_c();
         let v = self.is_v();
@@ -536,7 +477,6 @@ impl CpuState {
     }
 
     /// Returns total elapsed CPU clock cycles since reset
-    #[inline(always)]
     pub fn cycle_counter(&self) -> u64 {
         self.cycle_counter
     }

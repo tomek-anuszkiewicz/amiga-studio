@@ -61,7 +61,6 @@ impl PortDevice {
     }
 
     /// Returns true if the primary fire button / left mouse button is pressed
-    #[inline]
     pub fn is_fire1_pressed(&self) -> bool {
         match self {
             PortDevice::None => false,
@@ -71,7 +70,6 @@ impl PortDevice {
     }
 
     /// Returns true if the secondary fire button / right mouse button is pressed
-    #[inline]
     pub fn is_fire2_pressed(&self) -> bool {
         match self {
             PortDevice::None => false,
@@ -81,7 +79,6 @@ impl PortDevice {
     }
 
     /// Returns true if the middle mouse button is pressed
-    #[inline]
     pub fn is_middle_button_pressed(&self) -> bool {
         match self {
             PortDevice::None => false,
@@ -140,43 +137,36 @@ impl GamePorts {
     }
 
     /// Plugs a device into Port 1
-    #[inline]
     pub fn plug_port1(&mut self, device: PortDevice) {
         self.state.port1 = device;
     }
 
     /// Plugs a device into Port 2
-    #[inline]
     pub fn plug_port2(&mut self, device: PortDevice) {
         self.state.port2 = device;
     }
 
     /// Read-only access to Port 1 device
-    #[inline]
     pub fn port1(&self) -> &PortDevice {
         &self.state.port1
     }
 
     /// Mutable access to Port 1 device
-    #[inline]
     pub fn port1_mut(&mut self) -> &mut PortDevice {
         &mut self.state.port1
     }
 
     /// Read-only access to Port 2 device
-    #[inline]
     pub fn port2(&self) -> &PortDevice {
         &self.state.port2
     }
 
     /// Mutable access to Port 2 device
-    #[inline]
     pub fn port2_mut(&mut self) -> &mut PortDevice {
         &mut self.state.port2
     }
 
     /// Advances external device waveforms before the current input sampling phase.
-    #[inline]
     pub fn step_cck(&mut self) {
         self.pins.direction_pins = [
             self.state.port1.step_direction_pins(),
@@ -187,13 +177,11 @@ impl GamePorts {
     // --- Paula Chipset Decoders ---
 
     /// Returns 16-bit POT0DAT ($DFF012) pot counter data for Port 1
-    #[inline]
     pub fn pot0dat(&self) -> u16 {
         self.state.pot0dat
     }
 
     /// Returns 16-bit POT1DAT ($DFF014) pot counter data for Port 2
-    #[inline]
     pub fn pot1dat(&self) -> u16 {
         self.state.pot1dat
     }
@@ -220,7 +208,6 @@ impl GamePorts {
     /// Returns true if Port 1 primary trigger / left click is pressed
     ///
     /// In Amiga hardware, connected to CIA-A PRA bit 6 (/FIR0). Active low: 0 = pressed.
-    #[inline]
     pub fn fire1_port1(&self) -> bool {
         self.state.port1.is_fire1_pressed()
     }
@@ -228,7 +215,6 @@ impl GamePorts {
     /// Returns true if Port 2 primary trigger / fire 1 is pressed
     ///
     /// In Amiga hardware, connected to CIA-A PRA bit 7 (/FIR1). Active low: 0 = pressed.
-    #[inline]
     pub fn fire1_port2(&self) -> bool {
         self.state.port2.is_fire1_pressed()
     }
@@ -237,7 +223,6 @@ impl GamePorts {
     ///
     /// Bit 6 = /FIR0 (Port 1 left mouse button, 0 = pressed, 1 = released)
     /// Bit 7 = /FIR1 (Port 2 joystick fire 1, 0 = pressed, 1 = released)
-    #[inline]
     pub fn sample_ciaa_port_a_inputs(&self) -> u8 {
         let mut fire_pins =
             (self.pins.fire_output_high | !self.pins.fire_output_mask) & MASK_CIAA_PRA_FIRE;

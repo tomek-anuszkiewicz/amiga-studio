@@ -72,7 +72,6 @@ pub enum TvMode {
 
 impl TvMode {
     /// Audio DAC sampling rate in Hz (half master clock).
-    #[inline]
     pub fn sampling_rate(self) -> f64 {
         match self {
             TvMode::Pal => 7093790.0 / 2.0,  // ~3.546895 MHz

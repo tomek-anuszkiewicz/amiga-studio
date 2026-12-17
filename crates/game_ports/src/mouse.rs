@@ -38,32 +38,27 @@ impl Mouse {
     }
 
     /// Applies relative motion deltas from host mouse movement
-    #[inline]
     pub fn move_rel(&mut self, dx: i32, dy: i32) {
         self.pending_x = self.pending_x.saturating_add(dx);
         self.pending_y = self.pending_y.saturating_add(dy);
     }
 
     /// Sets left mouse button state
-    #[inline]
     pub fn set_left_button(&mut self, pressed: bool) {
         self.left_button = pressed;
     }
 
     /// Sets right mouse button state
-    #[inline]
     pub fn set_right_button(&mut self, pressed: bool) {
         self.right_button = pressed;
     }
 
     /// Sets middle mouse button state
-    #[inline]
     pub fn set_middle_button(&mut self, pressed: bool) {
         self.middle_button = pressed;
     }
 
     /// Advances at most one quadrature transition per axis and returns pins 1..4.
-    #[inline]
     pub fn step_cck(&mut self) -> u8 {
         const MASK_PHASE: u8 = 3;
         const BIT_Y_PIN: u8 = 0;

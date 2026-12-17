@@ -303,22 +303,14 @@ emulator = { package = "machine_loop", path = "crates/machine_loop" }
         self.write("crates/cpu/src/cpu.rs", "fn example<const N: usize>() {}\n")
         self.check(name, False, "cpu.rs:1")
 
-    def test_inlining_preserves_two_line_attribute_window(self):
-        name = "test_inlining_guidelines_compliance"
+    def test_required_ccr_setters_exist(self):
+        name = "test_required_ccr_setters_exist"
         setters = ("xnzvc", "nzvc", "nz_clear_vc", "z_only", "v_clear_c")
-        state = "".join(f"#[inline(always)]\npub fn set_ccr_{setter}() {{}}\n" for setter in setters)
+        state = "".join(f"pub fn set_ccr_{setter}() {{}}\n" for setter in setters)
         self.write("crates/cpu/src/state.rs", state)
-        self.write("crates/cpu/src/exception.rs", "#[inline(never)]\n// cold\npub fn trigger_example() {}\n")
-        self.write("crates/cpu/src/instructions/add.rs", "#[inline(always)]\npub fn add_example() {}\n")
         self.check(name, True)
-        self.write("crates/cpu/src/exception.rs", "#[inline(never)]\n// cold\n// too far\npub fn trigger_example() {}\n")
-        self.check(name, False, "inline(never)")
-        self.write("crates/cpu/src/exception.rs", "")
-        self.write("crates/cpu/src/instructions/add.rs", "pub fn add_example() {}\n")
-        self.check(name, False, "inline(always)")
-        self.write("crates/cpu/src/instructions/add.rs", "")
         self.write("crates/cpu/src/state.rs", state.replace("set_ccr_z_only", "other"))
-        self.check(name, False, "Could not find CCR setter")
+        self.check(name, False, "Could not find CCR setter 'pub fn set_ccr_z_only' in state.rs")
 
     def test_instruction_directory_rejects_bundles_other_files_and_subdirectories(self):
         name = "test_flat_instruction_hierarchy_and_zero_subdirectories"

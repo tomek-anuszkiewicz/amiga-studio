@@ -13,7 +13,6 @@ const DISPLAY_CONTROL_WRITE_DELAY_CCK: u8 = 4;
 
 impl Agnus {
     /// Capacity preflight for an atomic transfer with multiple receivers.
-    #[inline]
     pub fn require_register_capacity(&self, offset: u16, value: u16) {
         let delay = match offset {
             reg::REGISTER_DMACON => DMACON_WRITE_DELAY_CCK,
@@ -28,7 +27,6 @@ impl Agnus {
             .require_capacity(offset, value, delay, MutationMode::Pipeline);
     }
 
-    #[inline]
     pub fn set_dmacon(&mut self, val: u16) -> bool {
         self.mutations.stage(
             reg::REGISTER_DMACON,
@@ -38,7 +36,6 @@ impl Agnus {
         )
     }
 
-    #[inline]
     pub fn set_bplcon0(&mut self, val: u16) -> bool {
         self.mutations.stage(
             reg::REGISTER_BPLCON0,
@@ -48,7 +45,6 @@ impl Agnus {
         )
     }
 
-    #[inline]
     pub fn set_diwstrt(&mut self, val: u16) -> bool {
         self.mutations.stage(
             reg::REGISTER_DIWSTRT,
@@ -58,7 +54,6 @@ impl Agnus {
         )
     }
 
-    #[inline]
     pub fn set_diwstop(&mut self, val: u16) -> bool {
         self.mutations.stage(
             reg::REGISTER_DIWSTOP,
@@ -68,7 +63,6 @@ impl Agnus {
         )
     }
 
-    #[inline]
     pub fn set_sprpos(&mut self, index: usize, val: u16) -> bool {
         if index >= config::SPRITE_COUNT {
             return false;
@@ -81,7 +75,6 @@ impl Agnus {
         )
     }
 
-    #[inline]
     pub fn set_sprctl(&mut self, index: usize, val: u16) -> bool {
         if index >= config::SPRITE_COUNT {
             return false;
@@ -94,7 +87,6 @@ impl Agnus {
         )
     }
 
-    #[inline]
     pub fn set_dskpth(&mut self, val: u16) -> bool {
         self.mutations.stage(
             reg::REGISTER_DSKPTH,
@@ -104,7 +96,6 @@ impl Agnus {
         )
     }
 
-    #[inline]
     pub fn set_dskptl(&mut self, val: u16) -> bool {
         self.mutations.stage(
             reg::REGISTER_DSKPTL,
@@ -114,7 +105,6 @@ impl Agnus {
         )
     }
 
-    #[inline]
     pub fn set_refptr(&mut self, val: u16) -> bool {
         self.mutations.stage(
             reg::REGISTER_REFPTR,
@@ -124,7 +114,6 @@ impl Agnus {
         )
     }
 
-    #[inline]
     pub fn set_vposw(&mut self, val: u16) -> bool {
         self.mutations.stage(
             reg::REGISTER_VPOSW,
@@ -134,7 +123,6 @@ impl Agnus {
         )
     }
 
-    #[inline]
     pub fn set_vhposw(&mut self, val: u16) -> bool {
         self.mutations.stage(
             reg::REGISTER_VHPOSW,
@@ -144,7 +132,6 @@ impl Agnus {
         )
     }
 
-    #[inline]
     pub fn set_ddfstrt(&mut self, val: u16) -> bool {
         self.mutations.stage(
             reg::REGISTER_DDFSTRT,
@@ -154,7 +141,6 @@ impl Agnus {
         )
     }
 
-    #[inline]
     pub fn set_ddfstop(&mut self, val: u16) -> bool {
         self.mutations.stage(
             reg::REGISTER_DDFSTOP,
@@ -164,7 +150,6 @@ impl Agnus {
         )
     }
 
-    #[inline]
     pub fn set_audlch(&mut self, index: usize, val: u16) -> bool {
         if index >= config::AUDIO_CHANNEL_COUNT {
             return false;
@@ -177,7 +162,6 @@ impl Agnus {
         )
     }
 
-    #[inline]
     pub fn set_audlcl(&mut self, index: usize, val: u16) -> bool {
         if index >= config::AUDIO_CHANNEL_COUNT {
             return false;
@@ -190,7 +174,6 @@ impl Agnus {
         )
     }
 
-    #[inline]
     pub fn set_bplpth(&mut self, index: usize, val: u16) -> bool {
         if index >= config::OCS_BITPLANE_COUNT {
             return false;
@@ -203,7 +186,6 @@ impl Agnus {
         )
     }
 
-    #[inline]
     pub fn set_bplptl(&mut self, index: usize, val: u16) -> bool {
         if index >= config::OCS_BITPLANE_COUNT {
             return false;
@@ -216,7 +198,6 @@ impl Agnus {
         )
     }
 
-    #[inline]
     pub fn set_bpl1mod(&mut self, val: u16) -> bool {
         self.mutations.stage(
             reg::REGISTER_BPL1MOD,
@@ -226,7 +207,6 @@ impl Agnus {
         )
     }
 
-    #[inline]
     pub fn set_bpl2mod(&mut self, val: u16) -> bool {
         self.mutations.stage(
             reg::REGISTER_BPL2MOD,
@@ -236,7 +216,6 @@ impl Agnus {
         )
     }
 
-    #[inline]
     pub fn set_sprpth(&mut self, index: usize, val: u16) -> bool {
         if index >= config::SPRITE_COUNT {
             return false;
@@ -249,7 +228,6 @@ impl Agnus {
         )
     }
 
-    #[inline]
     pub fn set_sprptl(&mut self, index: usize, val: u16) -> bool {
         if index >= config::SPRITE_COUNT {
             return false;
@@ -263,7 +241,6 @@ impl Agnus {
     }
 
     /// Returns the pipelined (H, V) beam position as seen by CPU register reads (5 CCKs ahead of display beam).
-    #[inline]
     fn pipelined_beam_readout(&self) -> (u16, u16) {
         let max_lines = self.field_lines();
         let line_ccks = self.line_ccks();
@@ -289,7 +266,6 @@ impl Agnus {
     /// Reads Vertical & Horizontal beam position (VHPOSR at $DFF006)
     ///
     /// The returned beam position reflects internal Agnus pipeline and bus latency (~5 CCKs ahead of display beam).
-    #[inline]
     pub fn vhposr(&self) -> u16 {
         let (h, effective_v) = self.pipelined_beam_readout();
         let v_low = (effective_v & 0xFF) as u16;
@@ -297,7 +273,6 @@ impl Agnus {
     }
 
     /// Reads Vertical beam position high bit, chip ID, and LOF (VPOSR at $DFF004)
-    #[inline]
     pub fn vposr(&self) -> u16 {
         let mut val = 0u16;
         if self.lof {
@@ -314,7 +289,6 @@ impl Agnus {
     }
 
     /// Reads DMA Control and Blitter status (DMACONR at $DFF002)
-    #[inline]
     pub fn read_dmaconr(&self) -> u16 {
         let mut val = self.dma.dmacon & dmacon::MASK_READ_CONTROL;
         if self.blitter.is_busy {
@@ -327,25 +301,21 @@ impl Agnus {
     }
 
     /// Reads DMA Control and Blitter status (DMACONR at $DFF002)
-    #[inline(always)]
     pub fn dmaconr(&self) -> u16 {
         self.read_dmaconr()
     }
 
     /// Reads DMA Control and Blitter status without side-effects for debugging
-    #[inline(always)]
     pub fn dmaconr_debug(&self) -> u16 {
         self.read_dmaconr()
     }
 
     /// Reads Vertical and Horizontal beam position register without side-effects for debugging
-    #[inline(always)]
     pub fn vhposr_debug(&self) -> u16 {
         self.vhposr()
     }
 
     /// Reads Vertical position register and chip ID without side-effects for debugging
-    #[inline(always)]
     pub fn vposr_debug(&self) -> u16 {
         self.vposr()
     }
