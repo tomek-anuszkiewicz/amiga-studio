@@ -13,7 +13,7 @@ delegation and the choice of model and reasoning effort.
 
 | Role | Purpose |
 | --- | --- |
-| [TA-planner](TA-planner.toml) | Create or amend a change plan and its test design together. The implementer writes executable tests. |
+| [TA-planner](TA-planner.toml) | Create or amend a change plan with agreed scenarios, or design tests for agreed behavior. |
 | [TA-implementer](TA-implementer.toml) | Implement assigned code, tests and necessary documentation, and assess implementation coverage |
 | [TA-code-reviewer](TA-code-reviewer.toml) | Independently assess behavior, architecture or tests in a fresh context. A fresh instance challenges reported findings. |
 | [TA-doc-reviewer](TA-doc-reviewer.toml) | Independently review selected documentation for clarity, accuracy and missing information |
@@ -21,10 +21,12 @@ delegation and the choice of model and reasoning effort.
 | [TA-test-runner](TA-test-runner.toml) | Run selected tests, checkers and coverage measurements and report actual logs and outcomes. Repairs require a separate assignment. |
 | [TA-hardware-researcher](TA-hardware-researcher.toml) | Investigate selected hardware sources while distinguishing manuals, physical measurements and reference-model behavior |
 
-One planner creates or amends the change plan and test design in the same
-assignment.
-The implementer turns approved scenarios into executable tests. The test runner
-collects the selected outcomes and measurements. During implementation, the
+Plan Change records agreed scenarios and expected outcomes. When production
+code changes, the planner designs the affected tests after the implementer's
+production compilation checks pass. The planner keeps the design in the
+primary plan for planned work. The implementer writes the executable tests.
+The test runner collects the selected outcomes and measurements. During
+implementation, the
 implementer checks coverage and assertions against changed behavior. On master,
 the tests reviewer starts with scenarios, fixtures and assertions. When test
 and checker results arrive, the reviewer checks which tests and checkers ran

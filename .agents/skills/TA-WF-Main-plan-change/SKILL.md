@@ -1,14 +1,13 @@
 ---
 name: TA-WF-Main-plan-change
-description: Prepare or update a change plan in .agent/tasks/ with its test design, scope, acceptance criteria, risks and decisions.
+description: Prepare or update a change plan in .agent/tasks/ with its scope, agreed scenarios, acceptance criteria, risks and decisions.
 ---
 
 # Plan the selected change
 
 The main session assigns `TA-planner` to create or amend the plan. It supplies the
 current requirements and decisions and brings unresolved choices back to the
-user. The assigned planner carries out the procedure directly and designs tests
-in the same context without delegating the operation again. Follow the
+user. The assigned planner carries out the procedure directly. Follow the
 [subagent policy](../../../AGENTS.md#subagent-assignment-and-model-selection)
 when making the assignment.
 
@@ -25,7 +24,7 @@ requests that work or a documented external contract requires it. Record the
 effect on existing user data and preserve approved decisions about handling it.
 
 Read the selected requirements and relevant architecture. Before defining acceptance
-criteria and tests, search the [review decisions register](../../references/review-decisions.md)
+criteria and scenarios, search the [review decisions register](../../references/review-decisions.md)
 by subject and owning requirement. Check the entries that cover the change against the current
 requirements and plan inputs. Identify the starting state, intended behavior and
 unresolved choices. Preserve existing decisions and unfinished work when amending
@@ -58,32 +57,33 @@ Immediately below the plan title, answer these questions in a short list.
 4. **How will we know it’s done?** For implementation tasks, list the acceptance
    criteria, with one short, verifiable expected behavior or result per bullet.
 
-Put supporting detail and test design after this opening. Refer to the listed
+Put supporting detail and scenarios after this opening. Refer to the listed
 acceptance criteria when describing how to verify them. Include enough context
 in the plan itself for an experienced software engineer new to this part of
 the project to understand the proposed change, what results to expect and how
 to verify them. Apply the shared
 [intended reader criteria](../../references/narrative-criteria.md#read-the-text-as-its-intended-reader).
 
-On every creation or amendment, apply
-[TA-WF-Step-design-tests](../TA-WF-Step-design-tests/SKILL.md) to the resulting
-plan within this operation. Reconcile scenarios, expected observations and existing
-test protection with the current requirements. Preserve unaffected scenario IDs
-and identify superseded expectations. If an editorial amendment leaves the test
-design valid, retain it and report that assessment instead of duplicating it.
-The planning operation includes designing the tests. Writing and running the
-tests are later steps.
+Record the agreed behavior, scenario, expected outcome and acceptance criteria
+so the next assignment can tell what the implementation must achieve. Apply
+[scenario approval](../TA-WF-Step-design-tests/SKILL.md#scenario-approval).
+On amendment, preserve unaffected scenario IDs and any approved test design
+that still applies. Identify superseded expectations. For production changes,
+[Implement Task](../TA-WF-Main-implement-task/SKILL.md) assigns detailed test
+design after the affected production targets pass compilation checks. The
+planner then uses the actual code to choose the suite, fixtures, observations
+and assertions and records them in this same primary plan.
 
 A request to prepare a plan authorizes saving it. Use the requirements and
-decisions from the discussion. Write each requested plan and its test design
-together in one English Markdown file under `.agent/tasks/`. When first saving
+decisions from the discussion. Write each requested plan and its agreed scenarios
+in one English Markdown file under `.agent/tasks/`. When first saving
 a plan, use `YYYY-MM-DD_HH-MM-SS-<task-name>.md`. Take the date and 24-hour time
 from the local clock at creation. Use two decimal digits for each field after
 the year. Choose a short lowercase English task name and separate its words
 with hyphens. When updating an existing plan, edit its file and incorporate
-scenarios still in scope from any older linked test-design document. If the user
-asks for a chat-only draft, present the plan and scenarios in the
-conversation.
+scenarios and approved design still in scope from any older linked test-design
+document. If the user asks for a chat-only draft, present the plan and
+scenarios in the conversation.
 
 When it receives the saved plan, the main session follows the
 [task status rules](../../references/workflow-contract.md#task-status-in-the-primary-plan)

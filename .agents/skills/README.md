@@ -25,7 +25,7 @@ roadmap item, use [Close milestone](#close-milestone).
 ```mermaid
 flowchart TD
     Request["Plan a change"] --> Plan["TA-WF-Main-plan-change"]
-    Plan --> Ready["Plan with test design"]
+    Plan --> Ready["Plan with agreed scenarios and acceptance criteria"]
     Ready --> Execute["Engineer requests execution of the approved plan"]
     Existing["Previously approved plan"] --> Execute
     Execute --> Implement["TA-WF-Main-implement-task"]
@@ -45,13 +45,11 @@ Component skills can also be selected independently.
 ### Plan change
 
 [TA-WF-Main-plan-change](TA-WF-Main-plan-change/SKILL.md) assigns one planner
-to create or amend the plan and use
-[TA-WF-Step-design-tests](TA-WF-Step-design-tests/SKILL.md) in the same
-assignment. The planner puts the change, acceptance criteria, scenarios and
-expected observations in one draft or one requested plan file. On amendment,
-they reconcile affected scenarios and retain the IDs of scenarios still in scope.
-For a saved plan,
-the main session ends the operation with one wording pass by `TA-doc-updater`
+to create or amend the plan. The planner puts the agreed change, acceptance
+criteria, scenarios and expected outcomes in one draft or one requested plan
+file. On amendment, they reconcile affected scenarios and retain the IDs of
+scenarios still in scope. For a saved plan, the main session ends the operation
+with one wording pass by `TA-doc-updater`
 on the plan and its scenarios together. The main session keeps
 [task status](../references/workflow-contract.md#task-status-in-the-primary-plan)
 in the primary plan, including when work resumes or a status question changes
@@ -61,9 +59,12 @@ its conclusion.
 
 [TA-WF-Main-implement-task](TA-WF-Main-implement-task/SKILL.md) resolves the
 approved plan and destination and verifies the registration file in the primary
-checkout. The implementer writes the change and tests. The runner executes the
-assigned selection and returns test outcomes and any same-run coverage reports
-for the implementer to assess.
+checkout. For a production change, the implementer changes the production
+code and checks compilation before the planner designs the affected tests.
+The planner records the design in the same primary plan. The implementer
+then updates or writes the tests. The runner executes the assigned selection
+and returns test outcomes and any same-run coverage reports for the implementer
+to assess.
 
 ```mermaid
 flowchart TD
@@ -76,8 +77,15 @@ flowchart TD
     Provision --> Assign["Check plan inputs and assign TA-WF-Step-implement-change"]
     Existing --> Assign
     Provision -->|Preparation failed| Report
-    Assign --> Implement["Implement the change, format Rust edits and inspect the diff"]
-    Implement --> Tests["TA-test-runner runs tests selected from the approved plan"]
+    Assign --> Production{"Does the plan change production code?"}
+    Production -->|Yes| Code["Implement and check affected production targets"]
+    Code -->|Compilation passed| Design["TA-planner reviews assertions and records test design in the primary plan"]
+    Code -->|Required compilation check failed| Report
+    Production -->|No| Other["Use applicable test design or make documentation edits"]
+    Design --> Edits["Implement test design, format Rust edits and inspect the diff"]
+    Other -->|Tests in scope| Edits
+    Other -->|Documentation only| Outcomes
+    Edits --> Tests["TA-test-runner runs tests selected from the approved plan"]
     Tests -->|Coverage selected| Assess["Implementer assesses the named coverage run and assertions"]
     Tests -->|Ordinary tests or no tests required| Outcomes{"Required outcomes complete?"}
     Assess --> Outcomes
@@ -85,7 +93,7 @@ flowchart TD
     FinalChecks --> Result["Return unstaged changes, results of selected tests and checks,<br/>coverage assessment and remaining findings"]
     Outcomes -->|Required outcome unavailable| Report
     Outcomes -->|Failing case or test protection gap| Limit{"In scope and fewer than two corrective passes used?"}
-    Limit -->|Yes| Repair["Correct the defect or tests. Format Rust edits and inspect the diff"]
+    Limit -->|Yes| Repair["Correct the defect or tests. Recheck production changes and reconcile affected test design"]
     Repair -->|Rerun the failed and affected selection| Tests
     Limit -->|No| Report
 ```

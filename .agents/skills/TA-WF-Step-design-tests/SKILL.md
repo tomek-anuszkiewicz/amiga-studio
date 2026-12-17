@@ -8,9 +8,13 @@ description: Design meaningful scenarios and observations for agreed software be
 Apply [the result contract](../../references/workflow-contract.md).
 The main session assigns standalone requests to `TA-planner` under the
 [subagent policy](../../../AGENTS.md#subagent-assignment-and-model-selection).
-Within `TA-WF-Main-plan-change`, the assigned planner designs the scenarios and
-expected observations as part of the same assignment. The implementer writes
-the executable tests.
+Plan Change records the agreed scenarios and expected outcomes. For work
+that changes production code, the main session assigns detailed design after
+the affected production targets pass compilation checks. Give the planner the
+agreed scenarios and acceptance criteria, the changed code and the compile
+result that covers it. Reuse earlier approved scenarios and design where they
+still apply. For test-only work, use the current code as the design input. The
+implementer writes the executable tests.
 Keep the design within the authorized output. Use the shared
 [rules for where plans and supporting records belong](../../references/information-hierarchy.md)
 and [prose criteria](../../references/narrative-criteria.md). Apply the shared
@@ -28,6 +32,23 @@ scenario to a plan or the implementer writes the test. When a plan governs
 the work, the main session checks that it includes the agreed scenario before
 the implementer writes the test.
 Keep the existing runs and gates that the selected workflow requires.
+
+## Review affected assertions
+
+Read the implementation and the existing assertions it affects, including tests
+whose sources are unchanged. For each affected assertion, identify the behavior
+the requirements still call for and the wrong result the assertion would catch.
+Keep that protection by selecting an observation that works with the changed
+code. When an assertion served only to exercise an internal mechanism confirmed
+to be removed, identify the assertion and its test-only setup for removal.
+Use the remaining behavior as the basis for fixtures and assertions. Avoid
+recreating the removed mechanism in tests to carry forward the old check.
+
+Explain any loss of acceptance evidence or coverage. Apply
+[protected verification](../../references/protected-verification.md#protected-verification)
+before removing or weakening a check, including one that appears obsolete.
+Where approval is required, the main session obtains it before the dependent
+edit. Keep agreed behavior and scenario coverage in the design.
 
 ## Design procedure
 
@@ -47,13 +68,14 @@ Keep the existing runs and gates that the selected workflow requires.
    check would miss an affected interaction. For each agreed scenario, name
    its owning suite, starting conditions, fixture, action, expected observation
    and independent source.
-3. **Record when each result remains valid.** Within Plan Change, keep the
-   scenarios, justifications and acceptance criteria in the plan. For
-   standalone test design, use the selected output and cite the exact input
-   revision when it comes from a saved plan. Identify the inputs and
-   assertions each result depends on so the implementer can select what to
-   repeat after an edit or merge. Retain unaffected scenario IDs when amending
-   a plan and identify superseded expectations. Record existing protection,
+3. **Record when each result remains valid.** For planned work, record the
+   detailed design and its rationale with the scenarios and acceptance criteria
+   in the same primary task plan. For standalone test design, use the selected
+   output and cite the exact input revision when it comes from a saved plan.
+   Identify the inputs and assertions each result depends on so the
+   implementer can select what to repeat after an edit or merge. Retain
+   unaffected scenario IDs when amending a plan and identify superseded
+   expectations. Record existing protection,
    scenario IDs, proposed assertions, independent expectations and open
    decisions in the structured result. Report any newly identified
    [protected effect](../../references/protected-verification.md#protected-verification).
@@ -67,5 +89,4 @@ finishes with one wording-only pass by `TA-doc-updater` using
 [Update Docs](../TA-WF-Step-update-docs/SKILL.md). Give the updater only the saved
 file and preserve requirements, scenario IDs, inputs, assertions and expected
 results. The main session checks the diff against the planner's result and
-reports a pass that could not finish. Within Plan Change, its final pass covers
-the plan and test design together.
+reports a pass that could not finish.

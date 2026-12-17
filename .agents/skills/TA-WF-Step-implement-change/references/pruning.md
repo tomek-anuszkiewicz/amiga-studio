@@ -9,13 +9,15 @@ disk insertion even when they have no current production callers. Keep their
 Host I/O documentation clear.
 
 Once you establish that the selected scaffolding is obsolete, remove its
-implementation and any assertions left without a purpose by that removal.
-Migrate any remaining callers. Retain legitimate behavior even when only tests
-exercise it. Follow the ordinary approval rules for protected architecture
-changes or weaker verification.
+production implementation and migrate remaining production callers. Retain
+required behavior even when only tests exercise it. Follow the
+[production compilation procedure](../SKILL.md#implement-production-code-before-tests)
+for affected production targets.
 
-Run `python tools/verify/verify.py check compile` for affected production
-callers and the selected external tests that may need public API. After a
-successful production build, use the selected external test results to assess
-test callers. Report what the checks you
-ran showed. Run the full verification procedure only when the user selects it.
+After compilation passes, use the
+[assertion review](../../TA-WF-Step-design-tests/SKILL.md#review-affected-assertions)
+to preserve required behavior checks and identify checks that only exercised
+the removed mechanism. Apply protected verification before those checks change.
+Use the selected subsequent tests, including any external tests that exercise
+the affected public API, to assess test callers. Report what each check showed.
+Run the full verification procedure only when the user selects it.

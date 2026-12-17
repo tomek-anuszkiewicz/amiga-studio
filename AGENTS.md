@@ -213,18 +213,25 @@ before reporting. Running `verify.py check all` includes the
 
 | Request | Main skill | Result |
 | --- | --- | --- |
-| Prepare or update a plan, including after discussing a change | [TA-WF-Main-plan-change](.agents/skills/TA-WF-Main-plan-change/SKILL.md) | Save each requested plan with its test design in `.agent/tasks/` and link it in the reply. Give a chat-only draft if the user asks for one. |
+| Prepare or update a plan, including after discussing a change | [TA-WF-Main-plan-change](.agents/skills/TA-WF-Main-plan-change/SKILL.md) | Save each requested plan with its agreed scenarios and acceptance criteria in `.agent/tasks/` and link it in the reply. Give a chat-only draft if the user asks for one. |
 | Execute an approved plan | [TA-WF-Main-implement-task](.agents/skills/TA-WF-Main-implement-task/SKILL.md) | Unstaged changes, results of tests for the changes and a coverage assessment |
 | Commit and integrate selected work | [TA-WF-Main-commit-changes](.agents/skills/TA-WF-Main-commit-changes/SKILL.md) | Selected commits and actual local integration outcome |
 | Verify delivered work on master | [TA-WF-Main-verify-master](.agents/skills/TA-WF-Main-verify-master/SKILL.md) | Ordinary tests, gates, independent review findings, corrective commits and the verified master commit when readiness is established |
 | Close tasks, with publication if requested | [TA-WF-Main-close-task](.agents/skills/TA-WF-Main-close-task/SKILL.md) | Archived records, removal of task branches, worktrees and completed plan copies that pass the removal checks, plus confirmed publication when selected |
 
-Start an approved plan with Implement Task. When the user selects implementation,
-local delivery and final verification together, run Implement Task, Commit Changes
-and Verify Master in order. Run only the stages the user requested and keep each
-within its selected scope. If a required step fails or lacks the result its
-skill requires, stop the work that depends on that step. Report the failed check
-or the specific result still needed.
+Start an approved plan with Implement Task. For production changes, implement
+and check compilation of the affected production targets before designing or
+editing the affected tests. The planner records the detailed design in the same
+primary plan. Follow [Implement Change](.agents/skills/TA-WF-Step-implement-change/SKILL.md)
+for standalone work and repairs, and
+[Design Tests](.agents/skills/TA-WF-Step-design-tests/SKILL.md#review-affected-assertions)
+for preserving existing test protection.
+When the user selects implementation, local delivery and final verification
+together, run Implement Task, Commit Changes and Verify Master in order. Run
+only the stages the user requested and keep each within its selected scope. If
+a required step fails or lacks the result its skill requires, stop the work
+that depends on that step. Report the failed check or the specific result still
+needed.
 
 Use `TA-WF-Step-implement-change` in repair mode for errors in an active task.
 Explanation and assessment requests authorize inspection. Match other requests
@@ -305,7 +312,7 @@ the agent the selected skill, checkout, requirements, current plan and findings,
 scope of permitted edits and the result to return. Start with a fresh context
 (`fork_turns = "none"` where supported) and supply both `model` and
 `reasoning_effort` as arguments to the spawn tool. The assigned planner
-designs the included tests directly and uses no second planner.
+carries out the selected planning or test-design operation directly.
 
 When choosing requirements for an assignment, check the
 [review decisions register](.agents/references/review-decisions.md). Give the

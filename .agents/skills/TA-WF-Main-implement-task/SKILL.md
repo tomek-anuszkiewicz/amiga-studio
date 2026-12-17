@@ -5,9 +5,10 @@ description: Execute an approved plan, verify its archive registration, assess t
 
 # Execute the selected plan
 
-The main session prepares the execution, assigns implementation to
-`TA-implementer` and assigns tests selected from the approved plan to
-`TA-test-runner`. Use the
+The main session prepares the execution. For production changes,
+`TA-implementer` implements the code and checks compilation before `TA-planner`
+designs the affected tests. `TA-implementer` updates or writes the tests, and
+`TA-test-runner` runs the selected checks. Use the
 [subagent policy](../../../AGENTS.md#subagent-assignment-and-model-selection)
 for each assignment. Apply the [result contract](../../references/workflow-contract.md).
 
@@ -47,9 +48,19 @@ for each assignment. Apply the [result contract](../../references/workflow-contr
    to `TA-implementer` with the plan, agreed scenarios, baseline, candidate,
    uncommitted changes that could affect implementation or verification, checkout,
    branch, relevant requirements, affected interactions, test scope and write
-   scope. The implementer writes the change, tests and necessary documentation,
-   formats any Rust edits and inspects the diff.
-   Use the same procedure in existing and newly provisioned checkouts.
+   scope. Use the same procedure in existing and newly provisioned checkouts.
+5. Follow the [implementation order](../TA-WF-Step-implement-change/SKILL.md#implement-production-code-before-tests).
+   When production changes are in scope, collect the production diff and
+   compilation results for the affected targets. After they pass, assign
+   [Design Tests](../TA-WF-Step-design-tests/SKILL.md) to `TA-planner`.
+   The planner reviews affected assertions and checks approved scenarios and
+   any earlier design against that implementation. Record the detailed design
+   in the same primary plan and reconcile any working copy before the
+   implementer uses it.
+6. Assign the test edits from the resulting design to `TA-implementer` and
+   collect the formatted, inspected diff and any necessary documentation.
+   For an assignment with no production changes, use the applicable test-only
+   or documentation-only steps in Implement Change.
 
 When a subagent finishes an assignment, the main session records the result
 and starts the next authorized step. Report intermediate results as progress
@@ -97,8 +108,11 @@ authorized work.
    corrective passes. Use the
    [subagent policy](../../../AGENTS.md#subagent-assignment-and-model-selection)
    for each repair assignment. Give the implementer what the preceding attempt
-   established and what still needs to be resolved. The implementer repairs the
-   behavior or improves its tests, formats Rust edits and inspects the diff.
+   established and what still needs to be resolved. Follow the implementation
+   order within each pass. For a production correction, repeat the affected
+   production compilation checks and reconcile the design where it depends on
+   the correction. The implementer formats Rust edits and inspects the diff
+   before test execution.
    The runner repeats the failed and affected selection on the edited inputs,
    rebuilding required artifacts such as a browser distribution when those
    inputs change. The implementer inspects the final reports and assertions.

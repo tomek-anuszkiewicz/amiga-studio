@@ -9,10 +9,14 @@ and ownership.
 Internal APIs, schemas, configuration and generated formats have no default
 backward-compatibility requirement. Update all affected workspace consumers in
 the same change.
-Change the affected callers, imports, fixtures and tests, then remove replaced
-code, aliases, forwarders, re-exports, duplicate namespaces and legacy fallbacks
-in the same change. Do not add migrations, adapters, deprecated interfaces or parallel
-implementations for hypothetical consumers. Until first release, snapshots need
+Update production callers and imports and remove replaced code, aliases,
+forwarders, re-exports, duplicate namespaces and legacy fallbacks in the
+production assignment. Check that the affected production targets compile,
+then review and migrate affected tests and fixtures. Follow the
+[implementation order](../skills/TA-WF-Step-implement-change/SKILL.md#implement-production-code-before-tests).
+Deliver both parts of the migration together. Introduce migrations, adapters,
+deprecated interfaces or parallel implementations only for a compatibility
+requirement that applies to the change. Until first release, snapshots need
 no backward compatibility. Preserve compatibility only for an explicit request or
 a documented external contract.
 

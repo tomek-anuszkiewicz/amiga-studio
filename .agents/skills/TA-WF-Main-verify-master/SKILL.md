@@ -101,7 +101,9 @@ Otherwise, group supported in-scope fixes into at most two corrective passes
 using [TA-WF-Step-implement-change](../TA-WF-Step-implement-change/SKILL.md).
 Send the implementer the finding IDs, failures, approved behavior and write
 scope. Include what any preceding attempt established and what still needs to
-be resolved. Work directly on master. Return missing requirements, protected
+be resolved. Work directly on master. For a production repair, follow the
+[implementation order](../TA-WF-Step-implement-change/SKILL.md#implement-production-code-before-tests)
+within the same corrective pass. Return missing requirements, protected
 changes and out-of-scope work for the engineer's decision before dependent work.
 
 After either pass, including the second:

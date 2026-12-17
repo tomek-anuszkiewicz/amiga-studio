@@ -6,7 +6,7 @@ description: Implement an approved feature, refactor, repair or selected optimiz
 # Implement the approved scope
 
 `TA-implementer` carries out the steps below and applies [the result contract](../../references/workflow-contract.md).
-Start with the approved change and test plans or explicitly assigned equivalent
+Start with the approved plan and scenarios or explicitly assigned equivalent
 requirements, the candidate, the write scope, the relevant specifications and
 the focused checks. A repair may also include selected finding IDs and the
 sources or observations behind them.
@@ -32,21 +32,21 @@ authored text or other verification configuration keep their normal requirements
    parameter changes use the [provisional modeling guidance](../../references/register-mutation-modeling.md).
    For test changes, apply the shared [testing criteria](../../references/testing-criteria.md).
    Converter changes follow their [technical/editorial testing scope](../../../tools/bootstrap/AGENTS.md#converter-testing).
-   Check the linked design against the active plan, current code and existing
-   tests. Reuse the design where it still applies. Distinguish the observations
-   the plan calls for from results obtained by running the tests. Recheck any
+   If the assignment includes an approved test design, check it against the
+   active plan, current code and tests. Reuse the design where it still applies.
+   Distinguish the observations the plan calls for from results obtained by
+   running the tests. Recheck any
    [protected-change approval](../../references/protected-verification.md#protected-verification)
    at the point of edit.
    For a defect, load [defect resolution](references/defect-resolution.md)
    and establish the original failure before changing behavior.
    For selected repairs or optimizations, apply the corresponding requirements
    below before editing, including any requirement to preserve the baseline.
-2. Implement the assigned behavior and agreed tests, migrating affected internal
-   callers completely. Preserve unrelated source files and staged versions, as
-   well as protected references. Choose the fixtures and assertions that
-   exercise agreed scenarios, subject to protected verification. Whenever you
-   identify a new scenario, including from review or coverage, follow the
-   [scenario approval procedure](../TA-WF-Step-design-tests/SKILL.md#scenario-approval).
+2. Follow the [implementation order](#implement-production-code-before-tests)
+   for the assigned production code, agreed tests and necessary documentation.
+   Preserve unrelated source files, staged versions and protected references.
+   Whenever you identify a new scenario, including from review or coverage,
+   follow [scenario approval](../TA-WF-Step-design-tests/SKILL.md#scenario-approval).
 
    When implementing a plan, keep code edits within its approved scope. If a
    change would expand the approved scope or alter agreed behavior or acceptance
@@ -75,14 +75,16 @@ authored text or other verification configuration keep their normal requirements
    unexpected sequential execution. Follow the shared criteria for test
    placement and isolation.
 
-   In Implement Task and during Verify Master repairs, format Rust source and
-   test edits after the last Rust edit of each pass, before inspecting the diff
-   in point 3. This includes the initial implementation and each test-driven
-   repair before handoff to the runner. On master, format each repair before
-   its scoped commit, refreshed checks and follow-up review.
+   In Implement Task and during Verify Master repairs, format Rust edits
+   before inspecting each diff for handoff. This includes production edits,
+   test edits and subsequent repairs. During the production assignment, limit
+   formatting to production edits, including in files with inline tests. On
+   master, format each repair before its scoped commit, refreshed checks and
+   follow-up review.
 
    Run `cargo fmt --all` from the Cargo workspace root when every write it
-   would make is within scope. If it might touch unrelated work, first preview
+   would make is within the current assignment. If it might touch tests during
+   the production assignment or any other out-of-scope work, first preview
    the differences with `cargo fmt --all -- --check`. Inspect every difference,
    including those in previously clean files and unrelated parts of task files.
    If any difference falls outside scope, apply only the separable task
@@ -114,9 +116,10 @@ authored text or other verification configuration keep their normal requirements
    Identify existing protection, affected assertions, meaningful gaps and any
    measurement limits. Report whether the tests passed and whether the
    coverage export succeeded.
-   For an assigned test or coverage-guided repair, make the scoped change,
-   format Rust edits and inspect the diff. The runner repeats the failed and
-   affected selection. Assess the assertions and any final report on those inputs.
+   For an assigned test or coverage-guided repair, follow the same implementation
+   order for any production correction, format Rust edits and inspect the diff.
+   The runner repeats the failed and affected selection. Assess the assertions
+   and any final report on those inputs.
    When assigned the
    [final implementation checks](../TA-WF-Main-implement-task/SKILL.md#run-final-implementation-checks),
    run formatting and Clippy in the selected round and return both results.
@@ -139,6 +142,49 @@ authored text or other verification configuration keep their normal requirements
 4. Return changes, actual checks, findings and remaining work to the main
    session under the shared result contract. Report any selected runs still
    due from the designated runner.
+
+## Implement production code before tests
+
+Use this order in Implement Task, standalone implementation and repairs,
+including Verify Master. The main session coordinates the assignments within
+the authorized operation. Baseline checks and defect reproduction on the
+original implementation follow their existing procedures.
+
+1. If production changes are in scope, `TA-implementer` edits production code
+   and production callers first. Keep test sources, including inline tests,
+   test-only helpers and test inputs untouched during this assignment. Remove
+   superseded production internals as planned even if untouched tests still
+   reference them. Migrate those tests after compilation. Keep adapters or
+   legacy interfaces only when a compatibility requirement calls for them.
+   Apply the
+   [internal migration contract](../../references/internal-migrations.md).
+2. The implementer checks compilation of affected production libraries and
+   programs, including affected downstream production callers. Use
+   `python tools/verify/verify.py check compile crate NAME` where the default
+   Rust package targets cover the affected production code and callers. Use a
+   scoped `cargo check` when the required libraries, programs, target platform
+   or features need explicit selection. For other languages, use the applicable
+   production compilation check. Select production targets only. Leave
+   test-target compilation and all-targets checks for the later verification
+   that requires them.
+   Return the production diff, check commands, target selection and outcomes.
+   A failed or missing required compilation result blocks the dependent design
+   and test edits.
+3. After successful production compilation, the main session assigns
+   [Design Tests](../TA-WF-Step-design-tests/SKILL.md) to `TA-planner` for
+   affected existing tests and agreed new scenarios. The planner uses the
+   checked code and records the design in the same primary plan for planned
+   work or returns it in the assigned output for standalone work. If the
+   assignment changes only tests, validate any approved design against the
+   current code and assign Design Tests when detailed design is needed. For
+   documentation-only work, proceed with the documentation edits.
+4. The main session gives the resulting design to `TA-implementer` to update or
+   write the tests and their helpers and inputs. Use the verification and
+   handoff of the selected workflow. If design or test execution reveals an
+   in-scope production correction, check the affected production targets again
+   and have the planner reconcile affected design before dependent test edits
+   and reruns. This sequence takes place within the same repair pass for an
+   assigned repair.
 
 ## Respond to native performance failures
 
