@@ -15,7 +15,7 @@ fn test_cpu_reset_status_and_vectors() {
     bus.write_word_debug(cpu::vector::addr(cpu::vector::RESET_PC) + 2, 0x1000);
 
     let mut cpu = Cpu::new();
-    cpu.reset(&mut bus);
+    cpu.reset(&mut bus.cpu_bus());
 
     assert_eq!(cpu.state.sr(), cpu::SR_RESET_DEFAULT);
     assert_eq!(cpu.state.sr(), 0x2700);
@@ -54,7 +54,7 @@ fn test_cpu_reset_and_reset_warm() {
     cpu.state.set_usp(0x00054321);
 
     // Warm reset preserves D/A registers and USP
-    cpu.reset_warm(&mut bus);
+    cpu.reset_warm(&mut bus.cpu_bus());
     assert_eq!(cpu.state.d_long(0), 0x12345678);
     assert_eq!(cpu.state.a_long(0), 0x9ABCDEF0);
     assert_eq!(cpu.state.usp(), 0x00054321);
@@ -62,7 +62,7 @@ fn test_cpu_reset_and_reset_warm() {
     assert_eq!(cpu.state.instruction_pc(), 0x00002000);
 
     // Standard reset zeroes data/address registers and USP
-    cpu.reset(&mut bus);
+    cpu.reset(&mut bus.cpu_bus());
     assert_eq!(cpu.state.d_long(0), 0);
     assert_eq!(cpu.state.a_long(0), 0);
     assert_eq!(cpu.state.usp(), 0);
@@ -82,7 +82,7 @@ fn test_cpu_reset_unaligned_pc_triggers_double_bus_fault() {
     bus.write_word_debug(6, 0x1001);
 
     let mut cpu = Cpu::new();
-    cpu.reset(&mut bus);
+    cpu.reset(&mut bus.cpu_bus());
 
     // On physical M68000 silicon, unaligned PC at reset triggers an immediate Double Bus Fault
     assert!(

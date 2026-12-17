@@ -14,8 +14,9 @@
 
 mod common;
 
-use common::{run_instruction, run_next_instruction, Access, RecordingBus};
+use common::{run_instruction, run_next_instruction, RecordingBus};
 use cpu::Cpu;
+use memory_bus::test_support::Access;
 use memory_bus::MemoryState;
 
 /// Helper to set up a test CPU and MemoryState with mapped Chip RAM and initialized prefetch pipeline
@@ -48,7 +49,7 @@ fn test_archetype1_nop_4_clocks() {
     bus.write_word_debug(0x001004, 0x4E71);
     prime_prefetch(&mut cpu, &mut bus);
 
-    let clocks = cpu.step_instruction(&mut bus);
+    let clocks = cpu.step_instruction(&mut bus.cpu_bus());
     assert_eq!(clocks, 4, "NOP must take exactly 4 CPU clocks (2 CCKs)");
     assert_eq!(cpu.state.pc(), 0x001006);
 }
@@ -65,7 +66,7 @@ fn test_archetype1_move_reg_to_reg_4_clocks() {
     cpu.state.set_d_long(0, 0x1234_5678);
     cpu.state.set_d_long(1, 0x0000_0000);
 
-    let clocks = cpu.step_instruction(&mut bus);
+    let clocks = cpu.step_instruction(&mut bus.cpu_bus());
     assert_eq!(
         clocks, 4,
         "MOVE.w Dx, Dy must take exactly 4 CPU clocks (2 CCKs)"
@@ -92,7 +93,7 @@ fn test_archetype2_move_mem_read_8_clocks() {
     cpu.state.set_d_long(0, 0);
     prime_prefetch(&mut cpu, &mut bus);
 
-    let clocks = cpu.step_instruction(&mut bus);
+    let clocks = cpu.step_instruction(&mut bus.cpu_bus());
     assert_eq!(
         clocks, 8,
         "MOVE.w (Ax), Dy must take exactly 8 CPU clocks (4 CCKs)"
@@ -117,12 +118,12 @@ fn test_archetype2_move_mem_read_dma_contention_stall_at_cck1() {
     bus.chip_ram_blocked = true;
 
     // Color Clock 1: instruction handler initiates bus read, but Gary withholds _DTACK at CCK1 -> WaitState
-    let r1 = cpu.step_cck(&mut bus);
+    let r1 = cpu.step_cck(&mut bus.cpu_bus());
     assert!(!r1);
     assert_eq!(cpu.state.micro().micro_step, 0);
 
     // Color Clock 2: still blocked -> WaitState
-    let r2 = cpu.step_cck(&mut bus);
+    let r2 = cpu.step_cck(&mut bus.cpu_bus());
     assert!(!r2);
     assert_eq!(cpu.state.micro().micro_step, 0);
 
@@ -130,18 +131,18 @@ fn test_archetype2_move_mem_read_dma_contention_stall_at_cck1() {
     bus.chip_ram_blocked = false;
 
     // Color Clock 3: CCK1 succeeds and advances to CCK2
-    let r3 = cpu.step_cck(&mut bus);
+    let r3 = cpu.step_cck(&mut bus.cpu_bus());
     assert!(!r3);
     assert_eq!(cpu.state.micro().micro_step, 1);
 
     // Color Clock 4: CCK2 completes transaction and latches data
-    let r4 = cpu.step_cck(&mut bus);
+    let r4 = cpu.step_cck(&mut bus.cpu_bus());
     assert!(!r4);
 
     // Next Color Clocks: Prefetch next instruction word (CCK1 and CCK2)
-    let r5 = cpu.step_cck(&mut bus);
+    let r5 = cpu.step_cck(&mut bus.cpu_bus());
     assert!(!r5);
-    let r6 = cpu.step_cck(&mut bus);
+    let r6 = cpu.step_cck(&mut bus.cpu_bus());
     assert!(r6);
 
     // Total clocks = 8 base clocks + 2 * (2 wait states) = 12 clocks
@@ -161,7 +162,7 @@ fn test_archetype3_move_mem_write_8_clocks() {
     cpu.state.set_a_long(0, 0x003000);
     prime_prefetch(&mut cpu, &mut bus);
 
-    let clocks = cpu.step_instruction(&mut bus);
+    let clocks = cpu.step_instruction(&mut bus.cpu_bus());
     assert_eq!(
         clocks, 8,
         "MOVE.w Dx, (Ay) must take exactly 8 CPU clocks (4 CCKs)"
@@ -182,7 +183,7 @@ fn test_archetype3_move_mem_write_dma_contention_stall_at_cck2() {
     prime_prefetch(&mut cpu, &mut bus);
 
     // Color Clock 1: Initiates write cycle, outputs address/data on bus, finishes CCK1
-    let r1 = cpu.step_cck(&mut bus);
+    let r1 = cpu.step_cck(&mut bus.cpu_bus());
     assert!(!r1);
     assert_eq!(cpu.state.micro().micro_step, 1);
 
@@ -190,13 +191,13 @@ fn test_archetype3_move_mem_write_dma_contention_stall_at_cck2() {
     bus.chip_ram_blocked = true;
 
     // Color Clock 2: CCK2 write blocked by DMA -> WaitState
-    let r2 = cpu.step_cck(&mut bus);
+    let r2 = cpu.step_cck(&mut bus.cpu_bus());
     assert!(!r2);
     assert_eq!(cpu.state.micro().micro_step, 1);
     assert_ne!(bus.read_word_debug(0x003000), 0xBEEF);
 
     // Color Clock 3: still blocked -> WaitState
-    let r3 = cpu.step_cck(&mut bus);
+    let r3 = cpu.step_cck(&mut bus.cpu_bus());
     assert!(!r3);
     assert_eq!(cpu.state.micro().micro_step, 1);
     assert_ne!(bus.read_word_debug(0x003000), 0xBEEF);
@@ -205,15 +206,15 @@ fn test_archetype3_move_mem_write_dma_contention_stall_at_cck2() {
     bus.chip_ram_blocked = false;
 
     // Color Clock 4: CCK2 succeeds, write commits to Chip RAM
-    let r4 = cpu.step_cck(&mut bus);
+    let r4 = cpu.step_cck(&mut bus.cpu_bus());
     assert!(!r4);
     assert_eq!(cpu.state.micro().micro_step, 2);
     assert_eq!(bus.read_word_debug(0x003000), 0xBEEF);
 
     // Next Color Clocks: Prefetch next instruction word (CCK1 and CCK2)
-    let r5 = cpu.step_cck(&mut bus);
+    let r5 = cpu.step_cck(&mut bus.cpu_bus());
     assert!(!r5);
-    let r6 = cpu.step_cck(&mut bus);
+    let r6 = cpu.step_cck(&mut bus.cpu_bus());
     assert!(r6);
 
     assert_eq!(cpu.cycle_counter(), 12);
@@ -232,7 +233,7 @@ fn test_archetype4_rmw_add_12_clocks() {
     cpu.state.set_a_long(0, 0x004000);
     prime_prefetch(&mut cpu, &mut bus);
 
-    let clocks = cpu.step_instruction(&mut bus);
+    let clocks = cpu.step_instruction(&mut bus.cpu_bus());
     assert_eq!(
         clocks, 12,
         "ADD.w Dx, (Ay) RMW must take exactly 12 CPU clocks (6 CCKs)"
@@ -252,7 +253,7 @@ fn test_archetype5_bcc_untaken_8_clocks() {
     cpu.state.set_ccr_z_only(false);
     prime_prefetch(&mut cpu, &mut bus);
 
-    let clocks = cpu.step_instruction(&mut bus);
+    let clocks = cpu.step_instruction(&mut bus.cpu_bus());
     assert_eq!(
         clocks, 8,
         "Bcc.s untaken must take exactly 8 CPU clocks (4 CCKs)"
@@ -275,7 +276,7 @@ fn test_archetype5_bcc_taken_10_clocks() {
     bus.write_word_debug(0x001008, 0x4E71);
     prime_prefetch(&mut cpu, &mut bus);
 
-    let clocks = cpu.step_instruction(&mut bus);
+    let clocks = cpu.step_instruction(&mut bus.cpu_bus());
     assert_eq!(
         clocks, 10,
         "Bcc.s taken / BRA.s must take exactly 10 CPU clocks (5 CCKs)"
@@ -300,7 +301,7 @@ fn test_archetype6_pea_12_clocks() {
     cpu.state.set_a_long(7, 0x006000);
     prime_prefetch(&mut cpu, &mut bus);
 
-    let clocks = cpu.step_instruction(&mut bus);
+    let clocks = cpu.step_instruction(&mut bus.cpu_bus());
     assert_eq!(
         clocks, 12,
         "PEA (An) must take exactly 12 CPU clocks (6 CCKs)"
@@ -335,7 +336,7 @@ fn test_archetype6_jsr_16_clocks() {
     cpu.state.set_a_long(7, 0x006000);
     prime_prefetch(&mut cpu, &mut bus);
 
-    let clocks = cpu.step_instruction(&mut bus);
+    let clocks = cpu.step_instruction(&mut bus.cpu_bus());
     assert_eq!(
         clocks, 16,
         "JSR (An) must take exactly 16 CPU clocks (8 CCKs)"
@@ -852,7 +853,7 @@ fn test_move_instruction() {
     cpu.state.set_prefetch(0x4E71); // NOP
     cpu.state.set_pc(0x001004);
 
-    let clocks = cpu.step_instruction(&mut bus);
+    let clocks = cpu.step_instruction(&mut bus.cpu_bus());
     assert_eq!(clocks, 4);
     assert_eq!(cpu.state.d_word(1), 0x1234);
     assert!(!cpu.state.is_n());
@@ -877,7 +878,7 @@ fn test_add_sub_ccr() {
     cpu.state.set_prefetch(0x4E71);
     cpu.state.set_pc(0x001004);
 
-    let clocks = cpu.step_instruction(&mut bus);
+    let clocks = cpu.step_instruction(&mut bus.cpu_bus());
     assert_eq!(clocks, 8);
     assert_eq!(cpu.state.d_long(1), 15);
     assert!(!cpu.state.is_c());
@@ -896,14 +897,14 @@ fn test_nop_and_branch() {
     // NOP (0x4E71)
     cpu.state.set_ir(0x4E71);
     cpu.state.set_prefetch(0x6004); // BRA.S +4 at 0x1000
-    let clocks1 = cpu.step_instruction(&mut bus);
+    let clocks1 = cpu.step_instruction(&mut bus.cpu_bus());
     assert_eq!(clocks1, 4);
     // After NOP retires, ir should be the prefetch (BRA.S 0x6004)
     assert_eq!(cpu.state.ir(), 0x6004);
 
     // Execute BRA.S +4 (Opcode: 0x6004)
     // Target = base_pc + 2 + displacement = 0x1000 + 2 + 4 = 0x1006
-    let clocks2 = cpu.step_instruction(&mut bus);
+    let clocks2 = cpu.step_instruction(&mut bus.cpu_bus());
     assert_eq!(clocks2, 10);
     assert_eq!(cpu.state.pc(), 0x001006 + 4); // +4 because target prefetch refill fetched 2 words into IR & prefetch
 }
@@ -919,7 +920,7 @@ fn test_logic_and_shifts() {
     // NOT.W D1 -> D1.W = 0x00FF (Opcode: 0x4641)
     cpu.state.set_ir(0x4641);
     cpu.state.set_prefetch(0x4E71);
-    let clocks1 = cpu.step_instruction(&mut bus);
+    let clocks1 = cpu.step_instruction(&mut bus.cpu_bus());
     assert_eq!(clocks1, 4);
     assert_eq!(cpu.state.d_word(1), 0x00FF);
     assert!(!cpu.state.is_n());
@@ -930,7 +931,7 @@ fn test_logic_and_shifts() {
     cpu.state.set_d_long(1, 0x0000_0003);
     cpu.state.set_ir(0xE541);
     cpu.state.set_prefetch(0x4E71);
-    let clocks2 = cpu.step_instruction(&mut bus);
+    let clocks2 = cpu.step_instruction(&mut bus.cpu_bus());
     assert_eq!(clocks2, 10);
     assert_eq!(cpu.state.d_word(1), 0x000C);
 }
@@ -947,7 +948,7 @@ fn test_bit_manipulation() {
     // BSET D0, D1 -> bit 4 was 0 so Z=1, D1 becomes 0x0010 (Opcode: 0x01C1)
     cpu.state.set_ir(0x01C1);
     cpu.state.set_prefetch(0x4E71);
-    let clocks1 = cpu.step_instruction(&mut bus);
+    let clocks1 = cpu.step_instruction(&mut bus.cpu_bus());
     assert_eq!(clocks1, 6); // Register bit 4 uses a two-clock internal tail.
     assert!(cpu.state.is_z()); // bit 4 was 0, so Z=1
     assert_eq!(cpu.state.d_long(1), 0x0000_0010);
@@ -956,7 +957,7 @@ fn test_bit_manipulation() {
     cpu.state.micro_mut().reset();
     cpu.state.set_ir(0x01C1);
     cpu.state.set_prefetch(0x4E71);
-    let clocks2 = cpu.step_instruction(&mut bus);
+    let clocks2 = cpu.step_instruction(&mut bus.cpu_bus());
     assert_eq!(clocks2, 6);
     assert!(!cpu.state.is_z()); // bit 4 was 1, so Z=0
     assert_eq!(cpu.state.d_long(1), 0x0000_0010);

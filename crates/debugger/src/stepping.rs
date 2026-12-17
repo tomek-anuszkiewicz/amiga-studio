@@ -49,7 +49,7 @@ impl Debugger {
             cpu.state.clone(),
         );
 
-        let clocks = cpu.step_instruction(bus);
+        let clocks = cpu.step_instruction(&mut bus.cpu_bus());
         self.current_cck = self
             .current_cck
             .wrapping_add((clocks as u64) / u64::from(cpu::MicroStep::CCK_CLOCKS));

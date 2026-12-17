@@ -282,7 +282,7 @@ fn test_save_state_deterministic_stepping_roundtrip() {
         .unwrap();
     machine
         .cpu
-        .set_pc_and_prime_prefetch(0x001000, &mut machine.memory_bus.memory);
+        .set_pc_and_prime_prefetch(0x001000, &mut machine.memory_bus.memory.cpu_bus());
 
     // 1. Advance machine by 300 CCKs
     machine.step_cycles(300);

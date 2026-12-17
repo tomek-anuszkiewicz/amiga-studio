@@ -4,11 +4,8 @@ use cpu::Cpu;
 
 #[test]
 fn test_micro_step_predicates_and_work_detection() {
-    fn dummy_bus(
-        _cpu: &mut Cpu,
-        _bus: &mut dyn config::cpu_bus::CpuBus,
-    ) -> config::cpu_bus::BusResult<()> {
-        config::cpu_bus::BusResult::Ready(())
+    fn dummy_bus(_cpu: &mut Cpu, _bus: &mut cpu::CpuBus<'_>) -> memory_bus::BusResult<()> {
+        memory_bus::BusResult::Ready(())
     }
     fn dummy_alu(_state: &mut cpu::CpuState, _src: u8, _dst: u8) {}
 

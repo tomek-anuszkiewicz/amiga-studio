@@ -94,7 +94,7 @@ fn cpu_roundtrip_checks_exact_outputs_guards_state_and_work_counts() -> Result<(
     let fixture = early_exit_fixture(&workload)?;
     let mut cpu = fixture.initial_cpu.clone();
     let mut bus = fixture.initial_bus.memory().clone();
-    cpu.set_pc_and_prime_prefetch(fixture.program_end, &mut bus);
+    cpu.set_pc_and_prime_prefetch(fixture.program_end, &mut bus.cpu_bus());
     cpu.state.set_d_long(0, workload.source.len() as u32);
     cpu.state.set_d_long(1, workload.packets.len() as u32);
     cpu.state.set_d_long(2, u32::from(workload.checksum));

@@ -2,9 +2,10 @@
 
 mod common;
 
-use common::{Access, RecordingBus};
-use config::cpu_bus::BusResult;
+use common::RecordingBus;
 use cpu::{Cpu, MicroStep};
+use memory_bus::test_support::Access;
+use memory_bus::BusResult;
 use memory_bus::MemoryState;
 
 #[test]
@@ -26,13 +27,13 @@ fn test_clocks_remaining_micro_stepping() {
     let initial_cycles = cpu.cycle_counter();
 
     // 1st CCK step: consumes 2 clocks, 2 remaining
-    let finished1 = cpu.step_cck(&mut bus);
+    let finished1 = cpu.step_cck(&mut bus.cpu_bus());
     assert!(!finished1);
     assert_eq!(cpu.state.micro().clocks_remaining, 2);
     assert_eq!(cpu.cycle_counter(), initial_cycles + 2);
 
     // 2nd CCK step: consumes 2 clocks, completes step
-    let finished2 = cpu.step_cck(&mut bus);
+    let finished2 = cpu.step_cck(&mut bus.cpu_bus());
     assert!(finished2);
     assert_eq!(cpu.state.micro().clocks_remaining, 0);
     assert_eq!(cpu.cycle_counter(), initial_cycles + 4);
@@ -57,13 +58,13 @@ fn test_cycle_counter_monotonic_accumulation() {
     cpu.state.set_pc(0x1004);
 
     // Step first NOP: should take 4 CPU clocks (2 CCK steps)
-    let clocks1 = cpu.step_instruction(&mut bus);
+    let clocks1 = cpu.step_instruction(&mut bus.cpu_bus());
     assert_eq!(clocks1, 4);
     assert_eq!(cpu.state.cycle_counter(), 4);
     assert_eq!(cpu.cycle_counter(), 4);
 
     // Step second NOP: returns 4 clocks, cycle_counter accumulates to 8
-    let clocks2 = cpu.step_instruction(&mut bus);
+    let clocks2 = cpu.step_instruction(&mut bus.cpu_bus());
     assert_eq!(clocks2, 4);
     assert_eq!(cpu.state.cycle_counter(), 8);
     assert_eq!(cpu.cycle_counter(), 8);
@@ -96,7 +97,7 @@ fn transfer_cpu() -> Cpu {
     cpu
 }
 
-type Handler = fn(&mut Cpu, &mut dyn config::cpu_bus::CpuBus) -> BusResult<()>;
+type Handler = fn(&mut Cpu, &mut cpu::CpuBus<'_>) -> BusResult<()>;
 type Latch = fn(&Cpu) -> u32;
 
 #[test]
@@ -329,13 +330,13 @@ fn test_read_handlers_retain_latches_until_ready() {
             let mut bus = RecordingBus::new(memory, vec![(access, refusals)]);
             let before = cpu.state.clone();
             for _ in 0..refusals {
-                assert_eq!(handler(&mut cpu, &mut bus), BusResult::WaitState);
+                assert_eq!(handler(&mut cpu, &mut bus.cpu_bus()), BusResult::WaitState);
                 assert_eq!(
                     cpu.state, before,
                     "refused read changed CPU state: {access:?}"
                 );
             }
-            assert_eq!(handler(&mut cpu, &mut bus), BusResult::Ready(()));
+            assert_eq!(handler(&mut cpu, &mut bus.cpu_bus()), BusResult::Ready(()));
             assert_eq!(latch(&cpu), expected, "wrong ready latch: {access:?}");
             bus.assert_complete();
         }
@@ -466,14 +467,14 @@ fn test_write_handlers_commit_once_after_release() {
             let mut bus = RecordingBus::new(memory, vec![(access, refusals)]);
             let before = cpu.state.clone();
             for _ in 0..refusals {
-                assert_eq!(handler(&mut cpu, &mut bus), BusResult::WaitState);
+                assert_eq!(handler(&mut cpu, &mut bus.cpu_bus()), BusResult::WaitState);
                 assert_eq!(
                     cpu.state, before,
                     "refused write changed CPU state: {access:?}"
                 );
                 assert_eq!(bus.memory.read_word_debug(addr & !1), 0xDEAD);
             }
-            assert_eq!(handler(&mut cpu, &mut bus), BusResult::Ready(()));
+            assert_eq!(handler(&mut cpu, &mut bus.cpu_bus()), BusResult::Ready(()));
             match access {
                 Access::WriteWord(_, data) => assert_eq!(bus.memory.read_word_debug(addr), data),
                 Access::WriteByte(_, data) => {
@@ -513,23 +514,26 @@ fn test_engine_read_and_write_phases_with_repeated_waits() {
             let mut bus = RecordingBus::new(memory, vec![(access, refusals)]);
             if !is_read {
                 bus.memory.chip_ram_blocked = true;
-                assert!(!cpu.step_cck(&mut bus));
+                assert!(!cpu.step_cck(&mut bus.cpu_bus()));
                 assert!(bus.attempts.is_empty(), "write CCK1 must leave memory idle");
                 bus.memory.chip_ram_blocked = false;
             }
             for _ in 0..refusals {
-                assert!(!cpu.step_cck(&mut bus));
+                assert!(!cpu.step_cck(&mut bus.cpu_bus()));
                 assert_eq!(cpu.state.micro().micro_step, u16::from(!is_read));
                 assert_eq!(cpu.state.micro().clocks_remaining, 2);
                 assert_eq!(cpu.state.micro().source, 0x1122_3344);
                 assert_eq!(bus.memory.read_word_debug(0x2000), 0xDEAD);
             }
-            let finished = cpu.step_cck(&mut bus);
+            let finished = cpu.step_cck(&mut bus.cpu_bus());
             assert_eq!(finished, !is_read);
             if is_read {
                 assert_eq!(cpu.state.micro().source, 0xDEAD);
                 bus.memory.chip_ram_blocked = true;
-                assert!(cpu.step_cck(&mut bus), "read CCK2 must leave memory idle");
+                assert!(
+                    cpu.step_cck(&mut bus.cpu_bus()),
+                    "read CCK2 must leave memory idle"
+                );
             }
             bus.assert_complete();
             assert_eq!(cpu.cycle_counter(), 4 + 2 * bus.refusals);
@@ -615,10 +619,10 @@ fn test_successful_store_applies_deferred_address_and_pipeline_updates() {
         let mut bus = RecordingBus::new(memory, vec![(access, 3)]);
         for _ in 0..3 {
             let before = cpu.state.clone();
-            assert_eq!(handler(&mut cpu, &mut bus), BusResult::WaitState);
+            assert_eq!(handler(&mut cpu, &mut bus.cpu_bus()), BusResult::WaitState);
             assert_eq!(cpu.state, before);
         }
-        assert_eq!(handler(&mut cpu, &mut bus), BusResult::Ready(()));
+        assert_eq!(handler(&mut cpu, &mut bus.cpu_bus()), BusResult::Ready(()));
         assert_eq!(cpu.state, expected);
         bus.assert_complete();
     }

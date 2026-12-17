@@ -85,7 +85,7 @@ pub fn run_single_test_detail_with_bus(
         // Each CCK advances two CPU clocks before the memory callback executes.
         bus.callback_clock =
             (cpu.cycle_counter().wrapping_sub(start_clocks) as u32).wrapping_add(2);
-        let completed = cpu.step_cck(bus);
+        let completed = cpu.step_cck(&mut bus.cpu_bus());
         let elapsed = cpu.cycle_counter().wrapping_sub(start_clocks) as u32;
         if completed
             || cpu.state.is_halted()

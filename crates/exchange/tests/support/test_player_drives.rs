@@ -27,8 +27,8 @@ use crate::host_runtime::{Frontend, Lifecycle, Startup, Wake};
 use crate::media::StartupDisk;
 use crate::test_support::indexed_sector_write;
 use crate::video::VideoExchange;
-use config::cpu_bus::{BusResult, CpuBus};
 use debugger::DebuggerSession;
+use machine_loop::BusResult;
 use std::{fs, path::Path};
 
 fn rom() -> Vec<u8> {
@@ -85,7 +85,13 @@ fn tracks_match_adf(drive: &machine_loop::floppy::FloppyDrive, bytes: &[u8]) -> 
 
 fn cia_write(session: &mut DebuggerSession, address: u32, value: u8) {
     for _ in 0..12 {
-        if session.machine.memory_bus.write_byte(address, value) == BusResult::Ready(()) {
+        if session
+            .machine
+            .memory_bus
+            .cpu_bus()
+            .write_byte(address, value)
+            == BusResult::Ready(())
+        {
             session.machine.step_cck();
             return;
         }

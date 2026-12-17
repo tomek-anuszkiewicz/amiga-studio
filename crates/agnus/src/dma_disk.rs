@@ -32,7 +32,7 @@ impl Agnus {
                 .is_some_and(|slot| self.disk_dma_requests[slot])
     }
 
-    pub(super) fn grant_disk_word(&mut self, ram: &mut impl config::chip_ram::ChipRamAccess) {
+    pub(super) fn grant_disk_word(&mut self, ram: &mut config::chip_ram::ChipRamBus<'_>) {
         let Some(slot) = self.disk_slot() else {
             return;
         };

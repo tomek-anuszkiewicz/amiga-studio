@@ -335,7 +335,7 @@ impl MachineOwner {
                     EditRegister::PC => {
                         machine.cpu.set_pc_and_prime_prefetch(
                             value & machine_loop::memory_bus::MASK_PHYSICAL_ADDRESS,
-                            &mut machine.memory_bus.memory,
+                            &mut machine.memory_bus.memory.cpu_bus(),
                         );
                         self.studio_control().invalidate_instruction_tracking();
                     }

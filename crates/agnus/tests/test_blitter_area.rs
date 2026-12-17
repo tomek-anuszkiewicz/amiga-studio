@@ -21,7 +21,7 @@ fn configured(control: u16) -> Blitter {
 
 fn finish(b: &mut Blitter, ram: &mut TestChipRam) {
     for _ in 0..256 {
-        b.step_cck(ram, true);
+        b.step_cck(&mut ram.port(), true);
         if !b.is_busy {
             return;
         }
@@ -231,16 +231,16 @@ fn denied_grants_and_dma_disable_preserve_the_pending_operation() {
     let mut ram = TestChipRam::from(vec![0; 16]);
     put(&mut ram, 0, 0x1234);
     b.trigger_blit(0x0041);
-    b.step_cck(&mut ram, false); // Internal startup.
+    b.step_cck(&mut ram.port(), false); // Internal startup.
     assert!(b.wants_bus());
     let waiting = b.clone();
-    b.step_cck(&mut ram, false);
+    b.step_cck(&mut ram.port(), false);
     assert_eq!(b, waiting);
     for _ in 0..8 {
         if b.current_phase() == BlitterPhase::WriteD {
             break;
         }
-        b.step_cck(&mut ram, true);
+        b.step_cck(&mut ram.port(), true);
     }
     assert_eq!(b.current_phase(), BlitterPhase::WriteD);
     assert_eq!(get(&ram, 8), 0);
@@ -248,16 +248,16 @@ fn denied_grants_and_dma_disable_preserve_the_pending_operation() {
     assert!(!b.poll_blit_irq());
     b.set_dma_enabled(false);
     let paused = b.clone();
-    b.step_cck(&mut ram, true);
+    b.step_cck(&mut ram.port(), true);
     assert_eq!(b, paused);
     b.set_dma_enabled(true);
-    b.step_cck(&mut ram, false);
+    b.step_cck(&mut ram.port(), false);
     assert_eq!(get(&ram, 8), 0);
-    b.step_cck(&mut ram, true);
+    b.step_cck(&mut ram.port(), true);
     assert_eq!(get(&ram, 8), 0x1234);
     assert!(!b.is_busy);
     assert!(b.poll_blit_irq());
-    b.step_cck(&mut ram, true);
+    b.step_cck(&mut ram.port(), true);
     assert!(!b.poll_blit_irq());
     b.trigger_blit(0);
     assert_eq!((b.total_cols, b.total_rows), (64, 1024));
@@ -276,7 +276,7 @@ fn zero_encoded_area_size_completes_all_65536_destination_words() {
     let mut transfers = 0;
     for _ in 0..300_000 {
         let writes = blitter.current_phase() == BlitterPhase::WriteD;
-        blitter.step_cck(&mut ram, true);
+        blitter.step_cck(&mut ram.port(), true);
         transfers += usize::from(writes);
         if !blitter.is_busy {
             break;
@@ -302,7 +302,7 @@ fn area_source_pointer_wraps_within_512k_chip_ram() {
     blitter.set_dma_enabled(true);
     blitter.trigger_blit((1 << 6) | 2);
     for _ in 0..16 {
-        blitter.step_cck(&mut chip_ram, true);
+        blitter.step_cck(&mut chip_ram.port(), true);
     }
 
     assert!(!blitter.is_busy);

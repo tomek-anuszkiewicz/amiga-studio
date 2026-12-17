@@ -1,6 +1,6 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
-use config::cpu_bus::BusResult;
+use memory_bus::BusResult;
 use memory_bus::{BankKind, MemoryState};
 
 #[test]
@@ -85,10 +85,10 @@ fn test_bank_handler_direct_method_pointer_dispatch() {
     let chip_handler = bus.bank_handler(0x00);
     assert_eq!(
         (chip_handler.write_byte)(&mut bus, 0x000100, 0x42),
-        config::cpu_bus::BusResult::Ready(())
+        memory_bus::BusResult::Ready(())
     );
     let val = (chip_handler.read_byte)(&mut bus, 0x000100);
-    assert_eq!(val, config::cpu_bus::BusResult::Ready(0x42));
+    assert_eq!(val, memory_bus::BusResult::Ready(0x42));
 
     // Verify through normal bus read
     assert_eq!(bus.read_byte_debug(0x000100), 0x42);

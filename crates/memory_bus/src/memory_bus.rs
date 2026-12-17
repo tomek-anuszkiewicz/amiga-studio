@@ -2,25 +2,29 @@
 
 use agnus::Agnus;
 use cia::Cia;
-use config::cpu_bus::{BusResult, CpuBus};
 use denise::Denise;
 use paula::Paula;
 
 mod banks;
 mod chip_access;
 mod cia_registers;
+mod cpu_bus;
 mod custom_registers;
 mod memory_state;
 mod presets;
 mod storage_banks;
+#[cfg(feature = "cpu-test-support")]
+#[path = "../test_support/mod.rs"]
+pub mod test_support;
 
 pub use banks::{MemoryBank, MemoryBanks};
-pub use chip_access::ChipRam;
+pub use config::chip_ram::ChipRamBus;
 pub use config::cpu_bus::{MASK_PHYSICAL_ADDRESS, MASK_WORD_ADDRESS};
 pub use config::{
     A500Config, A500Preset, ChipRamSize, FastRamSize, RtcModel, SlowRamSize, VideoStandard,
     OPEN_BUS_BYTE, OPEN_BUS_WORD,
 };
+pub use cpu_bus::{BusResult, CpuBus};
 pub use memory_state::{
     validate_kickstart_size, KickstartBytes, KickstartSizeError, MemoryState, CHIP_RAM_SIZE_512K,
     DEFAULT_BOOT_SSP, KICKSTART_ROM_SIZE, MAX_FAST_RAM_SIZE, SLOW_RAM_SIZE,
@@ -76,8 +80,13 @@ impl MachineBus {
         self.memory = memory;
     }
 
+    /// Borrows the CPU-facing port for the live board.
+    pub fn cpu_bus(&mut self) -> CpuBus<'_> {
+        CpuBus::machine(self)
+    }
+
     /// Lends the Chip RAM bytes to DMA without CPU address decoding.
-    pub fn chip_ram_for_dma(&mut self) -> ChipRam<'_> {
+    pub fn chip_ram_for_dma(&mut self) -> ChipRamBus<'_> {
         self.memory.chip_ram_for_dma()
     }
 
@@ -88,50 +97,6 @@ impl MachineBus {
     pub const RTC_END: u32 = 0xDC003F;
 
     const BIT_CIAA_PA_OVL: u8 = 0x01;
-}
-
-impl CpuBus for MachineBus {
-    fn read_byte(&mut self, address: u32) -> BusResult<u8> {
-        let address = address & MASK_PHYSICAL_ADDRESS;
-        let (result, shared_wait) = (self.banks[(address >> 16) as usize].read_byte)(self, address);
-        self.agnus.dma.receive_cpu_bus_wait(shared_wait);
-        result
-    }
-
-    fn read_word(&mut self, address: u32) -> BusResult<u16> {
-        let address = address & MASK_PHYSICAL_ADDRESS;
-        let (result, shared_wait) = (self.banks[(address >> 16) as usize].read_word)(self, address);
-        self.agnus.dma.receive_cpu_bus_wait(shared_wait);
-        result
-    }
-
-    fn write_byte(&mut self, address: u32, value: u8) -> BusResult<()> {
-        let address = address & MASK_PHYSICAL_ADDRESS;
-        let (result, shared_wait) =
-            (self.banks[(address >> 16) as usize].write_byte)(self, address, value);
-        self.agnus.dma.receive_cpu_bus_wait(shared_wait);
-        result
-    }
-
-    fn write_tas_byte(&mut self, address: u32, value: u8) -> BusResult<()> {
-        let address = address & MASK_PHYSICAL_ADDRESS;
-        let (result, shared_wait) =
-            (self.banks[(address >> 16) as usize].write_tas_byte)(self, address, value);
-        self.agnus.dma.receive_cpu_bus_wait(shared_wait);
-        result
-    }
-
-    fn write_word(&mut self, address: u32, value: u16) -> BusResult<()> {
-        let address = address & MASK_PHYSICAL_ADDRESS;
-        let (result, shared_wait) =
-            (self.banks[(address >> 16) as usize].write_word)(self, address, value);
-        self.agnus.dma.receive_cpu_bus_wait(shared_wait);
-        result
-    }
-
-    fn read_word_untimed(&self, address: u32) -> u16 {
-        self.read_word_debug(address)
-    }
 }
 
 impl MachineBus {

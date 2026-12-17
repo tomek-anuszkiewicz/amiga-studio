@@ -462,7 +462,7 @@ fn test_cpu_reset_instruction_external_propagation() {
     // Prime CPU execution at $001000 in supervisor mode
     machine
         .cpu
-        .set_pc_and_prime_prefetch(0x001000, &mut machine.memory_bus.memory);
+        .set_pc_and_prime_prefetch(0x001000, &mut machine.memory_bus.memory.cpu_bus());
     machine.cpu.state.set_sr(0x2700);
 
     // Observe the CPU output through production machine coordination.
@@ -576,7 +576,7 @@ fn test_cpu_reset_instruction_privilege_violation() {
     machine.cpu.state.set_sr(0x0000); // User mode
     machine
         .cpu
-        .set_pc_and_prime_prefetch(0x001000, &mut machine.memory_bus.memory);
+        .set_pc_and_prime_prefetch(0x001000, &mut machine.memory_bus.memory.cpu_bus());
 
     // Step instruction: traps to Vector 8
     retire(&mut machine, 0x2600);

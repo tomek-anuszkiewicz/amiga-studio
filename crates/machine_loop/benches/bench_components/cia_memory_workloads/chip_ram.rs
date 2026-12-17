@@ -1,6 +1,6 @@
 use super::super::measurement::{measure, Options, Report, Workload};
 use super::{extend_digest, RamImage, DIGEST_START};
-use config::chip_ram::ChipRamAccess;
+
 use memory_bus::{A500Config, MemoryState, VideoStandard};
 use serde_json::{json, Value};
 
@@ -46,12 +46,12 @@ fn transfer(
         read_digest: DIGEST_START,
     };
     for &(address, value) in words {
-        memory.chip_ram_for_dma().write_chip_word(address, value);
+        memory.write_chip_word_debug(address, value);
         work.writes += 1;
         observe(memory, work.reads + work.writes, address, value)?;
     }
     for &(address, _) in words {
-        let value = memory.chip_ram_for_dma().read_chip_word(address);
+        let value = memory.read_chip_word_debug(address);
         work.reads += 1;
         work.read_digest = extend_digest(work.read_digest, value);
         observe(memory, work.reads + work.writes, address, value)?;

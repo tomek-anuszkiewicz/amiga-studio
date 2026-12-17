@@ -7,9 +7,9 @@ use crate::commands::{HostCommand, HostRequest, HostValue, RestoreMedia, StudioC
 use crate::machine_config::{DeviceKind, MachineConfig};
 use crate::media::{MachineSetup, PreparedDisk, PreparedTrack};
 use crate::save_metadata::SaveAssociation;
-use config::cpu_bus::{BusResult, CpuBus};
 use config::VideoStandard;
 use debugger::DebuggerSession;
+use machine_loop::BusResult;
 use save_state::RestoreSources;
 
 #[path = "../../../save_state/tests/support/sector_disk.rs"]
@@ -43,7 +43,13 @@ fn rom() -> Vec<u8> {
 
 fn cia_write(session: &mut DebuggerSession, address: u32, value: u8) {
     for _ in 0..12 {
-        if session.machine.memory_bus.write_byte(address, value) == BusResult::Ready(()) {
+        if session
+            .machine
+            .memory_bus
+            .cpu_bus()
+            .write_byte(address, value)
+            == BusResult::Ready(())
+        {
             session.machine.step_cck();
             return;
         }

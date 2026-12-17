@@ -1,7 +1,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use config::{custom_reg, A500Config, VideoStandard};
-use machine_loop::{A500Machine, A500State, CpuBus};
+use machine_loop::{A500Machine, A500State};
 
 fn idle_machine() -> A500Machine {
     let mut machine = A500Machine::new(A500Config::bare_512k(VideoStandard::Pal));
@@ -171,10 +171,12 @@ fn shared_queue_overflow_is_fatal_before_either_recipient_changes() {
                     if byte {
                         machine
                             .memory_bus
+                            .cpu_bus()
                             .write_byte(0xdff000 + u32::from(offset), 0x82);
                     } else {
                         machine
                             .memory_bus
+                            .cpu_bus()
                             .write_word(0xdff000 + u32::from(offset), 0x8200);
                     }
                 }))

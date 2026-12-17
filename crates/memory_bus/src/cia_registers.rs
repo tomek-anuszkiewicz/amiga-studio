@@ -1,8 +1,8 @@
 //! Gary CIA selection, atomic synchronized acceptance, and committed OVL routing.
 
+use crate::BusResult;
 use crate::MachineBus;
 use config::address_map::{CIA_BANK_FIRST, CIA_BANK_LAST};
-use config::cpu_bus::BusResult;
 use config::{cia_reg, OPEN_BUS_BYTE};
 
 /// Full canonical identities for the two independently selected receivers.

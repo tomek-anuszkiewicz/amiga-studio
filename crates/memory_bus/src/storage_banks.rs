@@ -3,8 +3,8 @@
 //! Dispatches memory banks using a 256-entry table
 //! of direct function pointers to bank read/write handler methods.
 
+use crate::BusResult;
 use crate::MemoryState;
-use config::cpu_bus::BusResult;
 use config::{OPEN_BUS_BYTE, OPEN_BUS_WORD};
 
 const FAST_RAM_BASE: u32 = 0x200000;

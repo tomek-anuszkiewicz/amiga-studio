@@ -8,7 +8,7 @@ mod common;
 
 use common::MachineHarness;
 use config::A500Preset;
-use machine_loop::{BusResult, CpuBus};
+use machine_loop::BusResult;
 
 fn check_tas_memory_region(base: u32, suppress_write: bool) {
     let mut failures = Vec::new();
@@ -24,7 +24,11 @@ fn check_tas_memory_region(base: u32, suppress_write: bool) {
                     let mut written = false;
                     for _ in 0..16 {
                         harness.machine.step_subsystems_cck();
-                        if harness.machine.memory_bus.write_byte(address, value)
+                        if harness
+                            .machine
+                            .memory_bus
+                            .cpu_bus()
+                            .write_byte(address, value)
                             == BusResult::Ready(())
                         {
                             written = true;
@@ -97,7 +101,11 @@ fn test_tas_platform_write_obeys_waits_without_affecting_ordinary_stores() {
         let fast = addr >= 0x200000 && addr < 0x600000;
         for _ in 0..3 {
             assert_eq!(
-                harness.machine.memory_bus.write_tas_byte(addr, 0xb5),
+                harness
+                    .machine
+                    .memory_bus
+                    .cpu_bus()
+                    .write_tas_byte(addr, 0xb5),
                 if fast {
                     BusResult::Ready(())
                 } else {
@@ -111,7 +119,11 @@ fn test_tas_platform_write_obeys_waits_without_affecting_ordinary_stores() {
         }
         harness.machine.memory_bus.memory.chip_ram_blocked = false;
         assert_eq!(
-            harness.machine.memory_bus.write_tas_byte(addr, 0xb5),
+            harness
+                .machine
+                .memory_bus
+                .cpu_bus()
+                .write_tas_byte(addr, 0xb5),
             BusResult::Ready(())
         );
         assert_eq!(
@@ -119,7 +131,7 @@ fn test_tas_platform_write_obeys_waits_without_affecting_ordinary_stores() {
             if fast { 0xb5 } else { 0x35 }
         );
         assert_eq!(
-            harness.machine.memory_bus.write_byte(addr, 0x42),
+            harness.machine.memory_bus.cpu_bus().write_byte(addr, 0x42),
             BusResult::Ready(())
         );
         assert_eq!(

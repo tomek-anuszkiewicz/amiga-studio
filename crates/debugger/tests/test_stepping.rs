@@ -20,7 +20,7 @@ fn test_debugger_stepping_and_breakpoints() {
     bus.write_word_debug(0x1000, 0x4E71);
     bus.write_word_debug(0x1002, 0x4E71);
     bus.write_word_debug(0x1004, 0x4E71);
-    cpu.set_pc_and_prime_prefetch(0x1000, &mut bus);
+    cpu.set_pc_and_prime_prefetch(0x1000, &mut bus.cpu_bus());
 
     // Breakpoint at $1004
     dbg.breakpoints.add_pc_breakpoint(0x1004);
@@ -44,7 +44,7 @@ fn test_debugger_trace_buffer_and_breakpoints() {
     bus.write_word_debug(0x001002, 0x4E71);
     bus.write_word_debug(0x001004, 0x4E71);
 
-    cpu.set_pc_and_prime_prefetch(0x001000, &mut bus);
+    cpu.set_pc_and_prime_prefetch(0x001000, &mut bus.cpu_bus());
 
     // Set breakpoint at $001004
     dbg.breakpoints.add_pc_breakpoint(0x001004);

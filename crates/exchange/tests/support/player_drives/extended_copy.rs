@@ -12,10 +12,10 @@ use super::{
 #[cfg(any(unix, windows))]
 use super::{owner_with_latched_motors, ADF_BYTES};
 use crate::commands::{HostCommand, HostValue, StudioCommand, StudioValue};
-use config::cpu_bus::{BusResult, CpuBus};
 use config::custom_reg::{agnus, paula};
 use debugger::DebuggerSession;
 use machine_loop::floppy as drive;
+use machine_loop::BusResult;
 use std::{
     fs,
     path::Path,
@@ -801,6 +801,7 @@ fn cia_selection_routes_short_chip_ram_writes_to_each_drive() {
         for _ in 0..12 {
             let result = machine
                 .memory_bus
+                .cpu_bus()
                 .write_byte(0xbfd100, select_level(drive, 0));
             machine.step_cck();
             if result == BusResult::Ready(()) {

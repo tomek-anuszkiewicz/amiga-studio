@@ -3,9 +3,9 @@
 //! Chip RAM -> Agnus DMA -> Paula -> BLEP -> frame drains -> WAV -> spectrum.
 //! The oracle uses circuit transfer functions, never the runtime BLEP tables.
 
-use config::cpu_bus::BusResult;
 use config::{A500Config, VideoStandard};
 use machine_loop::A500Machine;
+use machine_loop::BusResult;
 use paula::audio::StereoSample;
 use serde::Serialize;
 use std::{f64::consts::TAU, fs, path::Path};

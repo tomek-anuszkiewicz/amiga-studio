@@ -8,11 +8,14 @@ license.workspace = true
 path = "src/agnus.rs"
 
 [features]
-final = []
+final = ["config/final"]
 
 [dependencies]
 config = { workspace = true }
 serde = { workspace = true, features = ["derive"] }
+
+[dev-dependencies]
+config = { workspace = true, features = ["dma-test-support"] }
 
 [[bench]]
 name = "bench_agnus"

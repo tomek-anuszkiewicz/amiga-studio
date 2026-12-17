@@ -1,8 +1,8 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
-use config::cpu_bus::{BusResult, CpuBus};
 use config::A500Config;
 use machine_loop::A500Machine;
+use machine_loop::BusResult;
 
 #[test]
 fn test_fixed_dma_slot_cpu_wait_states() {
@@ -271,7 +271,10 @@ fn test_cpu_three_cycle_starvation_yield_integration() {
     for i in 1..=3 {
         machine.step_subsystems_cck();
         assert!(machine.memory_bus.memory.chip_ram_blocked);
-        assert_eq!(machine.memory_bus.read_word(0x001000), BusResult::WaitState);
+        assert_eq!(
+            machine.memory_bus.cpu_bus().read_word(0x001000),
+            BusResult::WaitState
+        );
         assert_eq!(machine.memory_bus.agnus.dma.cpu_starvation_counter, i);
     }
 
@@ -281,7 +284,7 @@ fn test_cpu_three_cycle_starvation_yield_integration() {
     assert!(!machine.memory_bus.memory.chip_ram_blocked);
     assert_eq!(machine.memory_bus.agnus.dma.cpu_starvation_counter, 0);
     assert!(matches!(
-        machine.memory_bus.read_word(0x001000),
+        machine.memory_bus.cpu_bus().read_word(0x001000),
         BusResult::Ready(_)
     ));
 }
@@ -305,7 +308,7 @@ fn blitter_does_not_yield_for_stopped_cpu_or_private_memory_traffic() {
         machine.step_cck();
         assert!(machine.memory_bus.memory.chip_ram_blocked);
         assert!(matches!(
-            machine.memory_bus.read_word(0x200000),
+            machine.memory_bus.cpu_bus().read_word(0x200000),
             BusResult::Ready(_)
         ));
         assert!(!machine.memory_bus.agnus.dma.cpu_request_pending);

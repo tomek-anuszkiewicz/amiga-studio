@@ -2,7 +2,8 @@
 
 use crate::presets;
 use crate::storage_banks::{self, StorageBank};
-use config::cpu_bus::{BusResult, CpuBus, MASK_PHYSICAL_ADDRESS};
+use crate::BusResult;
+use config::cpu_bus::MASK_PHYSICAL_ADDRESS;
 use config::{A500Config, ChipRamSize, FastRamSize, SlowRamSize};
 use serde::{Deserialize, Serialize};
 
@@ -197,6 +198,11 @@ impl MemoryState {
         }
     }
 
+    /// Borrows a CPU port for this detached memory image.
+    pub fn cpu_bus(&mut self) -> crate::CpuBus<'_> {
+        crate::CpuBus::from_memory(self)
+    }
+
     /// Reads an 8-bit byte from the 24-bit physical address space, delegating directly to the bank handler.
     pub fn read_byte(&mut self, addr: u32) -> BusResult<u8> {
         (self.bank_handler(((addr >> 16) & 0xFF) as usize).read_byte)(self, addr)
@@ -292,27 +298,5 @@ impl MemoryState {
     pub fn reset_warm(&mut self) {
         self.chip_ram_blocked = false;
         self.map_kickstart_to_low_memory();
-    }
-}
-
-impl CpuBus for MemoryState {
-    fn read_byte(&mut self, addr: u32) -> BusResult<u8> {
-        MemoryState::read_byte(self, addr)
-    }
-
-    fn read_word(&mut self, addr: u32) -> BusResult<u16> {
-        MemoryState::read_word(self, addr)
-    }
-
-    fn write_byte(&mut self, addr: u32, val: u8) -> BusResult<()> {
-        MemoryState::write_byte(self, addr, val)
-    }
-
-    fn write_word(&mut self, addr: u32, val: u16) -> BusResult<()> {
-        MemoryState::write_word(self, addr, val)
-    }
-
-    fn read_word_untimed(&self, addr: u32) -> u16 {
-        MemoryState::read_word_debug(self, addr)
     }
 }

@@ -73,7 +73,7 @@ when it is an input. A high OVL level selects Kickstart ROM, and a low level
 selects Chip RAM.
 
 Switching handlers leaves the contents of Chip RAM intact. Agnus bypasses
-the CPU overlay for direct DMA reads and writes through the `ChipRamAccess` word methods.
+the CPU overlay for direct DMA reads and writes through the `ChipRamBus` word methods.
 
 `reset()` clears installed Chip, Slow, and Fast RAM to zero, clears
 `chip_ram_blocked`, and restores the overlay. `reset_warm()` preserves RAM,
@@ -85,7 +85,7 @@ so the emulator can start headless.
 ## Runtime access admission
 
 Agnus and its Copper, Blitter, bitplane, sprite, audio and disk engines use
-`ChipRamAccess` to transfer words. The machine lends a view of the Chip RAM
+`ChipRamBus` to transfer words. The machine lends a view of the Chip RAM
 allocation for the CCK. The view exposes word transfers and carries no
 motherboard routing or CPU state.
 CPU Chip RAM handlers access the same storage once the contention flag

@@ -1,5 +1,5 @@
 use agnus::dma::DmaChannel;
-use config::chip_ram::ChipRamAccess;
+
 use machine_loop::A500Machine;
 use memory_bus::{A500Config, VideoStandard};
 use paula::Paula;
@@ -325,10 +325,11 @@ pub(super) fn disk(options: &Options, to_disk: bool) -> Result<Report, String> {
                 // The copy preserves the final CCK's admission state. A
                 // transfer on the empty grant would leave no access here.
                 let mut ram = machine.memory_bus.memory.clone();
-                require(
-                    ram.chip_ram_for_dma().read_chip_word(DISK_BASE + 6) == DISK_GUARD,
-                    || String::from("The empty slot changed the next word"),
-                )?;
+                let mut dma = ram.chip_ram_for_dma();
+                dma.report_dma_grant(true);
+                require(dma.read_chip_word(DISK_BASE + 6) == DISK_GUARD, || {
+                    String::from("The empty slot changed the next word")
+                })?;
             }
             Ok(json!({"units": count, "ccks": ccks, "empty_slots": usize::from(*empty)}))
         },

@@ -22,7 +22,7 @@ execution classes are outside its scope.
 
 The [machine loop](Machine%20Loop.md) owns the CPU and advances it in Color Clock
 (CCK) steps. The CPU requests each access through an external
-[CpuBus](../../../crates/config/src/cpu_bus.rs). [MachineBus](MemoryBus.md)
+[CpuBus](../../../crates/memory_bus/src/cpu_bus.rs). [MachineBus](MemoryBus.md)
 routes the requests to RAM, ROM and devices.
 [Agnus](Agnus.md) arbitrates Chip RAM access for DMA, while
 [Paula's interrupt controller](Interrupts.md) supplies the CPU interrupt level.

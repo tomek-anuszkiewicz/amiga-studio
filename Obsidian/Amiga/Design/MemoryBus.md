@@ -14,7 +14,7 @@ tracked_paths:
 # MachineBus
 
 The M68000 requests a read or write through the address-bus interface
-([`CpuBus`](../../../crates/config/src/cpu_bus.rs)).
+([`CpuBus`](../../../crates/memory_bus/src/cpu_bus.rs)).
 The motherboard router ([`MachineBus`](../../../crates/memory_bus/src/memory_bus.rs))
 uses a single table of handlers for RAM, ROM, custom registers, the CIAs
 and the RTC.
@@ -22,14 +22,14 @@ and the RTC.
 The [machine](../../../crates/machine_loop/src/machine_loop.rs) owns the CPU
 and `MachineBus` as separate fields. The bus owns its bank table, RAM and ROM
 buffers, Agnus, Denise, Paula, the CIAs, and the RTC. The CPU borrows the bus
-through `CpuBus`. Agnus borrows only the Chip RAM buffer through `ChipRamAccess`.
+through the `CpuBus` port. Agnus receives a `ChipRamBus` over the shared RAM
+buffer. The machine loop borrows that port separately from Agnus and Paula.
 
 The bus interface tells the CPU whether an access completed or
 must wait. These outcomes are `BusResult::Ready(value)` and
-`BusResult::WaitState` in `CpuBus`. `MemoryState` implements the same
-interface so it can also serve direct accesses or test workloads.
-During normal emulator execution,
-`A500Machine::step_cck()` supplies `MachineBus`. The CPU handles instruction
+`BusResult::WaitState`. A detached `MemoryState` lends the same type of CPU port
+for debugger and benchmark workloads. During normal emulation,
+`A500Machine::step_cck()` borrows its port from `MachineBus`. The CPU handles instruction
 sequencing and address errors. The router only dispatches accesses. The
 machine loop advances time.
 
@@ -366,7 +366,7 @@ fixtures inject bytes through `MemoryState::write_bytes_debug()`.
 - [`memory_bus.rs`](../../../crates/memory_bus/src/memory_bus.rs): Defines the live address router, RTC access, debug memory methods, and TAS handling.
 - [`custom_registers.rs`](../../../crates/memory_bus/src/custom_registers.rs): Routes live and debug custom-register reads and queued writes, including transfers shared by multiple chips.
 - [`cia_registers.rs`](../../../crates/memory_bus/src/cia_registers.rs): Routes CIA register access and applies committed CIA-A overlay output.
-- [`cpu_bus.rs`](../../../crates/config/src/cpu_bus.rs): Defines the access protocol and ready/wait result consumed by the CPU.
+- [`cpu_bus.rs`](../../../crates/memory_bus/src/cpu_bus.rs): Defines the access protocol and ready/wait result consumed by the CPU.
 - [`memory_state.rs`](../../../crates/memory_bus/src/memory_state.rs): Owns buffers, overlay, contention flag, reset behavior, and the bank-handler entry points.
 - [Physical Memory.md](Physical%20Memory.md): Specifies the installed bank map, storage operations, boot overlay, and direct DMA access used by the router.
 - [`banks.rs`](../../../crates/memory_bus/src/banks.rs) binds live bank operations. [`presets.rs`](../../../crates/memory_bus/src/presets.rs) defines the installed bank ranges.

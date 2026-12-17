@@ -143,7 +143,7 @@ impl Agnus {
     pub(super) fn fetch_sprite_word(
         &mut self,
         sprite: usize,
-        ram: &mut impl config::chip_ram::ChipRamAccess,
+        ram: &mut config::chip_ram::ChipRamBus<'_>,
     ) {
         if self.pending_dma_write.is_some() {
             return;

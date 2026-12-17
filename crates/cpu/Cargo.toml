@@ -8,11 +8,12 @@ license.workspace = true
 path = "src/cpu.rs"
 
 [dependencies]
+memory_bus = { workspace = true }
 config = { workspace = true }
 serde = { workspace = true, features = ["derive"] }
 
 [dev-dependencies]
-memory_bus = { workspace = true }
+memory_bus = { workspace = true, features = ["cpu-test-support"] }
 serde_json = { workspace = true }
 
 [lints]

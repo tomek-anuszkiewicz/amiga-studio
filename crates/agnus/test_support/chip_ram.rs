@@ -1,6 +1,6 @@
 #![allow(dead_code)]
 
-use config::chip_ram::{ChipRamAccess, MASK_OCS_DMA_ADDRESS};
+use config::chip_ram::ChipRamBus;
 
 /// Chip RAM storage for standalone Agnus tests and benchmarks.
 #[derive(Debug, Clone, PartialEq)]
@@ -21,6 +21,12 @@ impl From<Vec<u8>> for TestChipRam {
 }
 
 impl TestChipRam {
+    pub fn port(&mut self) -> ChipRamBus<'_> {
+        let mut port = ChipRamBus::mirrored(&mut self.bytes);
+        port.report_dma_grant(true);
+        port
+    }
+
     pub fn reset_from(&mut self, initial: &Self) {
         self.bytes.copy_from_slice(&initial.bytes);
     }
@@ -35,18 +41,5 @@ impl std::ops::Deref for TestChipRam {
 impl std::ops::DerefMut for TestChipRam {
     fn deref_mut(&mut self) -> &mut [u8] {
         &mut self.bytes
-    }
-}
-
-impl ChipRamAccess for TestChipRam {
-    fn read_chip_word(&mut self, address: u32) -> u16 {
-        let address = address & MASK_OCS_DMA_ADDRESS;
-        let offset = address as usize & (self.bytes.len() - 1);
-        u16::from_be_bytes([self.bytes[offset], self.bytes[offset + 1]])
-    }
-    fn write_chip_word(&mut self, address: u32, value: u16) {
-        let address = address & MASK_OCS_DMA_ADDRESS;
-        let offset = address as usize & (self.bytes.len() - 1);
-        self.bytes[offset..offset + 2].copy_from_slice(&value.to_be_bytes());
     }
 }

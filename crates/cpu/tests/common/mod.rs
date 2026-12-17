@@ -1,118 +1,10 @@
 //! Scripted refusals and transfer observations for ordinary CPU tests.
 #![allow(dead_code)]
 
-use config::cpu_bus::{BusResult, CpuBus};
 use cpu::{Cpu, CpuState};
 use memory_bus::MemoryState;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Access {
-    ReadByte(u32),
-    ReadWord(u32),
-    WriteByte(u32, u8),
-    WriteWord(u32, u16),
-}
-
-#[derive(Debug)]
-pub struct Attempt {
-    pub access: Access,
-    pub ready: bool,
-}
-
-pub struct RecordingBus {
-    pub memory: MemoryState,
-    pub attempts: Vec<Attempt>,
-    pub refusals: u64,
-    script: Vec<(Access, usize)>,
-    completed: usize,
-    remaining: usize,
-}
-
-impl RecordingBus {
-    pub fn new(memory: MemoryState, script: Vec<(Access, usize)>) -> Self {
-        let remaining = script.first().map_or(0, |entry| entry.1);
-        Self {
-            memory,
-            attempts: Vec::new(),
-            refusals: 0,
-            script,
-            completed: 0,
-            remaining,
-        }
-    }
-
-    fn accept(&mut self, access: Access) -> bool {
-        let expected = self
-            .script
-            .get(self.completed)
-            .expect("unexpected bus access");
-        assert_eq!(access, expected.0, "transfer identity/order changed");
-        let ready = self.remaining == 0;
-        self.attempts.push(Attempt { access, ready });
-        if ready {
-            self.completed += 1;
-            self.remaining = self.script.get(self.completed).map_or(0, |entry| entry.1);
-        } else {
-            self.remaining -= 1;
-            self.refusals += 1;
-        }
-        ready
-    }
-
-    pub fn assert_complete(&self) {
-        assert_eq!(
-            self.completed,
-            self.script.len(),
-            "unconsumed transfer script"
-        );
-        assert_eq!(
-            self.refusals,
-            self.script.iter().map(|entry| entry.1 as u64).sum::<u64>()
-        );
-        assert_eq!(
-            self.attempts.iter().filter(|attempt| attempt.ready).count(),
-            self.script.len()
-        );
-    }
-}
-
-impl CpuBus for RecordingBus {
-    fn read_byte(&mut self, addr: u32) -> BusResult<u8> {
-        if self.accept(Access::ReadByte(addr)) {
-            self.memory.read_byte(addr)
-        } else {
-            BusResult::WaitState
-        }
-    }
-
-    fn read_word(&mut self, addr: u32) -> BusResult<u16> {
-        if self.accept(Access::ReadWord(addr)) {
-            self.memory.read_word(addr)
-        } else {
-            BusResult::WaitState
-        }
-    }
-
-    fn write_byte(&mut self, addr: u32, data: u8) -> BusResult<()> {
-        if self.accept(Access::WriteByte(addr, data)) {
-            self.memory.write_byte(addr, data)
-        } else {
-            BusResult::WaitState
-        }
-    }
-
-    fn write_word(&mut self, addr: u32, data: u16) -> BusResult<()> {
-        if self.accept(Access::WriteWord(addr, data)) {
-            self.memory.write_word(addr, data)
-        } else {
-            BusResult::WaitState
-        }
-    }
-
-    fn read_word_untimed(&self, addr: u32) -> u16 {
-        self.memory.read_word_debug(addr)
-    }
-}
+pub use memory_bus::test_support::RecordingBus;
 
 pub fn without_clocks(state: &CpuState) -> CpuState {
     let mut snapshot = state.clone();
@@ -140,7 +32,7 @@ pub fn run_next_instruction(cpu: &mut Cpu, bus: &mut RecordingBus, base_clocks: 
             .get(state_before.micro().micro_step as usize)
             .copied();
         let refusals = bus.refusals;
-        let finished = cpu.step_cck(bus);
+        let finished = cpu.step_cck(&mut bus.cpu_bus());
         assert_eq!(cpu.cycle_counter(), before + 2);
         if bus.refusals != refusals {
             assert!(!finished, "instruction retired during refusal");
@@ -161,7 +53,7 @@ pub fn run_next_instruction(cpu: &mut Cpu, bus: &mut RecordingBus, base_clocks: 
                 }
             }
             if let Some((position, previous)) = &waiting {
-                if *position == bus.completed {
+                if *position == bus.completed() {
                     assert!(std::ptr::eq(
                         snapshot.micro().current_steps,
                         previous.micro().current_steps
@@ -169,7 +61,7 @@ pub fn run_next_instruction(cpu: &mut Cpu, bus: &mut RecordingBus, base_clocks: 
                     assert_eq!(&snapshot, previous, "repeated wait changed active state");
                 }
             }
-            waiting = Some((bus.completed, snapshot));
+            waiting = Some((bus.completed(), snapshot));
         } else {
             waiting = None;
         }
@@ -185,9 +77,9 @@ pub fn run_next_instruction(cpu: &mut Cpu, bus: &mut RecordingBus, base_clocks: 
     panic!("instruction did not complete within the fixture limit");
 }
 
-pub fn retire_to(cpu: &mut Cpu, bus: &mut dyn CpuBus, next_pc: u32) {
+pub fn retire_to(cpu: &mut Cpu, bus: &mut MemoryState, next_pc: u32) {
     for _ in 0..2048 {
-        if cpu.step_cck(bus) {
+        if cpu.step_cck(&mut bus.cpu_bus()) {
             assert_eq!(cpu.state.instruction_pc(), next_pc);
             return;
         }

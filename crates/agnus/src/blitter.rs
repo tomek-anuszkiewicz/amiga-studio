@@ -251,11 +251,7 @@ impl Blitter {
     }
 
     /// One CCK, with at most one word transferred when Agnus grants the bus.
-    pub fn step_cck(
-        &mut self,
-        chip_ram: &mut impl config::chip_ram::ChipRamAccess,
-        bus_granted: bool,
-    ) {
+    pub fn step_cck(&mut self, chip_ram: &mut config::chip_ram::ChipRamBus<'_>, bus_granted: bool) {
         if !self.is_busy || !self.dma_enabled {
             return;
         }
@@ -264,7 +260,7 @@ impl Blitter {
 
     fn step_active_cck(
         &mut self,
-        chip_ram: &mut impl config::chip_ram::ChipRamAccess,
+        chip_ram: &mut config::chip_ram::ChipRamBus<'_>,
         bus_granted: bool,
     ) {
         if self.startup_cycles != 0 {

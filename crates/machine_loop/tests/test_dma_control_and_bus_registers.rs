@@ -9,7 +9,7 @@
 use config::custom_reg;
 mod common;
 use common::MachineHarness;
-use machine_loop::{BusResult, CpuBus};
+use machine_loop::BusResult;
 
 #[test]
 fn test_dmacon_bitwise_set_and_clear_across_subsystems() {
@@ -112,7 +112,7 @@ fn test_unmapped_custom_register_open_bus_read() {
     let mut harness = MachineHarness::new();
 
     // In Amiga hardware, reading unmapped custom chip registers returns open bus ($FFFF)
-    let open_bus_val = harness.machine.memory_bus.read_word(0xDFF1FE);
+    let open_bus_val = harness.machine.memory_bus.cpu_bus().read_word(0xDFF1FE);
     match open_bus_val {
         BusResult::Ready(val) => {
             assert_eq!(

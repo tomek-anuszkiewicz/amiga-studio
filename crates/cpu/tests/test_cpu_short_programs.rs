@@ -48,7 +48,7 @@ fn set_vector(bus: &mut MemoryState, vector_num: u32, handler_addr: u32) {
 /// Helper: Steps the CPU by a specified number of instructions.
 fn execute_instructions(cpu: &mut Cpu, bus: &mut MemoryState, count: usize) {
     for _ in 0..count {
-        cpu.step_instruction(bus);
+        cpu.step_instruction(&mut bus.cpu_bus());
     }
 }
 
@@ -74,11 +74,11 @@ fn test_program_arithmetic_computation() {
 
     let (mut cpu, mut bus) = setup_machine();
     load_program(&mut bus, 0x001000, &code);
-    cpu.set_pc_and_prime_prefetch(0x001000, &mut bus);
+    cpu.set_pc_and_prime_prefetch(0x001000, &mut bus.cpu_bus());
 
     // Step 5 instructions
     for _ in 0..5 {
-        cpu.step_instruction(&mut bus);
+        cpu.step_instruction(&mut bus.cpu_bus());
     }
 
     assert_eq!(
@@ -119,11 +119,11 @@ fn test_program_conditional_branch_loop() {
 
     let (mut cpu, mut bus) = setup_machine();
     load_program(&mut bus, 0x001000, &code);
-    cpu.set_pc_and_prime_prefetch(0x001000, &mut bus);
+    cpu.set_pc_and_prime_prefetch(0x001000, &mut bus.cpu_bus());
 
     // Total instructions: 2 setup + 5 iterations * 3 (ADD, SUBQ, BNE) = 17 instructions
     for _ in 0..17 {
-        cpu.step_instruction(&mut bus);
+        cpu.step_instruction(&mut bus.cpu_bus());
     }
 
     assert_eq!(cpu.state.d_long(0), 15, "D0 must equal sum 1..5 = 15");
@@ -167,11 +167,11 @@ fn test_program_dbf_array_sum() {
     bus.write_word_debug(0x002004, 30);
     bus.write_word_debug(0x002006, 40);
 
-    cpu.set_pc_and_prime_prefetch(0x001000, &mut bus);
+    cpu.set_pc_and_prime_prefetch(0x001000, &mut bus.cpu_bus());
 
     // 3 setup + 4 * 2 (ADD, DBF) = 11 instructions
     for _ in 0..11 {
-        cpu.step_instruction(&mut bus);
+        cpu.step_instruction(&mut bus.cpu_bus());
     }
 
     assert_eq!(cpu.state.d_long(0), 100, "D0 must equal sum of array = 100");
@@ -230,11 +230,11 @@ fn test_program_subroutine_call_and_return() {
     cpu.state.set_ssp(initial_sp);
     cpu.state.set_usp(initial_sp);
 
-    cpu.set_pc_and_prime_prefetch(0x001000, &mut bus);
+    cpu.set_pc_and_prime_prefetch(0x001000, &mut bus.cpu_bus());
 
     // 1: MOVEQ, 2: JSR, 3: ADD.L (in sub1), 4: RTS, 5: ADDQ.L, 6: MOVE.L
     for _ in 0..6 {
-        cpu.step_instruction(&mut bus);
+        cpu.step_instruction(&mut bus.cpu_bus());
     }
 
     assert_eq!(cpu.state.d_long(0), 25, "D0 must equal 25");
@@ -277,10 +277,10 @@ fn test_program_stack_frame_link_unlk() {
     cpu.state.set_usp(initial_sp);
     cpu.state.set_a_long(6, 0x00000000); // Initial A6
 
-    cpu.set_pc_and_prime_prefetch(0x001000, &mut bus);
+    cpu.set_pc_and_prime_prefetch(0x001000, &mut bus.cpu_bus());
 
     for _ in 0..4 {
-        cpu.step_instruction(&mut bus);
+        cpu.step_instruction(&mut bus.cpu_bus());
     }
 
     assert_eq!(
@@ -335,11 +335,11 @@ fn test_program_trap_exception_and_rte() {
     cpu.state.set_ssp(ssp);
     cpu.state.set_usp(usp);
 
-    cpu.set_pc_and_prime_prefetch(0x001000, &mut bus);
+    cpu.set_pc_and_prime_prefetch(0x001000, &mut bus.cpu_bus());
 
     // 1: MOVEQ, 2: TRAP #0, 3: ADD.L (handler), 4: RTE, 5: ADDQ.L (post-trap)
     for _ in 0..5 {
-        cpu.step_instruction(&mut bus);
+        cpu.step_instruction(&mut bus.cpu_bus());
     }
 
     assert_eq!(cpu.state.d_long(0), 17, "D0 must equal (7 * 2) + 3 = 17");
@@ -392,7 +392,7 @@ fn test_program_divide_by_zero_exception() {
     cpu.state.set_supervisor(true);
     cpu.state.set_ssp(ssp);
 
-    cpu.set_pc_and_prime_prefetch(0x001000, &mut bus);
+    cpu.set_pc_and_prime_prefetch(0x001000, &mut bus.cpu_bus());
 
     retire_to(&mut cpu, &mut bus, 0x1004);
     retire_to(&mut cpu, &mut bus, 0x1008);
@@ -465,7 +465,7 @@ fn check_trap_continuation(cases: &[(u16, u32, bool, u16)]) {
         });
         cpu.state.set_d_long(0, value);
         cpu.state.set_d_long(1, 5);
-        cpu.set_pc_and_prime_prefetch(0x1000, &mut bus);
+        cpu.set_pc_and_prime_prefetch(0x1000, &mut bus.cpu_bus());
         if traps {
             retire_to(&mut cpu, &mut bus, 0x2500);
             assert_eq!(bus.read_word_debug(0x4FFA), saved_sr);
@@ -520,7 +520,7 @@ fn rejected_opcodes_recover_through_an_adjusted_frame_to_the_user_stack() {
         cpu.state.set_ssp(0x5000);
         cpu.state.set_usp(0x6000);
         cpu.state.set_sr(0x0010);
-        cpu.set_pc_and_prime_prefetch(0x1000, &mut bus);
+        cpu.set_pc_and_prime_prefetch(0x1000, &mut bus.cpu_bus());
         retire_to(&mut cpu, &mut bus, 0x2500);
         assert_eq!(bus.read_word_debug(0x4FFA), 0x0010);
         assert_eq!(bus.read_word_debug(0x4FFE), 0x1000);
@@ -561,7 +561,7 @@ fn status_changes_select_the_stack_for_following_push_and_pop() {
         cpu.state.set_usp(0x6000);
         cpu.state.set_sr(initial_sr);
         cpu.state.set_d_long(0, 42);
-        cpu.set_pc_and_prime_prefetch(0x1000, &mut bus);
+        cpu.set_pc_and_prime_prefetch(0x1000, &mut bus.cpu_bus());
         retire_to(&mut cpu, &mut bus, 0x1004);
         assert_eq!(cpu.state.sr(), expected_sr);
         let active_sp = if expected_sr & 0x2000 == 0 {
@@ -606,7 +606,7 @@ fn ccr_changes_drive_the_following_conditional_instruction() {
         cpu.state.set_usp(0x6000);
         cpu.state.set_ssp(0x5000);
         cpu.state.set_d_long(1, 0x12345600);
-        cpu.set_pc_and_prime_prefetch(0x1000, &mut bus);
+        cpu.set_pc_and_prime_prefetch(0x1000, &mut bus.cpu_bus());
         retire_to(&mut cpu, &mut bus, 0x1004);
         assert_eq!(cpu.state.sr(), 0x0700 | expected_ccr);
         for next in [0x1006, 0x1008, 0x100A] {
@@ -630,7 +630,7 @@ fn rtr_target_uses_the_restored_ccr_and_advanced_stack() {
     load_program(&mut bus, 0x5000, &[4, 0, 0x2000, 0x1234, 0x5678]);
     cpu.state.set_ssp(0x5000);
     cpu.state.set_sr(0x2710);
-    cpu.set_pc_and_prime_prefetch(0x1000, &mut bus);
+    cpu.set_pc_and_prime_prefetch(0x1000, &mut bus.cpu_bus());
     retire_to(&mut cpu, &mut bus, 0x2000);
     assert_eq!(cpu.state.sr(), 0x2704);
     assert_eq!(cpu.state.ssp(), 0x5006);
@@ -650,7 +650,7 @@ fn nested_bsr_calls_return_to_each_saved_address() {
     load_program(&mut bus, 0x2000, &[0x702A, 0x610C, 0x5280, 0x4E75]);
     load_program(&mut bus, 0x2010, &[0x5480, 0x4E75]);
     cpu.state.set_ssp(0x5000);
-    cpu.set_pc_and_prime_prefetch(0x1000, &mut bus);
+    cpu.set_pc_and_prime_prefetch(0x1000, &mut bus.cpu_bus());
     retire_to(&mut cpu, &mut bus, 0x2000);
     assert_eq!(bus.read_word_debug(0x4FFE), 0x1004);
     retire_to(&mut cpu, &mut bus, 0x2002);
@@ -673,7 +673,7 @@ fn self_modifying_code_retains_queued_words_until_branch_refill() {
     load_program(&mut bus, 0x1000, &[0x3080, 0x722A, 0x60FC]);
     cpu.state.set_d_long(0, 0x7235);
     cpu.state.set_a_long(0, 0x1002);
-    cpu.set_pc_and_prime_prefetch(0x1000, &mut bus);
+    cpu.set_pc_and_prime_prefetch(0x1000, &mut bus.cpu_bus());
     retire_to(&mut cpu, &mut bus, 0x1002);
     assert_eq!(bus.read_word_debug(0x1002), 0x7235);
     retire_to(&mut cpu, &mut bus, 0x1004);
@@ -688,7 +688,7 @@ fn self_modifying_code_retains_queued_words_until_branch_refill() {
     load_program(&mut bus, 0x1000, &[0x3080, 0x4E71, 0x4E71, 0x722A, 0x7435]);
     cpu.state.set_d_long(0, 0x7235);
     cpu.state.set_a_long(0, 0x1006);
-    cpu.set_pc_and_prime_prefetch(0x1000, &mut bus);
+    cpu.set_pc_and_prime_prefetch(0x1000, &mut bus.cpu_bus());
     for next in [0x1002, 0x1004, 0x1006, 0x1008, 0x100A] {
         retire_to(&mut cpu, &mut bus, next);
     }
@@ -712,7 +712,7 @@ fn odd_control_target_recovers_after_discarding_the_diagnostic_frame() {
     set_vector(&mut bus, 3, 0x2800);
     cpu.state.set_ssp(0x5000);
     cpu.state.set_a_long(0, 0x3001);
-    cpu.set_pc_and_prime_prefetch(0x1000, &mut bus);
+    cpu.set_pc_and_prime_prefetch(0x1000, &mut bus.cpu_bus());
     retire_to(&mut cpu, &mut bus, 0x2800);
     assert_eq!(cpu.state.ssp(), 0x4FF2);
     assert_eq!(bus.read_word_debug(0x4FF6), 0x3001);
@@ -770,11 +770,11 @@ fn test_program_privilege_violation_exception() {
     cpu.state.set_ssp(ssp);
     cpu.state.set_usp(usp);
 
-    cpu.set_pc_and_prime_prefetch(0x001000, &mut bus);
+    cpu.set_pc_and_prime_prefetch(0x001000, &mut bus.cpu_bus());
 
     // 1: MOVE to SR (traps), 2: MOVEQ, 3: MOVE.W (SP)+, 4: MOVE.L (SP)+, 5: ADDQ.L A0, 6: JMP, 7: ADDQ.L D0
     for _ in 0..7 {
-        cpu.step_instruction(&mut bus);
+        cpu.step_instruction(&mut bus.cpu_bus());
     }
 
     assert_eq!(
@@ -825,11 +825,11 @@ fn test_program_address_error_recovery() {
     cpu.state.set_supervisor(true);
     cpu.state.set_ssp(initial_ssp);
 
-    cpu.set_pc_and_prime_prefetch(0x001000, &mut bus);
+    cpu.set_pc_and_prime_prefetch(0x001000, &mut bus.cpu_bus());
 
     // 1: LEA, 2: MOVE.W (faults to $002800), 3: LEA 14(SP), 4: MOVEQ, 5: JMP, 6: ADDQ.L
     for _ in 0..6 {
-        cpu.step_instruction(&mut bus);
+        cpu.step_instruction(&mut bus.cpu_bus());
     }
 
     assert_eq!(cpu.state.d_long(2), 1, "Handler flag D2 must equal 1");
@@ -876,10 +876,10 @@ fn test_program_movem_block_transfer() {
 
     let (mut cpu, mut bus) = setup_machine();
     load_program(&mut bus, 0x001000, &code);
-    cpu.set_pc_and_prime_prefetch(0x001000, &mut bus);
+    cpu.set_pc_and_prime_prefetch(0x001000, &mut bus.cpu_bus());
 
     for _ in 0..9 {
-        cpu.step_instruction(&mut bus);
+        cpu.step_instruction(&mut bus.cpu_bus());
     }
 
     assert_eq!(
@@ -943,7 +943,7 @@ fn test_program_pre_decrement_post_increment_copy() {
     bus.write_word_debug(0x002008, 0xCCCC);
     bus.write_word_debug(0x00200A, 0x3333);
 
-    cpu.set_pc_and_prime_prefetch(0x001000, &mut bus);
+    cpu.set_pc_and_prime_prefetch(0x001000, &mut bus.cpu_bus());
 
     // 3 setup + 3 * 2 (MOVE.L, DBF) = 9 instructions
     execute_instructions(&mut cpu, &mut bus, 9);
@@ -1007,7 +1007,7 @@ fn test_program_indexed_addressing_lookup() {
     bus.write_word_debug(0x002004, 300);
     bus.write_word_debug(0x002006, 400);
 
-    cpu.set_pc_and_prime_prefetch(0x001000, &mut bus);
+    cpu.set_pc_and_prime_prefetch(0x001000, &mut bus.cpu_bus());
 
     execute_instructions(&mut cpu, &mut bus, 3);
 
@@ -1037,7 +1037,7 @@ fn test_program_pc_relative_addressing() {
 
     let (mut cpu, mut bus) = setup_machine();
     load_program(&mut bus, 0x001000, &code);
-    cpu.set_pc_and_prime_prefetch(0x001000, &mut bus);
+    cpu.set_pc_and_prime_prefetch(0x001000, &mut bus.cpu_bus());
 
     execute_instructions(&mut cpu, &mut bus, 2);
 
@@ -1065,7 +1065,7 @@ fn test_program_absolute_short_addressing() {
 
     let (mut cpu, mut bus) = setup_machine();
     load_program(&mut bus, 0x001000, &code);
-    cpu.set_pc_and_prime_prefetch(0x001000, &mut bus);
+    cpu.set_pc_and_prime_prefetch(0x001000, &mut bus.cpu_bus());
 
     execute_instructions(&mut cpu, &mut bus, 2);
 
@@ -1108,7 +1108,7 @@ fn test_program_pc_indexed_addressing_lookup() {
 
     let (mut cpu, mut bus) = setup_machine();
     load_program(&mut bus, 0x001000, &code);
-    cpu.set_pc_and_prime_prefetch(0x001000, &mut bus);
+    cpu.set_pc_and_prime_prefetch(0x001000, &mut bus.cpu_bus());
 
     execute_instructions(&mut cpu, &mut bus, 2);
 
@@ -1139,7 +1139,7 @@ fn test_program_bcd_arithmetic() {
     let (mut cpu, mut bus) = setup_machine();
     load_program(&mut bus, 0x001000, &code);
     cpu.state.set_sr(cpu.state.sr() & !0x0015); // Ensure X, Z, C flags are 0
-    cpu.set_pc_and_prime_prefetch(0x001000, &mut bus);
+    cpu.set_pc_and_prime_prefetch(0x001000, &mut bus.cpu_bus());
 
     execute_instructions(&mut cpu, &mut bus, 3);
 

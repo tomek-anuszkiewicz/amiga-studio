@@ -1,7 +1,7 @@
 use super::super::measurement::{measure, Options, Report, Workload};
 use super::{extend_digest, RamImage, DIGEST_START, GUARD, GUARD_BYTES};
-use config::chip_ram::ChipRamAccess;
-use config::cpu_bus::{BusResult, CpuBus};
+
+use machine_loop::BusResult;
 use memory_bus::{A500Config, BankKind, MachineBus, VideoStandard};
 use serde_json::{json, Value};
 
@@ -34,22 +34,22 @@ enum Access {
 impl Access {
     fn attempt(&self, bus: &mut MachineBus) -> BusResult<Option<u16>> {
         let value = match *self {
-            Self::ReadByte(address) => match bus.read_byte(address) {
+            Self::ReadByte(address) => match bus.cpu_bus().read_byte(address) {
                 BusResult::Ready(byte) => Some(u16::from(byte)),
                 BusResult::WaitState => return BusResult::WaitState,
             },
-            Self::ReadWord(address) => match bus.read_word(address) {
+            Self::ReadWord(address) => match bus.cpu_bus().read_word(address) {
                 BusResult::Ready(word) => Some(word),
                 BusResult::WaitState => return BusResult::WaitState,
             },
             Self::WriteByte(address, byte) => {
-                if bus.write_byte(address, byte).is_wait() {
+                if bus.cpu_bus().write_byte(address, byte).is_wait() {
                     return BusResult::WaitState;
                 }
                 None
             }
             Self::WriteWord(address, word) => {
-                if bus.write_word(address, word).is_wait() {
+                if bus.cpu_bus().write_word(address, word).is_wait() {
                     return BusResult::WaitState;
                 }
                 None
@@ -224,7 +224,9 @@ fn verify_attempt(
         BusResult::WaitState => {
             // A denied CPU operation leaves the physical slot available to DMA.
             let guard_address = (START - GUARD_BYTES) as u32;
-            if bus.memory.chip_ram_for_dma().read_chip_word(guard_address) != INITIAL_WORD {
+            let mut dma = bus.memory.chip_ram_for_dma();
+            dma.report_dma_grant(true);
+            if dma.read_chip_word(guard_address) != INITIAL_WORD {
                 return Err(format!("DMA read of the guard failed at CCK {cck}"));
             }
         }

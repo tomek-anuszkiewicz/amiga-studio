@@ -249,10 +249,10 @@ impl ProgramBus {
         }
     }
 
-    fn cpu_bus(&mut self) -> &mut dyn CpuBus {
+    fn cpu_bus(&mut self) -> CpuBus<'_> {
         match self {
-            Self::Memory(memory) => memory,
-            Self::Board(board) => board.as_mut(),
+            Self::Memory(memory) => memory.cpu_bus(),
+            Self::Board(board) => board.cpu_bus(),
         }
     }
 }
@@ -861,7 +861,7 @@ fn prepare(
         }
     }
     let mut cpu = initial_cpu(case)?;
-    cpu.set_pc_and_prime_prefetch(entry, &mut bus);
+    cpu.set_pc_and_prime_prefetch(entry, &mut bus.cpu_bus());
 
     let initial_bus = if case.platform_bus {
         let mut board = MachineBus::from_memory(bus);
@@ -888,8 +888,8 @@ fn prepare(
 fn execute_on_bus(
     fixture: &Fixture,
     cpu: &mut Cpu,
-    bus: &mut dyn CpuBus,
-    mut observe: impl FnMut(u32, u32, &dyn CpuBus),
+    bus: &mut CpuBus<'_>,
+    mut observe: impl FnMut(u32, u32, &CpuBus<'_>),
 ) -> Result<ExecutionCounts, String> {
     let mut clocks = 0u64;
     let mut total = 0usize;
@@ -948,7 +948,7 @@ fn run_program(
     cpu.clone_from(&fixture.initial_cpu);
     bus.clone_from(&fixture.initial_bus);
     let start = Instant::now();
-    let counts = execute_on_bus(fixture, cpu, bus.cpu_bus(), |_, _, _| {})?;
+    let counts = execute_on_bus(fixture, cpu, &mut bus.cpu_bus(), |_, _, _| {})?;
     let elapsed = start.elapsed().as_nanos();
     if let Some(expected) = expected {
         if counts.clocks != expected.clocks || counts.total != expected.total {

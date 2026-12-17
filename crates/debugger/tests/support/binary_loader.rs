@@ -35,7 +35,7 @@ pub fn inject_binary(
             cpu.state
                 .set_ssp(machine_loop::memory_bus::DEFAULT_BOOT_SSP);
         }
-        cpu.set_pc_and_prime_prefetch(target_addr, bus);
+        cpu.set_pc_and_prime_prefetch(target_addr, &mut bus.cpu_bus());
     }
 
     Ok(written)

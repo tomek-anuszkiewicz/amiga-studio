@@ -1,7 +1,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
-use config::cpu_bus::BusResult;
 use cpu::Cpu;
+use memory_bus::BusResult;
 use memory_bus::MemoryState;
 
 #[test]
@@ -14,7 +14,7 @@ fn test_cck_unblocked_read_cycle() {
     cpu.state.micro_mut().ea_addr = 0x002000;
 
     // CCK1 step: initiates bus read
-    let res1 = cpu.step_bus_read_src_word(&mut bus);
+    let res1 = cpu.step_bus_read_src_word(&mut bus.cpu_bus());
     assert_eq!(res1, BusResult::Ready(()));
     assert_eq!(cpu.state.micro().source as u16, 0x55AA);
 }
@@ -32,18 +32,18 @@ fn test_cck_read_contention_stall_at_cck1() {
     bus.chip_ram_blocked = true;
 
     // 1st attempt: CCK1 blocked by DMA -> WaitState
-    let res1 = cpu.step_bus_read_src_word(&mut bus);
+    let res1 = cpu.step_bus_read_src_word(&mut bus.cpu_bus());
     assert_eq!(res1, BusResult::WaitState);
 
     // 2nd attempt: still blocked -> WaitState
-    let res2 = cpu.step_bus_read_src_word(&mut bus);
+    let res2 = cpu.step_bus_read_src_word(&mut bus.cpu_bus());
     assert_eq!(res2, BusResult::WaitState);
 
     // Agnus frees bus
     bus.chip_ram_blocked = false;
 
     // 3rd attempt: CCK1 unblocked -> Ready
-    let res3 = cpu.step_bus_read_src_word(&mut bus);
+    let res3 = cpu.step_bus_read_src_word(&mut bus.cpu_bus());
     assert_eq!(res3, BusResult::Ready(()));
     assert_eq!(cpu.state.micro().source as u16, 0x1234);
 }
@@ -61,14 +61,14 @@ fn test_cck_write_contention_stall_at_cck2() {
     bus.chip_ram_blocked = true;
 
     // CCK2: Gary withholds _DTACK -> CPU stalls at CCK2
-    let res2 = cpu.step_bus_write_dst_word(&mut bus);
+    let res2 = cpu.step_bus_write_dst_word(&mut bus.cpu_bus());
     assert_eq!(res2, BusResult::WaitState);
 
     // Bus freed
     bus.chip_ram_blocked = false;
 
     // CCK2 retry: write commits to memory
-    let res3 = cpu.step_bus_write_dst_word(&mut bus);
+    let res3 = cpu.step_bus_write_dst_word(&mut bus.cpu_bus());
     assert_eq!(res3, BusResult::Ready(()));
 
     // Verify written data

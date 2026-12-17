@@ -8,8 +8,9 @@
 
 mod common;
 
-use common::{Access, RecordingBus};
+use common::RecordingBus;
 use cpu::Cpu;
+use memory_bus::test_support::Access;
 use memory_bus::MemoryState;
 
 fn check_zero_quotient(opcode: u16, clocks: u64) {
@@ -24,7 +25,7 @@ fn check_zero_quotient(opcode: u16, clocks: u64) {
         cpu.state.set_sr(0x271b); // X=1, Z=0; division must preserve X and set Z.
         cpu.state.set_d_long(0, 1); // 1 / 5 = 0, remainder 1.
         cpu.state.set_d_long(1, 5);
-        cpu.set_pc_and_prime_prefetch(0x1000, &mut memory);
+        cpu.set_pc_and_prime_prefetch(0x1000, &mut memory.cpu_bus());
 
         let mut bus = RecordingBus::new(memory, vec![(Access::ReadWord(0x1004), waits)]);
         let start_clock = cpu.cycle_counter();
@@ -34,7 +35,7 @@ fn check_zero_quotient(opcode: u16, clocks: u64) {
         for cck in 1..=final_cck {
             let attempts_before = bus.attempts.len();
             let prefetch_before = cpu.state.prefetch();
-            let retired = cpu.step_cck(&mut bus);
+            let retired = cpu.step_cck(&mut bus.cpu_bus());
             assert_eq!(cpu.cycle_counter() - start_clock, 2 * cck);
 
             let observed = &bus.attempts[attempts_before..];

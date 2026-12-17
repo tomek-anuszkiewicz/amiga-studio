@@ -3,10 +3,10 @@
 use crate::storage_banks::{
     CHIP_RAM_HANDLER, FAST_RAM_HANDLER, KICKSTART_ROM_HANDLER, SLOW_RAM_HANDLER,
 };
+use crate::BusResult;
 use crate::MachineBus;
 use crate::{BankKind, MemoryState};
 use config::address_map::{CHIP_BANK_FIRST, CHIP_BANK_LAST, MEMORY_BANK_COUNT};
-use config::cpu_bus::BusResult;
 use config::{MASK_CUSTOM_REG_OFFSET, OPEN_BUS_BYTE, OPEN_BUS_WORD};
 
 /// The attempted transfer and whether any wait came from shared-bus contention.

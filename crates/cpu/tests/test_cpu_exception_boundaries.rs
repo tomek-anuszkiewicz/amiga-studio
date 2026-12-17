@@ -1,8 +1,9 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 //! MC68000 manual Sections 6.3 and 8: exception boundaries absent from silicon inputs.
 mod common;
-use common::{retire_to, run_instruction, Access, RecordingBus};
+use common::{retire_to, run_instruction, RecordingBus};
 use cpu::Cpu;
+use memory_bus::test_support::Access;
 use memory_bus::MemoryState;
 
 fn fixture(opcode: u16, sr: u16) -> (Cpu, MemoryState) {
@@ -20,7 +21,7 @@ fn fixture(opcode: u16, sr: u16) -> (Cpu, MemoryState) {
     cpu.state.set_ssp(0x8000);
     cpu.state.set_usp(0x6000);
     cpu.state.set_sr(sr);
-    cpu.set_pc_and_prime_prefetch(0x1000, &mut memory);
+    cpu.set_pc_and_prime_prefetch(0x1000, &mut memory.cpu_bus());
     (cpu, memory)
 }
 
@@ -63,12 +64,12 @@ fn illegal_and_emulator_lines_stack_the_rejected_opcode_pc() {
 fn trace_precedes_pending_interrupt_and_stacks_the_next_opcode() {
     let (mut cpu, mut memory) = fixture(0x4e71, 0xa015);
     cpu.state.set_ipl(4);
-    assert_eq!(cpu.step_instruction(&mut memory), 4);
-    assert_eq!(cpu.step_instruction(&mut memory), 34);
+    assert_eq!(cpu.step_instruction(&mut memory.cpu_bus()), 4);
+    assert_eq!(cpu.step_instruction(&mut memory.cpu_bus()), 34);
     assert_eq!(memory.read_word_debug(0x7ffa), 0xa015);
     assert_eq!(memory.read_word_debug(0x7ffe), 0x1002);
     assert_eq!(cpu.state.interrupt_mask(), 0);
-    assert_eq!(cpu.step_instruction(&mut memory), 44);
+    assert_eq!(cpu.step_instruction(&mut memory.cpu_bus()), 44);
     assert_eq!(memory.read_word_debug(0x7ff4), 0x2015);
     assert_eq!(memory.read_word_debug(0x7ff8), 0x2000);
     assert_eq!(cpu.state.interrupt_mask(), 4);
@@ -79,9 +80,9 @@ fn trace_is_sampled_before_an_instruction_clears_t_and_wakes_stop() {
     for (opcode, clocks, return_pc) in [(0x46fc, 16, 0x1004), (0x4e72, 4, 0x1004)] {
         let (mut cpu, mut memory) = fixture(opcode, 0xa000);
         memory.write_word_debug(0x1002, 0x2000);
-        cpu.set_pc_and_prime_prefetch(0x1000, &mut memory);
-        assert_eq!(cpu.step_instruction(&mut memory), clocks);
-        assert_eq!(cpu.step_instruction(&mut memory), 34);
+        cpu.set_pc_and_prime_prefetch(0x1000, &mut memory.cpu_bus());
+        assert_eq!(cpu.step_instruction(&mut memory.cpu_bus()), clocks);
+        assert_eq!(cpu.step_instruction(&mut memory.cpu_bus()), 34);
         assert!(!cpu.state.is_stopped());
         assert_eq!(memory.read_word_debug(0x7ffa), 0x2000);
         assert_eq!(memory.read_word_debug(0x7ffe), return_pc);
@@ -94,9 +95,9 @@ fn accepted_interrupt_level_survives_pin_change_before_entry() {
     let (mut cpu, mut memory) = fixture(0x4e71, 0x2000);
     memory.write_word_debug(25 * 4 + 2, 0x3000);
     cpu.state.set_ipl(4);
-    cpu.step_instruction(&mut memory);
+    cpu.step_instruction(&mut memory.cpu_bus());
     cpu.state.set_ipl(0);
-    cpu.step_instruction(&mut memory);
+    cpu.step_instruction(&mut memory.cpu_bus());
     assert_eq!(cpu.state.instruction_pc(), 0x2000);
     assert_eq!(cpu.state.interrupt_mask(), 4);
 }
@@ -114,7 +115,7 @@ fn group_zero_double_fault_stops_bus_activity_until_external_reset() {
         let mut ticking = cpu.clone();
         let mut bus = memory.clone();
         for _ in 0..128 {
-            let retired = ticking.step_cck(&mut bus);
+            let retired = ticking.step_cck(&mut bus.cpu_bus());
             if ticking.state.is_halted() {
                 assert!(
                     !retired,
@@ -124,11 +125,11 @@ fn group_zero_double_fault_stops_bus_activity_until_external_reset() {
             }
         }
         assert!(ticking.state.is_halted());
-        cpu.step_instruction(&mut memory);
+        cpu.step_instruction(&mut memory.cpu_bus());
         assert!(cpu.state.is_halted());
         let clocks = cpu.cycle_counter();
-        assert_eq!(cpu.step_instruction(&mut memory), 0);
-        assert!(!cpu.step_cck(&mut memory));
+        assert_eq!(cpu.step_instruction(&mut memory.cpu_bus()), 0);
+        assert!(!cpu.step_cck(&mut memory.cpu_bus()));
         assert_eq!(cpu.cycle_counter(), clocks);
         memory.write_word_debug(0, 0);
         memory.write_word_debug(2, 0x8000);
@@ -137,7 +138,7 @@ fn group_zero_double_fault_stops_bus_activity_until_external_reset() {
         memory.write_word_debug(0x1000, 0x702A); // replace the faulting program for reboot
         memory.write_word_debug(0x1002, 0x5280);
         memory.write_word_debug(0x1004, 0x7235);
-        cpu.reset_warm(&mut memory);
+        cpu.reset_warm(&mut memory.cpu_bus());
         assert!(!cpu.state.is_halted());
         assert_eq!(cpu.state.instruction_pc(), 0x1000);
         assert_eq!(cpu.state.pc(), 0x1004);
@@ -168,7 +169,7 @@ fn trace_handler_clears_saved_t_and_returns_through_nested_trap_frames() {
         }
         memory.write_word_debug(0x2000, 0x5282); // trap entry counter
         memory.write_word_debug(0x2002, 0x4E73);
-        cpu.set_pc_and_prime_prefetch(0x1000, &mut memory);
+        cpu.set_pc_and_prime_prefetch(0x1000, &mut memory.cpu_bus());
         retire_to(
             &mut cpu,
             &mut memory,
@@ -213,21 +214,21 @@ fn trace_follows_trap_but_not_decode_privilege_or_address_exceptions() {
     for opcode in [0x4afc, 0xa123, 0xf123, 0x4e40, 0x4e70] {
         let sr = if opcode == 0x4e70 { 0x8000 } else { 0xa000 };
         let (mut cpu, mut memory) = fixture(opcode, sr);
-        assert_eq!(cpu.step_instruction(&mut memory), 34);
+        assert_eq!(cpu.step_instruction(&mut memory.cpu_bus()), 34);
         if opcode == 0x4e40 {
-            assert_eq!(cpu.step_instruction(&mut memory), 34);
+            assert_eq!(cpu.step_instruction(&mut memory.cpu_bus()), 34);
             assert_eq!(cpu.state.ssp(), 0x7ff4);
             assert_eq!(memory.read_word_debug(0x7ff8), 0x2000);
-            assert_eq!(cpu.step_instruction(&mut memory), 4);
+            assert_eq!(cpu.step_instruction(&mut memory.cpu_bus()), 4);
         } else {
-            assert_eq!(cpu.step_instruction(&mut memory), 4);
+            assert_eq!(cpu.step_instruction(&mut memory.cpu_bus()), 4);
             assert_eq!(cpu.state.ssp(), 0x7ffa);
         }
     }
     let (mut cpu, mut memory) = fixture(0x3010, 0xa000);
     cpu.state.set_a_long(0, 0x3001);
-    cpu.step_instruction(&mut memory);
-    assert_eq!(cpu.step_instruction(&mut memory), 4);
+    cpu.step_instruction(&mut memory.cpu_bus());
+    assert_eq!(cpu.step_instruction(&mut memory.cpu_bus()), 4);
     assert_eq!(cpu.state.ssp(), 0x7ff2);
 }
 
@@ -235,7 +236,7 @@ fn trace_follows_trap_but_not_decode_privilege_or_address_exceptions() {
 fn trace_shared_frame_retries_preserve_transfer_order_and_add_only_wait_clocks() {
     for waits in [0, 1, 3] {
         let (mut cpu, mut memory) = fixture(0x4e71, 0xa015);
-        cpu.step_instruction(&mut memory);
+        cpu.step_instruction(&mut memory.cpu_bus());
         let script = frame(0x8000, 0x1002, 0xa015, 9);
         let mut bus = RecordingBus::new(memory, script.into_iter().map(|a| (a, waits)).collect());
         run_instruction(&mut cpu, &mut bus, 34);
@@ -247,7 +248,7 @@ fn trace_shared_frame_retries_preserve_transfer_order_and_add_only_wait_clocks()
 #[test]
 fn trace_frame_callbacks_follow_the_shared_cck_timeline() {
     let (mut cpu, mut memory) = fixture(0x4e71, 0xa015);
-    cpu.step_instruction(&mut memory);
+    cpu.step_instruction(&mut memory.cpu_bus());
     let mut bus = RecordingBus::new(
         memory,
         frame(0x8000, 0x1002, 0xa015, 9)
@@ -259,7 +260,7 @@ fn trace_frame_callbacks_follow_the_shared_cck_timeline() {
     let mut callbacks = vec![];
     for _ in 0..17 {
         let before = bus.attempts.len();
-        let done = cpu.step_cck(&mut bus);
+        let done = cpu.step_cck(&mut bus.cpu_bus());
         if bus.attempts.len() != before {
             callbacks.push(cpu.cycle_counter() - start);
         }
@@ -279,8 +280,8 @@ fn interrupt_levels_one_through_six_select_their_autovectors() {
         memory.write_word_debug((24 + u32::from(level)) * 4, 0);
         memory.write_word_debug((24 + u32::from(level)) * 4 + 2, 0x2000);
         cpu.state.set_ipl(level);
-        assert_eq!(cpu.step_instruction(&mut memory), 4);
-        assert_eq!(cpu.step_instruction(&mut memory), 44);
+        assert_eq!(cpu.step_instruction(&mut memory.cpu_bus()), 4);
+        assert_eq!(cpu.step_instruction(&mut memory.cpu_bus()), 44);
         assert_eq!(cpu.state.interrupt_mask(), level);
         assert_eq!(cpu.state.usp(), 0x6000);
         assert_eq!(memory.read_word_debug(0x7ffa), 0x0015);
@@ -298,7 +299,7 @@ fn external_reset_reads_vectors_without_sanitizing_or_stacking() {
         memory.write_word_debug(2, 0x8001);
         memory.write_word_debug(4, 0);
         memory.write_word_debug(6, if odd_target { 0x1001 } else { 0x1000 });
-        cpu.reset_warm(&mut memory);
+        cpu.reset_warm(&mut memory.cpu_bus());
         assert_eq!(cpu.state.ssp(), 0x1234_8001);
         assert_eq!(cpu.state.is_halted(), odd_target);
         assert_eq!(cpu.state.d_long(0), 0x1234);
@@ -310,7 +311,7 @@ fn external_reset_reads_vectors_without_sanitizing_or_stacking() {
             "host reset is an setup API without clocked transfers"
         );
     }
-    cpu.reset(&mut memory);
+    cpu.reset(&mut memory.cpu_bus());
     assert_eq!(cpu.state.d_long(0), 0);
     assert_eq!(cpu.state.a_long(0), 0);
     assert_eq!(cpu.state.usp(), 0);
@@ -320,7 +321,7 @@ fn external_reset_reads_vectors_without_sanitizing_or_stacking() {
 fn odd_short_frame_handler_enters_address_error_without_reading_the_target() {
     let (mut cpu, mut memory) = fixture(0x4e40, 0x2000);
     memory.write_word_debug(32 * 4 + 2, 0x2001);
-    cpu.step_instruction(&mut memory);
+    cpu.step_instruction(&mut memory.cpu_bus());
     assert!(!cpu.state.is_halted());
     assert_eq!(cpu.state.instruction_pc(), 0x2000);
     assert_eq!(
@@ -333,7 +334,7 @@ fn odd_short_frame_handler_enters_address_error_without_reading_the_target() {
         0x2001,
         "fault address low word"
     );
-    assert_eq!(cpu.step_instruction(&mut memory), 4);
+    assert_eq!(cpu.step_instruction(&mut memory.cpu_bus()), 4);
 }
 
 #[test]
@@ -342,10 +343,10 @@ fn rte_enables_trace_for_the_following_instruction() {
     memory.write_word_debug(0x8000, 0xa000);
     memory.write_word_debug(0x8002, 0);
     memory.write_word_debug(0x8004, 0x1002);
-    assert_eq!(cpu.step_instruction(&mut memory), 20);
+    assert_eq!(cpu.step_instruction(&mut memory.cpu_bus()), 20);
     assert_eq!(cpu.state.instruction_pc(), 0x1002);
-    assert_eq!(cpu.step_instruction(&mut memory), 4);
-    assert_eq!(cpu.step_instruction(&mut memory), 34);
+    assert_eq!(cpu.step_instruction(&mut memory.cpu_bus()), 4);
+    assert_eq!(cpu.step_instruction(&mut memory.cpu_bus()), 34);
     assert_eq!(memory.read_word_debug(0x8004), 0x1004);
 }
 
@@ -371,7 +372,7 @@ fn test_unaligned_address_error() {
     cpu.state.set_ir(0x3010); // MOVE.W (A0), D0
     cpu.trigger_address_error(0x001001, true, false);
 
-    let clocks = cpu.step_instruction(&mut bus);
+    let clocks = cpu.step_instruction(&mut bus.cpu_bus());
     assert_eq!(
         clocks, 50,
         "Address Error exception processing must take exactly 50 CPU clocks"
@@ -435,7 +436,7 @@ fn test_instruction_unaligned_read_address_error() {
     cpu.state.set_prefetch(0x4E71);
     cpu.state.set_pc(0x001004);
 
-    let _clocks = cpu.step_instruction(&mut bus);
+    let _clocks = cpu.step_instruction(&mut bus.cpu_bus());
     assert!(cpu.state.is_supervisor());
     assert_eq!(cpu.state.a_long(7), 0x004000 - 14);
 

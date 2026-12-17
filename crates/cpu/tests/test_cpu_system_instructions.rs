@@ -1,8 +1,9 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 //! System instruction boundaries and externally observable RESET duration.
 mod common;
-use common::{run_instruction, Access, RecordingBus};
+use common::{run_instruction, RecordingBus};
 use cpu::Cpu;
+use memory_bus::test_support::Access;
 use memory_bus::MemoryState;
 
 #[test]
@@ -13,10 +14,10 @@ fn reset_pin_is_asserted_for_124_clocks() {
     bus.write_word_debug(0x1002, 0x4e71);
     bus.write_word_debug(0x1004, 0x4e71);
     let mut cpu = Cpu::new();
-    cpu.set_pc_and_prime_prefetch(0x1000, &mut bus);
+    cpu.set_pc_and_prime_prefetch(0x1000, &mut bus.cpu_bus());
     let mut asserted = 0;
     for tick in 1..=66 {
-        let done = cpu.step_cck(&mut bus);
+        let done = cpu.step_cck(&mut bus.cpu_bus());
         assert_eq!(done, tick == 66);
         if cpu.state.is_reset_line_asserted() {
             asserted += 2;
@@ -82,9 +83,9 @@ fn stop_retires_at_four_clocks_without_bus_access_and_selects_the_loaded_stack()
         cpu.state.set_ir(0x4e72);
         cpu.state.set_prefetch(sr);
         let mut bus = RecordingBus::new(MemoryState::new(), vec![]);
-        assert!(!cpu.step_cck(&mut bus));
+        assert!(!cpu.step_cck(&mut bus.cpu_bus()));
         assert!(!cpu.state.is_stopped());
-        assert!(cpu.step_cck(&mut bus));
+        assert!(cpu.step_cck(&mut bus.cpu_bus()));
         assert_eq!(cpu.cycle_counter(), 4);
         assert!(cpu.state.is_stopped());
         assert_eq!(cpu.state.sr(), sr);
@@ -93,7 +94,7 @@ fn stop_retires_at_four_clocks_without_bus_access_and_selects_the_loaded_stack()
             cpu.state.a_long(7),
             if sr & 0x2000 != 0 { 0x8000 } else { 0x6000 }
         );
-        assert!(!cpu.step_cck(&mut bus));
+        assert!(!cpu.step_cck(&mut bus.cpu_bus()));
         assert_eq!(cpu.cycle_counter(), 4);
         bus.assert_complete();
     }

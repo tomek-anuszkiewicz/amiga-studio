@@ -176,7 +176,7 @@ impl RoundTrip {
         cpu.state.set_a_long(2, RESTORED_START);
         cpu.state.set_a_long(3, self.source_end());
         cpu.state.set_a_long(4, PACKET_START);
-        cpu.set_pc_and_prime_prefetch(entry, &mut bus);
+        cpu.set_pc_and_prime_prefetch(entry, &mut bus.cpu_bus());
         Ok(Fixture {
             initial_cpu: cpu,
             initial_bus: super::ProgramBus::Memory(bus),
@@ -276,7 +276,7 @@ fn execution_profile(fixture: &Fixture, workload: &RoundTrip) -> Result<Executio
     let mut profile = ExecutionProfile::default();
     let mut cpu = fixture.initial_cpu.clone();
     let mut bus = fixture.initial_bus.memory().clone();
-    let counts = execute_on_bus(fixture, &mut cpu, &mut bus, |pc, next_pc, bus| {
+    let counts = execute_on_bus(fixture, &mut cpu, &mut bus.cpu_bus(), |pc, next_pc, bus| {
         let (instruction, length) =
             disassembler::disassemble(pc, |addr| bus.read_word_untimed(addr));
         let words = &instruction.words[..instruction.word_count];
@@ -455,7 +455,7 @@ pub fn peak_roundtrip(request: &Request) -> Result<(), RoundTripError> {
             prepare_roundtrip(&root, &request.directory, &assembler)?;
         let mut cpu = fixture.initial_cpu.clone();
         let mut bus = fixture.initial_bus.memory().clone();
-        let counts = execute_on_bus(&fixture, &mut cpu, &mut bus, |_, _, _| {})
+        let counts = execute_on_bus(&fixture, &mut cpu, &mut bus.cpu_bus(), |_, _, _| {})
             .map_err(RoundTripError::GuestWork)?;
         workload
             .validate(&fixture, &cpu, &bus, counts)

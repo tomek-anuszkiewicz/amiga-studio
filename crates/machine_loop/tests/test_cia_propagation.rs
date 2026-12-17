@@ -1,7 +1,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use config::{cia_reg, A500Config, VideoStandard};
-use machine_loop::{A500Machine, A500State, BusResult, CpuBus};
+use machine_loop::{A500Machine, A500State, BusResult};
 
 mod common;
 
@@ -257,6 +257,7 @@ fn reset_cancels_pending_capture_and_bus_synchronization() {
     assert_eq!(
         machine
             .memory_bus
+            .cpu_bus()
             .write_byte(cia_reg::cia_b::REGISTER_PRA, 0),
         BusResult::WaitState
     );

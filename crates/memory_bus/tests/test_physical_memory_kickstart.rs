@@ -1,6 +1,6 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
-use config::cpu_bus::BusResult;
+use memory_bus::BusResult;
 use memory_bus::{KickstartSizeError, MemoryState};
 
 #[test]

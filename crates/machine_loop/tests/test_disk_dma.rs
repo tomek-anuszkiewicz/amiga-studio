@@ -125,7 +125,6 @@ fn write_dma_fetches_ram_into_paula_and_serializes_all_buffered_words() {
 
 #[test]
 fn stale_disk_grant_without_data_does_not_transfer_or_advance_counts() {
-    use config::chip_ram::ChipRamAccess;
     let mut machine = A500Machine::new(A500Config::default());
     machine.cpu.state.set_stopped(true);
     machine.memory_bus.agnus.dskpt = 0x100;
@@ -152,14 +151,9 @@ fn stale_disk_grant_without_data_does_not_transfer_or_advance_counts() {
         0xabcd
     );
     // No storage access was admitted by the stale grant in this same CCK.
-    assert_eq!(
-        machine
-            .memory_bus
-            .memory
-            .chip_ram_for_dma()
-            .read_chip_word(0x100),
-        0xabcd
-    );
+    let mut next_dma_cycle = machine.memory_bus.memory.chip_ram_for_dma();
+    next_dma_cycle.report_dma_grant(true);
+    assert_eq!(next_dma_cycle.read_chip_word(0x100), 0xabcd);
 }
 
 #[cfg(not(feature = "final"))]

@@ -33,7 +33,8 @@ pub use state::{
 };
 
 use crate::micro::types;
-pub use config::cpu_bus::{BusResult, CpuBus};
+pub use memory_bus::BusResult;
+pub use memory_bus::CpuBus;
 use serde::{Deserialize, Serialize};
 
 const BIT_ADDRESS_ERROR_READ: u16 = 0x10;
@@ -61,17 +62,17 @@ impl Cpu {
     }
 
     /// Reset: Zeroes data/address registers and USP, then initialises supervisor vectors
-    pub fn reset(&mut self, bus: &mut dyn CpuBus) {
+    pub fn reset(&mut self, bus: &mut CpuBus<'_>) {
         self.state.clear_registers();
         self.reset_internal(bus);
     }
 
     /// Warm Reset: Preserves data/address registers and USP intact, then reloads supervisor vectors
-    pub fn reset_warm(&mut self, bus: &mut dyn CpuBus) {
+    pub fn reset_warm(&mut self, bus: &mut CpuBus<'_>) {
         self.reset_internal(bus);
     }
 
-    fn reset_internal(&mut self, bus: &mut dyn CpuBus) {
+    fn reset_internal(&mut self, bus: &mut CpuBus<'_>) {
         self.state.set_sr(crate::state::SR_RESET_DEFAULT);
         self.state.set_stopped(false);
         self.state.set_halted(false);
@@ -151,7 +152,7 @@ impl Cpu {
 
     /// CCK phase stepping primitive (each invocation steps exactly 1 CCK = 2 CPU clocks).
     /// Performs instruction boundary validation and initiates the active instruction if uninitialized.
-    pub fn step_cck(&mut self, bus: &mut dyn CpuBus) -> bool {
+    pub fn step_cck(&mut self, bus: &mut CpuBus<'_>) -> bool {
         self.prepare_execution() && self.execute_cck(bus)
     }
 
@@ -165,7 +166,7 @@ impl Cpu {
         self.ensure_instruction_ready()
     }
 
-    fn execute_cck(&mut self, bus: &mut dyn CpuBus) -> bool {
+    fn execute_cck(&mut self, bus: &mut CpuBus<'_>) -> bool {
         // Every active CCK phase step advances global and instruction clocks by 2 CPU clocks (1 CCK)
         self.advance_clocks(MicroStep::CCK_CLOCKS as u32);
 
@@ -366,7 +367,7 @@ impl Cpu {
     }
 
     /// Executes exactly one full M68000 instruction via direct table dispatch
-    pub fn step_instruction(&mut self, bus: &mut dyn CpuBus) -> u32 {
+    pub fn step_instruction(&mut self, bus: &mut CpuBus<'_>) -> u32 {
         if !self.prepare_execution() {
             return 0;
         }
@@ -386,7 +387,7 @@ impl Cpu {
     ///
     /// This bypasses the 68000 vector table cold reset sequence to allow immediate
     /// execution in unit tests or synthetic debugger harnesses.
-    pub fn set_pc_and_prime_prefetch(&mut self, target_pc: u32, bus: &mut dyn CpuBus) {
+    pub fn set_pc_and_prime_prefetch(&mut self, target_pc: u32, bus: &mut CpuBus<'_>) {
         self.state.set_instruction_pc(target_pc);
         self.state.set_pc(target_pc);
         self.state.set_ir(

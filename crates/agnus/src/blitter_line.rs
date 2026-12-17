@@ -99,7 +99,7 @@ impl Blitter {
         }
     }
 
-    pub(super) fn step_line_cycle(&mut self, ram: &mut impl config::chip_ram::ChipRamAccess) {
+    pub(super) fn step_line_cycle(&mut self, ram: &mut config::chip_ram::ChipRamBus<'_>) {
         match self.phase_index {
             PHASE_READ => {
                 if self.bltcon0 & bltcon::BIT_USEC != 0 {

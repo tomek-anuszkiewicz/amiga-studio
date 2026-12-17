@@ -12,7 +12,7 @@ fn redirected_branch_survives_every_cck_snapshot() {
     memory.write_bytes_debug(0x1000, &[0x66, 0xfe]).unwrap();
     let mut cpu = Cpu::new();
     cpu.state.set_ssp(0x70000);
-    cpu.set_pc_and_prime_prefetch(0x1000, &mut memory);
+    cpu.set_pc_and_prime_prefetch(0x1000, &mut memory.cpu_bus());
     for boundary in 0..12 {
         let saved = serde_json::to_string(&cpu.state).unwrap();
         let mut restored = Cpu::new();
@@ -22,8 +22,8 @@ fn redirected_branch_survives_every_cck_snapshot() {
         let mut restored_memory = memory.clone();
         for offset in 0..12 {
             assert_eq!(
-                expected.step_cck(&mut expected_memory),
-                restored.step_cck(&mut restored_memory),
+                expected.step_cck(&mut expected_memory.cpu_bus()),
+                restored.step_cck(&mut restored_memory.cpu_bus()),
                 "boundary {boundary}, offset {offset}"
             );
             assert_eq!(
@@ -32,7 +32,7 @@ fn redirected_branch_survives_every_cck_snapshot() {
             );
             assert_eq!(expected_memory, restored_memory);
         }
-        cpu.step_cck(&mut memory);
+        cpu.step_cck(&mut memory.cpu_bus());
     }
 }
 
@@ -78,7 +78,7 @@ fn branches_exceptions_early_prefetch_and_partial_transfers_continue_exactly() {
         cpu.state.set_d_long(1, 1);
         cpu.state
             .set_a_long(0, if program == [0x3010] { 0x3001 } else { 0x3000 });
-        cpu.set_pc_and_prime_prefetch(0x1000, &mut bus);
+        cpu.set_pc_and_prime_prefetch(0x1000, &mut bus.cpu_bus());
         cpu.state.set_sr(sr);
         for boundary in 0..36 {
             let saved = serde_json::to_string(&cpu.state).unwrap();
@@ -129,7 +129,7 @@ fn accepted_interrupt_entry_restores_with_waits_and_exact_future_transfers() {
     bus.memory.write_bytes_debug(0x2000, &[0x60, 0xfe]).unwrap();
     let mut cpu = Cpu::new();
     cpu.state.set_ssp(0x70000);
-    cpu.set_pc_and_prime_prefetch(0x1000, &mut bus);
+    cpu.set_pc_and_prime_prefetch(0x1000, &mut bus.cpu_bus());
     cpu.state.set_sr(0x2000);
     cpu.state.set_ipl(4);
     assert!(cpu.check_and_trigger_interrupt());
@@ -161,6 +161,10 @@ fn accepted_interrupt_entry_restores_with_waits_and_exact_future_transfers() {
     }
 }
 impl TracedBus {
+    fn cpu_bus(&mut self) -> cpu::CpuBus<'_> {
+        cpu::CpuBus::traced(&mut self.memory, self.cck, &mut self.trace)
+    }
+
     fn new() -> Self {
         let mut memory = MemoryState::new();
         memory.map_chip_ram_to_low_memory();
@@ -172,57 +176,6 @@ impl TracedBus {
     }
     fn step_cpu(&mut self, cpu: &mut Cpu) -> bool {
         self.cck = self.cck.wrapping_add(1);
-        cpu.step_cck(self)
-    }
-
-    fn wait(&self) -> bool {
-        self.cck % 7 == 0 || self.cck % 7 == 1
-    }
-}
-impl config::cpu_bus::CpuBus for TracedBus {
-    fn read_byte(&mut self, addr: u32) -> config::cpu_bus::BusResult<u8> {
-        let value = self.memory.read_byte_debug(addr);
-        let wait = self.wait();
-        self.trace
-            .push((self.cck, addr, false, u16::from(value), wait));
-        if wait {
-            config::cpu_bus::BusResult::WaitState
-        } else {
-            config::cpu_bus::BusResult::Ready(value)
-        }
-    }
-    fn read_word(&mut self, addr: u32) -> config::cpu_bus::BusResult<u16> {
-        let value = self.memory.read_word_debug(addr);
-        let wait = self.wait();
-        self.trace.push((self.cck, addr, false, value, wait));
-        if wait {
-            config::cpu_bus::BusResult::WaitState
-        } else {
-            config::cpu_bus::BusResult::Ready(value)
-        }
-    }
-    fn write_byte(&mut self, addr: u32, value: u8) -> config::cpu_bus::BusResult<()> {
-        let wait = self.wait();
-        self.trace
-            .push((self.cck, addr, true, u16::from(value), wait));
-        if wait {
-            config::cpu_bus::BusResult::WaitState
-        } else {
-            self.memory.write_byte_debug(addr, value);
-            config::cpu_bus::BusResult::Ready(())
-        }
-    }
-    fn write_word(&mut self, addr: u32, value: u16) -> config::cpu_bus::BusResult<()> {
-        let wait = self.wait();
-        self.trace.push((self.cck, addr, true, value, wait));
-        if wait {
-            config::cpu_bus::BusResult::WaitState
-        } else {
-            self.memory.write_word_debug(addr, value);
-            config::cpu_bus::BusResult::Ready(())
-        }
-    }
-    fn read_word_untimed(&self, addr: u32) -> u16 {
-        self.memory.read_word_debug(addr)
+        cpu.step_cck(&mut self.cpu_bus())
     }
 }

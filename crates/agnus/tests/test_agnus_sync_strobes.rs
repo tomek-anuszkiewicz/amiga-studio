@@ -16,14 +16,14 @@ fn refresh_slots_drive_address_strobes_instead_of_stored_register_values() {
         ] {
             agnus.vpos = line;
             agnus.hpos = 0;
-            agnus.step_cck(&mut step_ram_agnus);
+            agnus.step_cck(&mut step_ram_agnus.port());
             assert_eq!(agnus.pins.rga_strobe, Some(address));
-            agnus.step_cck(&mut step_ram_agnus);
+            agnus.step_cck(&mut step_ram_agnus.port());
             assert_eq!(agnus.pins.rga_strobe, None, "the address is a timed event");
         }
         agnus.hpos = 2;
         agnus.lol = true;
-        agnus.step_cck(&mut step_ram_agnus);
+        agnus.step_cck(&mut step_ram_agnus.port());
         assert_eq!(
             agnus.pins.rga_strobe,
             if model == AgnusModel::OcsNtsc8370 {
@@ -32,7 +32,7 @@ fn refresh_slots_drive_address_strobes_instead_of_stored_register_values() {
                 None
             }
         );
-        agnus.step_cck(&mut step_ram_agnus);
+        agnus.step_cck(&mut step_ram_agnus.port());
         assert_eq!(agnus.pins.rga_strobe, None);
         agnus.reset();
         assert_eq!(agnus.pins.rga_strobe, None);

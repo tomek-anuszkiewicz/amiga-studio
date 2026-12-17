@@ -7,8 +7,9 @@
 
 mod common;
 
-use common::{Access, RecordingBus};
+use common::RecordingBus;
 use cpu::Cpu;
+use memory_bus::test_support::Access;
 use memory_bus::MemoryState;
 
 #[test]
@@ -25,7 +26,7 @@ fn dbf_counter_expiry_reads_branch_target_then_fallthrough_in_fourteen_clocks() 
         let mut cpu = Cpu::new();
         cpu.state.set_sr(0x2700);
         cpu.state.set_d_long(0, 0x1234_0000);
-        cpu.set_pc_and_prime_prefetch(0x1000, &mut memory);
+        cpu.set_pc_and_prime_prefetch(0x1000, &mut memory.cpu_bus());
 
         let mut bus = RecordingBus::new(
             memory,
@@ -68,7 +69,7 @@ fn dbf_counter_expiry_reads_branch_target_then_fallthrough_in_fourteen_clocks() 
             let attempts_before = bus.attempts.len();
             let irc_before = cpu.state.micro().irc;
             let prefetch_before = cpu.state.prefetch();
-            let retired = cpu.step_cck(&mut bus);
+            let retired = cpu.step_cck(&mut bus.cpu_bus());
             let cck = index + 1;
             let clock = start_clock + 2 * cck as u64;
 

@@ -6,13 +6,14 @@
 pub use agnus;
 pub use cia;
 pub use config;
-pub use config::cpu_bus::{BusResult, CpuBus};
 pub use cpu;
 pub use denise;
 pub use floppy;
 pub use game_ports;
 pub use keyboard;
 pub use memory_bus;
+pub use memory_bus::BusResult;
+pub use memory_bus::CpuBus;
 pub use memory_bus::MachineBus;
 pub use paula;
 pub use rtc;
@@ -21,7 +22,6 @@ pub mod state;
 pub use state::{A500State, MachineProgress};
 mod signals;
 
-use config::chip_ram::ChipRamAccess;
 use config::A500Config;
 use cpu::Cpu;
 
@@ -83,7 +83,7 @@ impl A500Machine {
             keyboard,
             game_ports,
         };
-        machine.cpu.reset(&mut machine.memory_bus);
+        machine.cpu.reset(&mut machine.memory_bus.cpu_bus());
         machine.route_signal_pins_end_cck();
         machine.deliver_cpu_interrupt_pins();
         machine
@@ -109,7 +109,7 @@ impl A500Machine {
         self.floppy.reset();
         self.keyboard.reset();
         self.game_ports.reset();
-        self.cpu.reset(&mut self.memory_bus);
+        self.cpu.reset(&mut self.memory_bus.cpu_bus());
         self.route_signal_pins_end_cck();
         self.deliver_cpu_interrupt_pins();
     }
@@ -129,7 +129,7 @@ impl A500Machine {
         self.floppy.reset();
         self.keyboard.reset();
         self.game_ports.reset();
-        self.cpu.reset_warm(&mut self.memory_bus);
+        self.cpu.reset_warm(&mut self.memory_bus.cpu_bus());
         self.route_signal_pins_end_cck();
         self.deliver_cpu_interrupt_pins();
     }
@@ -160,15 +160,7 @@ impl A500Machine {
         self.sample_signal_pins_start_cck();
         // 1. Advance Agnus and deliver a granted Paula disk word to Chip RAM.
         let bus = &mut self.memory_bus;
-        let memory = bus.memory.chip_ram_for_dma();
-        #[cfg(not(feature = "final"))]
-        let mut chip_ram = CheckedDmaChipRam {
-            memory,
-            granted: false,
-            transferred: false,
-        };
-        #[cfg(feature = "final")]
-        let mut chip_ram = memory;
+        let mut chip_ram = bus.memory.chip_ram_for_dma();
 
         bus.agnus.step_cck(&mut chip_ram);
         if let Some(address) = bus.agnus.pending_dsk_dma_slot {
@@ -234,7 +226,7 @@ impl A500Machine {
         // Detect the guest RESET assertion edge across the CPU phase.
         let reset_was_asserted = self.cpu.state.is_reset_line_asserted();
 
-        let completed = self.cpu.step_cck(&mut self.memory_bus);
+        let completed = self.cpu.step_cck(&mut self.memory_bus.cpu_bus());
         self.deliver_cpu_reset_pin(reset_was_asserted);
         completed
     }
@@ -280,47 +272,6 @@ impl A500Machine {
     /// Test & Debugger helper: Sets CPU PC to `target_pc` and primes prefetch pipeline
     pub fn set_pc_and_prime_prefetch(&mut self, target_pc: u32) {
         self.cpu
-            .set_pc_and_prime_prefetch(target_pc, &mut self.memory_bus);
-    }
-}
-
-#[cfg(not(feature = "final"))]
-struct CheckedDmaChipRam<'a> {
-    memory: memory_bus::ChipRam<'a>,
-    granted: bool,
-    transferred: bool,
-}
-
-#[cfg(not(feature = "final"))]
-impl CheckedDmaChipRam<'_> {
-    fn admit_word(&mut self, operation: &str, address: u32) {
-        if !self.granted {
-            config::fatal_emulation_error(format_args!(
-                "Chip RAM DMA word {operation} at {address:#x} without a DMA grant"
-            ));
-        }
-        if self.transferred {
-            config::fatal_emulation_error(format_args!(
-                "Chip RAM DMA word {operation} at {address:#x}: second DMA transfer in the same CCK"
-            ));
-        }
-        self.transferred = true;
-    }
-}
-
-#[cfg(not(feature = "final"))]
-impl ChipRamAccess for CheckedDmaChipRam<'_> {
-    fn report_dma_grant(&mut self, granted: bool) {
-        self.granted = granted;
-    }
-
-    fn read_chip_word(&mut self, address: u32) -> u16 {
-        self.admit_word("read", address);
-        self.memory.read_chip_word(address)
-    }
-
-    fn write_chip_word(&mut self, address: u32, value: u16) {
-        self.admit_word("write", address);
-        self.memory.write_chip_word(address, value);
+            .set_pc_and_prime_prefetch(target_pc, &mut self.memory_bus.cpu_bus());
     }
 }

@@ -108,7 +108,7 @@ impl Blitter {
 
     pub(super) fn step_block_cycle(
         &mut self,
-        ram: &mut impl config::chip_ram::ChipRamAccess,
+        ram: &mut config::chip_ram::ChipRamBus<'_>,
         phase: BlitterPhase,
     ) {
         match phase {
@@ -187,7 +187,7 @@ impl Blitter {
         }
     }
 
-    fn write_pending_word(&mut self, ram: &mut impl config::chip_ram::ChipRamAccess) {
+    fn write_pending_word(&mut self, ram: &mut config::chip_ram::ChipRamBus<'_>) {
         if let Some(word) = self.pending_word {
             ram.write_chip_word(self.bltdpt, word.data);
             self.pending_word = None;

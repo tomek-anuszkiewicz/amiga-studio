@@ -61,11 +61,11 @@ FPS_TEST_MODULE_PATHS = (
 # Direct workspace dependencies only; omitted kinds allow no dependencies.
 # Keep new permissions explicit rather than deriving them from the manifests.
 APPROVED_CRATE_DEPENDENCIES = {
-    "agnus": {"normal": {"config"}},
+    "agnus": {"normal": {"config"}, "dev": {"config"}},
     "blep_generator": {},
     "cia": {"normal": {"config"}},
     "config": {},
-    "cpu": {"normal": {"config"}, "dev": {"memory_bus"}},
+    "cpu": {"normal": {"config", "memory_bus"}, "dev": {"memory_bus"}},
     "debugger": {
         "normal": {"config", "cpu", "disassembler", "machine_loop", "save_state"},
     },

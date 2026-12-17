@@ -30,7 +30,7 @@ impl Agnus {
     pub(super) fn fetch_audio_word(
         &mut self,
         channel: usize,
-        ram: &mut impl config::chip_ram::ChipRamAccess,
+        ram: &mut config::chip_ram::ChipRamBus<'_>,
     ) {
         if self.pending_dma_write.is_some() {
             return;

@@ -188,10 +188,7 @@ impl Agnus {
     /// Advances raster beam position, steps embedded coprocessors and schedulers with Chip RAM access,
     /// and processes in-flight register mutations by 1 Color Clock.
     /// Borrows all writes committed this cycle until the next mutable chip access.
-    pub fn step_cck(
-        &mut self,
-        chip_ram: &mut impl config::chip_ram::ChipRamAccess,
-    ) -> &[(u16, u16)] {
+    pub fn step_cck(&mut self, chip_ram: &mut config::chip_ram::ChipRamBus<'_>) -> &[(u16, u16)] {
         self.advance_beam();
         self.sample_audio_request();
         self.sample_disk_request();

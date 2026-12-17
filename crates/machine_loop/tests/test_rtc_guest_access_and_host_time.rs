@@ -6,8 +6,8 @@
 //! host UTC sampling, snapshot independence, and preset mapping per Obsidian/Amiga/Design/RTC.md.
 
 use config::{A500Config, RtcModel, VideoStandard};
+use machine_loop::A500Machine;
 use machine_loop::BusResult;
-use machine_loop::{A500Machine, CpuBus};
 
 const UTC: i64 = 631152000;
 
@@ -16,7 +16,7 @@ fn running_clock() -> A500Machine {
     // 1990-01-01 00:00:08, with live register updates enabled.
     machine.memory_bus.rtc.set_time(631152008);
     assert_eq!(
-        machine.memory_bus.write_byte(0xDC0035, 0),
+        machine.memory_bus.cpu_bus().write_byte(0xDC0035, 0),
         BusResult::Ready(())
     );
     machine
@@ -30,12 +30,24 @@ fn startup_rtc_seconds_tick_without_guest_initialization() {
     machine.memory_bus.rtc.supply_host_utc(UTC + 8);
     machine.memory_bus.rtc.load_battery(Default::default());
 
-    assert_eq!(machine.memory_bus.read_byte(0xDC0001), BusResult::Ready(8));
+    assert_eq!(
+        machine.memory_bus.cpu_bus().read_byte(0xDC0001),
+        BusResult::Ready(8)
+    );
     machine.memory_bus.rtc.supply_host_utc(UTC + 9);
-    assert_eq!(machine.memory_bus.read_byte(0xDC0001), BusResult::Ready(9));
+    assert_eq!(
+        machine.memory_bus.cpu_bus().read_byte(0xDC0001),
+        BusResult::Ready(9)
+    );
     machine.memory_bus.rtc.supply_host_utc(UTC + 10);
-    assert_eq!(machine.memory_bus.read_byte(0xDC0001), BusResult::Ready(0));
-    assert_eq!(machine.memory_bus.read_byte(0xDC0005), BusResult::Ready(1));
+    assert_eq!(
+        machine.memory_bus.cpu_bus().read_byte(0xDC0001),
+        BusResult::Ready(0)
+    );
+    assert_eq!(
+        machine.memory_bus.cpu_bus().read_byte(0xDC0005),
+        BusResult::Ready(1)
+    );
 }
 
 #[test]
@@ -50,20 +62,20 @@ fn rtc_uses_host_time_and_reads_do_not_change_state() {
     assert_eq!(machine.memory_bus.rtc.time(), UTC + 9);
     let before = machine.memory_bus.rtc.clone();
     assert_eq!(
-        machine.memory_bus.read_byte(0xDC0041),
+        machine.memory_bus.cpu_bus().read_byte(0xDC0041),
         BusResult::Ready(0xFF)
     );
     assert_eq!(
-        machine.memory_bus.read_byte(0xDC0000),
+        machine.memory_bus.cpu_bus().read_byte(0xDC0000),
         BusResult::Ready(0xFF)
     );
     assert_eq!(
-        machine.memory_bus.write_byte(0xDC0000, 3),
+        machine.memory_bus.cpu_bus().write_byte(0xDC0000, 3),
         BusResult::Ready(())
     );
     assert_eq!(machine.memory_bus.read_word_debug(0xDC0000), 0xFF09);
     assert_eq!(
-        machine.memory_bus.read_word(0xDC0000),
+        machine.memory_bus.cpu_bus().read_word(0xDC0000),
         BusResult::Ready(0xFF09)
     );
     assert_eq!(machine.memory_bus.rtc, before);
@@ -98,17 +110,26 @@ fn rtc_hold_captures_time_at_the_write_and_releases_elapsed_time() {
     let mut machine = running_clock();
     machine.memory_bus.rtc.supply_host_utc(UTC + 2);
     assert_eq!(
-        machine.memory_bus.write_word(0xDC0034, 0xFF01),
+        machine.memory_bus.cpu_bus().write_word(0xDC0034, 0xFF01),
         BusResult::Ready(())
     );
     machine.memory_bus.rtc.supply_host_utc(UTC + 5);
-    assert_eq!(machine.memory_bus.read_byte(0xDC0001), BusResult::Ready(0));
-    assert_eq!(machine.memory_bus.read_byte(0xDC0005), BusResult::Ready(1));
     assert_eq!(
-        machine.memory_bus.write_byte(0xDC0035, 0),
+        machine.memory_bus.cpu_bus().read_byte(0xDC0001),
+        BusResult::Ready(0)
+    );
+    assert_eq!(
+        machine.memory_bus.cpu_bus().read_byte(0xDC0005),
+        BusResult::Ready(1)
+    );
+    assert_eq!(
+        machine.memory_bus.cpu_bus().write_byte(0xDC0035, 0),
         BusResult::Ready(())
     );
-    assert_eq!(machine.memory_bus.read_byte(0xDC0001), BusResult::Ready(3));
+    assert_eq!(
+        machine.memory_bus.cpu_bus().read_byte(0xDC0001),
+        BusResult::Ready(3)
+    );
 }
 
 #[test]
@@ -116,18 +137,27 @@ fn rtc_stop_excludes_stopped_host_interval() {
     let mut machine = running_clock();
     machine.memory_bus.rtc.supply_host_utc(UTC + 1);
     assert_eq!(
-        machine.memory_bus.write_byte(0xDC003D, 0x06),
+        machine.memory_bus.cpu_bus().write_byte(0xDC003D, 0x06),
         BusResult::Ready(())
     );
     machine.memory_bus.rtc.supply_host_utc(UTC + 11);
     assert_eq!(
-        machine.memory_bus.write_byte(0xDC003D, 0x04),
+        machine.memory_bus.cpu_bus().write_byte(0xDC003D, 0x04),
         BusResult::Ready(())
     );
-    assert_eq!(machine.memory_bus.read_byte(0xDC0001), BusResult::Ready(9));
+    assert_eq!(
+        machine.memory_bus.cpu_bus().read_byte(0xDC0001),
+        BusResult::Ready(9)
+    );
     machine.memory_bus.rtc.supply_host_utc(UTC + 12);
-    assert_eq!(machine.memory_bus.read_byte(0xDC0001), BusResult::Ready(0));
-    assert_eq!(machine.memory_bus.read_byte(0xDC0005), BusResult::Ready(1));
+    assert_eq!(
+        machine.memory_bus.cpu_bus().read_byte(0xDC0001),
+        BusResult::Ready(0)
+    );
+    assert_eq!(
+        machine.memory_bus.cpu_bus().read_byte(0xDC0005),
+        BusResult::Ready(1)
+    );
 }
 
 #[test]
@@ -135,21 +165,33 @@ fn rtc_writes_update_offset_and_preserve_latches_until_next_second() {
     let mut machine = running_clock();
     machine.memory_bus.rtc.supply_host_utc(UTC + 62);
     assert_eq!(
-        machine.memory_bus.write_byte(0xDC0001, 5),
+        machine.memory_bus.cpu_bus().write_byte(0xDC0001, 5),
         BusResult::Ready(())
     );
-    assert_eq!(machine.memory_bus.read_byte(0xDC0009), BusResult::Ready(1));
+    assert_eq!(
+        machine.memory_bus.cpu_bus().read_byte(0xDC0009),
+        BusResult::Ready(1)
+    );
     assert_eq!(machine.memory_bus.rtc.time(), UTC + 75);
     assert_eq!(machine.memory_bus.rtc.battery_data().offset_seconds, 13);
     assert_eq!(
-        machine.memory_bus.write_byte(0xDC0031, 6),
+        machine.memory_bus.cpu_bus().write_byte(0xDC0031, 6),
         BusResult::Ready(())
     );
     machine.memory_bus.rtc.supply_host_utc(UTC + 62);
-    assert_eq!(machine.memory_bus.read_byte(0xDC0031), BusResult::Ready(6));
+    assert_eq!(
+        machine.memory_bus.cpu_bus().read_byte(0xDC0031),
+        BusResult::Ready(6)
+    );
     machine.memory_bus.rtc.supply_host_utc(UTC + 63);
-    assert_eq!(machine.memory_bus.read_byte(0xDC0031), BusResult::Ready(1));
-    assert_eq!(machine.memory_bus.read_byte(0xDC0001), BusResult::Ready(6));
+    assert_eq!(
+        machine.memory_bus.cpu_bus().read_byte(0xDC0031),
+        BusResult::Ready(1)
+    );
+    assert_eq!(
+        machine.memory_bus.cpu_bus().read_byte(0xDC0001),
+        BusResult::Ready(6)
+    );
 }
 
 #[test]
@@ -191,8 +233,14 @@ fn rtc_resets_preserve_clock_and_battery() {
         assert_eq!(machine.cck, 0);
         assert_eq!(machine.memory_bus.rtc, rtc_before);
         machine.memory_bus.rtc.supply_host_utc(UTC + 2);
-        assert_eq!(machine.memory_bus.read_byte(0xDC0001), BusResult::Ready(0));
-        assert_eq!(machine.memory_bus.read_byte(0xDC0005), BusResult::Ready(1));
+        assert_eq!(
+            machine.memory_bus.cpu_bus().read_byte(0xDC0001),
+            BusResult::Ready(0)
+        );
+        assert_eq!(
+            machine.memory_bus.cpu_bus().read_byte(0xDC0005),
+            BusResult::Ready(1)
+        );
     }
 }
 
@@ -205,34 +253,34 @@ fn test_rtc_unmapped_on_bare_512k() {
 
     // Unmapped RTC space ($DC0000..$DC003F) returns open bus $FF on both even and odd bytes
     assert_eq!(
-        machine.memory_bus.read_byte(0xDC0000),
+        machine.memory_bus.cpu_bus().read_byte(0xDC0000),
         BusResult::Ready(0xFF)
     );
     assert_eq!(
-        machine.memory_bus.read_byte(0xDC0001),
+        machine.memory_bus.cpu_bus().read_byte(0xDC0001),
         BusResult::Ready(0xFF)
     );
     assert_eq!(
-        machine.memory_bus.read_byte(0xDC0004),
+        machine.memory_bus.cpu_bus().read_byte(0xDC0004),
         BusResult::Ready(0xFF)
     );
     assert_eq!(
-        machine.memory_bus.read_byte(0xDC0005),
+        machine.memory_bus.cpu_bus().read_byte(0xDC0005),
         BusResult::Ready(0xFF)
     );
     assert_eq!(
-        machine.memory_bus.read_byte(0xDC003C),
+        machine.memory_bus.cpu_bus().read_byte(0xDC003C),
         BusResult::Ready(0xFF)
     );
     assert_eq!(
-        machine.memory_bus.read_byte(0xDC003D),
+        machine.memory_bus.cpu_bus().read_byte(0xDC003D),
         BusResult::Ready(0xFF)
     );
 
     // Writes are silent no-ops
-    let _ = machine.memory_bus.write_byte(0xDC0001, 0x05);
+    let _ = machine.memory_bus.cpu_bus().write_byte(0xDC0001, 0x05);
     assert_eq!(
-        machine.memory_bus.read_byte(0xDC0001),
+        machine.memory_bus.cpu_bus().read_byte(0xDC0001),
         BusResult::Ready(0xFF)
     );
 }
@@ -246,39 +294,39 @@ fn test_rtc_odd_byte_addressing() {
 
     // Even byte addresses in RTC space ($DC0000, $DC0002, ...) return open bus $FF
     assert_eq!(
-        machine.memory_bus.read_byte(0xDC0000),
+        machine.memory_bus.cpu_bus().read_byte(0xDC0000),
         BusResult::Ready(0xFF)
     );
     assert_eq!(
-        machine.memory_bus.read_byte(0xDC0002),
+        machine.memory_bus.cpu_bus().read_byte(0xDC0002),
         BusResult::Ready(0xFF)
     );
     assert_eq!(
-        machine.memory_bus.read_byte(0xDC000E),
+        machine.memory_bus.cpu_bus().read_byte(0xDC000E),
         BusResult::Ready(0xFF)
     );
 
     // Odd byte addresses return active 4-bit nibbles ($00..$0F)
     assert!(matches!(
-        machine.memory_bus.read_byte(0xDC0001),
+        machine.memory_bus.cpu_bus().read_byte(0xDC0001),
         BusResult::Ready(0..=0x0F)
     ));
     assert!(matches!(
-        machine.memory_bus.read_byte(0xDC0005),
+        machine.memory_bus.cpu_bus().read_byte(0xDC0005),
         BusResult::Ready(0..=0x0F)
     ));
     assert!(matches!(
-        machine.memory_bus.read_byte(0xDC0009),
+        machine.memory_bus.cpu_bus().read_byte(0xDC0009),
         BusResult::Ready(0..=0x0F)
     ));
 
     // Even byte writes do not alter odd byte register state
-    let BusResult::Ready(before) = machine.memory_bus.read_byte(0xDC0001) else {
+    let BusResult::Ready(before) = machine.memory_bus.cpu_bus().read_byte(0xDC0001) else {
         panic!("Expected a completed bus read");
     };
-    let _ = machine.memory_bus.write_byte(0xDC0000, 0x0A);
+    let _ = machine.memory_bus.cpu_bus().write_byte(0xDC0000, 0x0A);
     assert_eq!(
-        machine.memory_bus.read_byte(0xDC0001),
+        machine.memory_bus.cpu_bus().read_byte(0xDC0001),
         BusResult::Ready(before)
     );
 }
@@ -293,31 +341,70 @@ fn test_rtc_bcd_decomposition_and_registers() {
     machine.memory_bus.rtc.set_time(732205628);
 
     // Register 0 (1s sec) -> 8
-    assert_eq!(machine.memory_bus.read_byte(0xDC0001), BusResult::Ready(8));
+    assert_eq!(
+        machine.memory_bus.cpu_bus().read_byte(0xDC0001),
+        BusResult::Ready(8)
+    );
     // Register 1 (10s sec) -> 0
-    assert_eq!(machine.memory_bus.read_byte(0xDC0005), BusResult::Ready(0));
+    assert_eq!(
+        machine.memory_bus.cpu_bus().read_byte(0xDC0005),
+        BusResult::Ready(0)
+    );
     // Register 2 (1s min) -> 7
-    assert_eq!(machine.memory_bus.read_byte(0xDC0009), BusResult::Ready(7));
+    assert_eq!(
+        machine.memory_bus.cpu_bus().read_byte(0xDC0009),
+        BusResult::Ready(7)
+    );
     // Register 3 (10s min) -> 2
-    assert_eq!(machine.memory_bus.read_byte(0xDC000D), BusResult::Ready(2));
+    assert_eq!(
+        machine.memory_bus.cpu_bus().read_byte(0xDC000D),
+        BusResult::Ready(2)
+    );
     // Register 4 (1s hour) -> 4
-    assert_eq!(machine.memory_bus.read_byte(0xDC0011), BusResult::Ready(4));
+    assert_eq!(
+        machine.memory_bus.cpu_bus().read_byte(0xDC0011),
+        BusResult::Ready(4)
+    );
     // Register 5 (10s hour) -> 1
-    assert_eq!(machine.memory_bus.read_byte(0xDC0015), BusResult::Ready(1));
+    assert_eq!(
+        machine.memory_bus.cpu_bus().read_byte(0xDC0015),
+        BusResult::Ready(1)
+    );
     // Register 6 (1s day) -> 5
-    assert_eq!(machine.memory_bus.read_byte(0xDC0019), BusResult::Ready(5));
+    assert_eq!(
+        machine.memory_bus.cpu_bus().read_byte(0xDC0019),
+        BusResult::Ready(5)
+    );
     // Register 7 (10s day) -> 1
-    assert_eq!(machine.memory_bus.read_byte(0xDC001D), BusResult::Ready(1));
+    assert_eq!(
+        machine.memory_bus.cpu_bus().read_byte(0xDC001D),
+        BusResult::Ready(1)
+    );
     // Register 8 (1s month) -> 3
-    assert_eq!(machine.memory_bus.read_byte(0xDC0021), BusResult::Ready(3));
+    assert_eq!(
+        machine.memory_bus.cpu_bus().read_byte(0xDC0021),
+        BusResult::Ready(3)
+    );
     // Register 9 (10s month) -> 0
-    assert_eq!(machine.memory_bus.read_byte(0xDC0025), BusResult::Ready(0));
+    assert_eq!(
+        machine.memory_bus.cpu_bus().read_byte(0xDC0025),
+        BusResult::Ready(0)
+    );
     // Register A (1s year) -> 3
-    assert_eq!(machine.memory_bus.read_byte(0xDC0029), BusResult::Ready(3));
+    assert_eq!(
+        machine.memory_bus.cpu_bus().read_byte(0xDC0029),
+        BusResult::Ready(3)
+    );
     // Register B (10s year) -> 9 (for 1993)
-    assert_eq!(machine.memory_bus.read_byte(0xDC002D), BusResult::Ready(9));
+    assert_eq!(
+        machine.memory_bus.cpu_bus().read_byte(0xDC002D),
+        BusResult::Ready(9)
+    );
     // Register C (day of week: 1 = Monday)
-    assert_eq!(machine.memory_bus.read_byte(0xDC0031), BusResult::Ready(1));
+    assert_eq!(
+        machine.memory_bus.cpu_bus().read_byte(0xDC0031),
+        BusResult::Ready(1)
+    );
 }
 
 #[test]
@@ -329,25 +416,37 @@ fn test_rtc_12_hour_mode() {
     machine.memory_bus.rtc.set_time(732205628);
 
     // Switch to 12-hour mode by clearing Bit 2 of Control Register F ($DC003D)
-    let BusResult::Ready(ctrl_f) = machine.memory_bus.read_byte(0xDC003D) else {
+    let BusResult::Ready(ctrl_f) = machine.memory_bus.cpu_bus().read_byte(0xDC003D) else {
         panic!("Expected a completed bus read");
     };
-    let _ = machine.memory_bus.write_byte(0xDC003D, ctrl_f & !0x04);
+    let _ = machine
+        .memory_bus
+        .cpu_bus()
+        .write_byte(0xDC003D, ctrl_f & !0x04);
 
     // In 12-hour mode:
     // Reg 4 = 2 (1s hour)
-    assert_eq!(machine.memory_bus.read_byte(0xDC0011), BusResult::Ready(2));
+    assert_eq!(
+        machine.memory_bus.cpu_bus().read_byte(0xDC0011),
+        BusResult::Ready(2)
+    );
     // Reg 5 = PM bit (bit 2 = 0x04), 10s hour is 0 -> 0x04
     assert_eq!(
-        machine.memory_bus.read_byte(0xDC0015),
+        machine.memory_bus.cpu_bus().read_byte(0xDC0015),
         BusResult::Ready(0x04)
     );
 
     // Midnight 00:15:00 should be 12:15 AM
     machine.memory_bus.rtc.set_time(732154500);
     // Reg 4 = 2, Reg 5 = 1 (12 AM, PM bit 0)
-    assert_eq!(machine.memory_bus.read_byte(0xDC0011), BusResult::Ready(2));
-    assert_eq!(machine.memory_bus.read_byte(0xDC0015), BusResult::Ready(1));
+    assert_eq!(
+        machine.memory_bus.cpu_bus().read_byte(0xDC0011),
+        BusResult::Ready(2)
+    );
+    assert_eq!(
+        machine.memory_bus.cpu_bus().read_byte(0xDC0015),
+        BusResult::Ready(1)
+    );
 }
 
 #[test]
@@ -356,24 +455,39 @@ fn test_rtc_hold_register_latching() {
     let mut machine = A500Machine::new(config);
 
     machine.memory_bus.rtc.set_time(732196028); // Seconds = 08
-    assert_eq!(machine.memory_bus.read_byte(0xDC0001), BusResult::Ready(8));
+    assert_eq!(
+        machine.memory_bus.cpu_bus().read_byte(0xDC0001),
+        BusResult::Ready(8)
+    );
 
     // Engage HOLD (Bit 0 of Control Register D, addr $DC0035)
-    let _ = machine.memory_bus.write_byte(0xDC0035, 0x01);
+    let _ = machine.memory_bus.cpu_bus().write_byte(0xDC0035, 0x01);
 
     // Supply host time five seconds later.
     machine.memory_bus.rtc.supply_host_utc(UTC + 5);
 
     // While HOLD is engaged, readable register latches are frozen
-    assert_eq!(machine.memory_bus.read_byte(0xDC0001), BusResult::Ready(8));
-    assert_eq!(machine.memory_bus.read_byte(0xDC0005), BusResult::Ready(0));
+    assert_eq!(
+        machine.memory_bus.cpu_bus().read_byte(0xDC0001),
+        BusResult::Ready(8)
+    );
+    assert_eq!(
+        machine.memory_bus.cpu_bus().read_byte(0xDC0005),
+        BusResult::Ready(0)
+    );
 
     // Release HOLD (clear Bit 0)
-    let _ = machine.memory_bus.write_byte(0xDC0035, 0x00);
+    let _ = machine.memory_bus.cpu_bus().write_byte(0xDC0035, 0x00);
 
     // Now registers reflect the advanced time (08 + 5 = 13 seconds)
-    assert_eq!(machine.memory_bus.read_byte(0xDC0001), BusResult::Ready(3)); // 1s digit of 13
-    assert_eq!(machine.memory_bus.read_byte(0xDC0005), BusResult::Ready(1)); // 10s digit of 13
+    assert_eq!(
+        machine.memory_bus.cpu_bus().read_byte(0xDC0001),
+        BusResult::Ready(3)
+    ); // 1s digit of 13
+    assert_eq!(
+        machine.memory_bus.cpu_bus().read_byte(0xDC0005),
+        BusResult::Ready(1)
+    ); // 10s digit of 13
 }
 
 #[test]
@@ -386,13 +500,16 @@ fn restored_configuration_changes_presence_without_replacing_clock() {
     let battery = machine.memory_bus.rtc.battery_data();
     machine.load_state(&bare);
     assert_eq!(
-        machine.memory_bus.read_byte(0xDC0001),
+        machine.memory_bus.cpu_bus().read_byte(0xDC0001),
         BusResult::Ready(0xFF)
     );
     machine.load_state(&saved);
     assert_eq!(machine.memory_bus.rtc.time(), time);
     assert_eq!(machine.memory_bus.rtc.battery_data(), battery);
-    assert_eq!(machine.memory_bus.read_byte(0xDC0001), BusResult::Ready(8));
+    assert_eq!(
+        machine.memory_bus.cpu_bus().read_byte(0xDC0001),
+        BusResult::Ready(8)
+    );
 }
 
 #[test]
@@ -403,25 +520,25 @@ fn test_rtc_bank_boundary_open_bus() {
     // Inside RTC window ($DC0000..$DC003F):
     // Register 15 at $DC003D is mapped
     assert_ne!(
-        machine.memory_bus.read_byte(0xDC003D),
+        machine.memory_bus.cpu_bus().read_byte(0xDC003D),
         BusResult::Ready(0xFF)
     );
 
     // Outside RTC window ($DC0040..$DCFFFF in Bank $DC):
     assert_eq!(
-        machine.memory_bus.read_byte(0xDC0040),
+        machine.memory_bus.cpu_bus().read_byte(0xDC0040),
         BusResult::Ready(0xFF)
     );
     assert_eq!(
-        machine.memory_bus.read_byte(0xDC0041),
+        machine.memory_bus.cpu_bus().read_byte(0xDC0041),
         BusResult::Ready(0xFF)
     );
     assert_eq!(
-        machine.memory_bus.read_byte(0xDC1000),
+        machine.memory_bus.cpu_bus().read_byte(0xDC1000),
         BusResult::Ready(0xFF)
     );
     assert_eq!(
-        machine.memory_bus.read_byte(0xDCFFFF),
+        machine.memory_bus.cpu_bus().read_byte(0xDCFFFF),
         BusResult::Ready(0xFF)
     );
 }

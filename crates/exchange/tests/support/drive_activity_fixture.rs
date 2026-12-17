@@ -1,9 +1,9 @@
 //! CIA and keyboard fixtures for native drive activity tests.
 
 use crate::test_support::binary_fixture::LoadBinaryFixture;
-use config::cpu_bus::{BusResult, CpuBus};
 use debugger::DebuggerSession;
 use machine_loop::A500Machine;
+use machine_loop::BusResult;
 
 const CIA_B_PRB: u32 = 0xbfd100;
 const CIA_B_DDRB: u32 = 0xbfd300;
@@ -103,7 +103,7 @@ fn write_controls(machine: &mut A500Machine, controls: &[u8]) {
 
 fn write_cia(machine: &mut A500Machine, address: u32, value: u8) {
     while !matches!(
-        machine.memory_bus.write_byte(address, value),
+        machine.memory_bus.cpu_bus().write_byte(address, value),
         BusResult::Ready(())
     ) {
         machine.step_cck();

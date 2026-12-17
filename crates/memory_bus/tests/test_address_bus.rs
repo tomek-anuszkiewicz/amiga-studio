@@ -1,6 +1,6 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
-use config::cpu_bus::{BusResult, CpuBus};
+use memory_bus::BusResult;
 use memory_bus::MemoryState;
 
 #[test]
@@ -17,37 +17,37 @@ fn test_bus_result_methods() {
 }
 
 #[test]
-fn test_address_bus_trait_word_and_byte_accesses() {
+fn test_address_bus_port_word_and_byte_accesses() {
     let mut bus = MemoryState::new();
     bus.map_chip_ram_to_low_memory();
 
-    let trait_bus: &mut dyn CpuBus = &mut bus;
-    assert_eq!(trait_bus.write_word(0x002000, 0x1234), BusResult::Ready(()));
-    assert_eq!(trait_bus.read_word(0x002000), BusResult::Ready(0x1234));
-    assert_eq!(trait_bus.read_word_untimed(0x002000), 0x1234);
-    assert_eq!(trait_bus.write_byte(0x002000, 0x56), BusResult::Ready(()));
-    assert_eq!(trait_bus.read_byte(0x002000), BusResult::Ready(0x56));
+    let mut port = bus.cpu_bus();
+    assert_eq!(port.write_word(0x002000, 0x1234), BusResult::Ready(()));
+    assert_eq!(port.read_word(0x002000), BusResult::Ready(0x1234));
+    assert_eq!(port.read_word_untimed(0x002000), 0x1234);
+    assert_eq!(port.write_byte(0x002000, 0x56), BusResult::Ready(()));
+    assert_eq!(port.read_byte(0x002000), BusResult::Ready(0x56));
 }
 
 #[test]
-fn test_address_bus_trait_arbitration_wait_states() {
+fn test_address_bus_port_arbitration_wait_states() {
     let mut bus = MemoryState::new();
     bus.map_chip_ram_to_low_memory();
     bus.chip_ram_blocked = true;
 
     {
-        let trait_bus: &mut dyn CpuBus = &mut bus;
-        assert_eq!(trait_bus.read_word(0x001000), BusResult::WaitState);
-        assert_eq!(trait_bus.write_word(0x001000, 0xCAFE), BusResult::WaitState);
-        assert_eq!(trait_bus.read_byte(0x001000), BusResult::WaitState);
-        assert_eq!(trait_bus.write_byte(0x001000, 0x42), BusResult::WaitState);
+        let mut port = bus.cpu_bus();
+        assert_eq!(port.read_word(0x001000), BusResult::WaitState);
+        assert_eq!(port.write_word(0x001000, 0xCAFE), BusResult::WaitState);
+        assert_eq!(port.read_byte(0x001000), BusResult::WaitState);
+        assert_eq!(port.write_byte(0x001000, 0x42), BusResult::WaitState);
 
         // Non-intrusive debug read ignores bus lock
-        assert_eq!(trait_bus.read_word_untimed(0x001000), 0x0000);
+        assert_eq!(port.read_word_untimed(0x001000), 0x0000);
     }
 
     // Unblocking restores Ready status
     bus.chip_ram_blocked = false;
-    let trait_bus: &mut dyn CpuBus = &mut bus;
-    assert_eq!(trait_bus.read_word(0x001000), BusResult::Ready(0x0000));
+    let mut port = bus.cpu_bus();
+    assert_eq!(port.read_word(0x001000), BusResult::Ready(0x0000));
 }

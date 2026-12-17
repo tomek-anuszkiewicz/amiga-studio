@@ -5,8 +5,8 @@ mod common;
 use config::cia_reg;
 use config::custom_reg;
 use config::{A500Config, VideoStandard};
+use machine_loop::A500Machine;
 use machine_loop::BusResult;
-use machine_loop::{A500Machine, CpuBus};
 
 #[test]
 fn test_cross_chip_bplcon0_broadcast_latencies() {
@@ -14,7 +14,7 @@ fn test_cross_chip_bplcon0_broadcast_latencies() {
 
     // Write BPLCON0 ($DFF100) = 0x8200 (HIRES mode) via memory bus router
     assert_eq!(
-        machine.memory_bus.write_word(
+        machine.memory_bus.cpu_bus().write_word(
             0xDFF000 + u32::from(custom_reg::denise::REGISTER_BPLCON0),
             0x8200
         ),
@@ -49,7 +49,7 @@ fn test_cross_chip_dmacon_broadcast_to_agnus_and_paula() {
 
     // Write DMACON ($DFF096) = SET DMAEN (bit 9) + DSKEN (bit 4) + AUD0EN (bit 0) = 0x8211
     assert_eq!(
-        machine.memory_bus.write_word(
+        machine.memory_bus.cpu_bus().write_word(
             0xDFF000 + u32::from(custom_reg::agnus::REGISTER_DMACON),
             0x8211
         ),
@@ -80,7 +80,7 @@ fn test_cia_a_overlay_follows_committed_port_level() {
     ] {
         let before = machine.memory_bus.memory.is_low_memory_overlay_active();
         assert_eq!(
-            machine.memory_bus.write_byte(addr, value),
+            machine.memory_bus.cpu_bus().write_byte(addr, value),
             BusResult::WaitState
         );
         assert_eq!(
@@ -106,7 +106,7 @@ fn test_cia_a_overlay_follows_committed_port_level() {
         );
         let expected_word = if expected_overlay { 0x1234 } else { 0 };
         assert_eq!(
-            machine.memory_bus.read_word(0),
+            machine.memory_bus.cpu_bus().read_word(0),
             BusResult::Ready(expected_word)
         );
         machine.step_cycles(5);
@@ -128,7 +128,7 @@ fn test_paula_interrupt_cascade_to_cpu_ipl() {
 
     // Write INTENA ($DFF09A) = 0xC020 (SET master INTEN + Level 3 VBlank)
     assert_eq!(
-        machine.memory_bus.write_word(
+        machine.memory_bus.cpu_bus().write_word(
             0xDFF000 + u32::from(custom_reg::paula::REGISTER_INTENA),
             0xC020
         ),
@@ -136,7 +136,7 @@ fn test_paula_interrupt_cascade_to_cpu_ipl() {
     );
     // Write INTREQ ($DFF09C) = 0x8020 (SET Level 3 VBlank request)
     assert_eq!(
-        machine.memory_bus.write_word(
+        machine.memory_bus.cpu_bus().write_word(
             0xDFF000 + u32::from(custom_reg::paula::REGISTER_INTREQ),
             0x8020
         ),
@@ -163,6 +163,7 @@ fn test_bus_custom_registers_snapshot_sync_and_open_bus() {
     // Reading DMACONR ($DFF002) from bus returns 0x0200
     let BusResult::Ready(dmaconr) = machine
         .memory_bus
+        .cpu_bus()
         .read_word(0xDFF000 + u32::from(custom_reg::agnus::REGISTER_DMACONR))
     else {
         panic!("Expected a completed bus read");
@@ -172,6 +173,7 @@ fn test_bus_custom_registers_snapshot_sync_and_open_bus() {
     // Reading write-only register (e.g. BPLCON0 at $DFF100) returns 0xFFFF (open bus)
     let BusResult::Ready(bplcon0_read) = machine
         .memory_bus
+        .cpu_bus()
         .read_word(0xDFF000 + u32::from(custom_reg::denise::REGISTER_BPLCON0))
     else {
         panic!("Expected a completed bus read");

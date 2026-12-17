@@ -10,11 +10,100 @@ pub const MASK_OCS_DMA_HIGH: u16 = (MASK_OCS_DMA_ADDRESS >> 16) as u16;
 /// Significant bits of an OCS DMA pointer's low register word.
 pub const MASK_OCS_DMA_LOW: u16 = MASK_OCS_DMA_ADDRESS as u16;
 
-/// DMA cannot inspect raw storage, use CPU decoding or reopen a memory cycle.
-pub trait ChipRamAccess {
-    /// Receives the current slot's DMA word grant in builds without the Final feature.
-    fn report_dma_grant(&mut self, _granted: bool) {}
+#[cfg(feature = "dma-test-support")]
+#[path = "../test_support/mod.rs"]
+mod test_support;
+#[cfg(feature = "dma-test-support")]
+pub use test_support::ChipRamTransfer;
 
-    fn read_chip_word(&mut self, address: u32) -> u16;
-    fn write_chip_word(&mut self, address: u32, value: u16);
+/// Direct word access to Chip RAM during a DMA cycle.
+#[derive(Debug)]
+pub struct ChipRamBus<'a> {
+    bytes: &'a mut [u8],
+    address_mask: u32,
+    #[cfg(not(feature = "final"))]
+    granted: bool,
+    #[cfg(not(feature = "final"))]
+    transferred: bool,
+    #[cfg(feature = "dma-test-support")]
+    observation: Option<test_support::Observation<'a>>,
+}
+
+impl<'a> ChipRamBus<'a> {
+    pub fn new(bytes: &'a mut [u8]) -> Self {
+        Self {
+            bytes,
+            address_mask: MASK_OCS_DMA_ADDRESS,
+            #[cfg(not(feature = "final"))]
+            granted: false,
+            #[cfg(not(feature = "final"))]
+            transferred: false,
+            #[cfg(feature = "dma-test-support")]
+            observation: None,
+        }
+    }
+
+    /// Mirrors a smaller power-of-two allocation in standalone chip fixtures.
+    pub fn mirrored(bytes: &'a mut [u8]) -> Self {
+        let address_mask = MASK_OCS_DMA_ADDRESS & (bytes.len().saturating_sub(1) as u32);
+        Self {
+            address_mask,
+            ..Self::new(bytes)
+        }
+    }
+
+    /// Reports whether Agnus grants a word in the current CCK.
+    #[inline]
+    pub fn report_dma_grant(&mut self, granted: bool) {
+        #[cfg(not(feature = "final"))]
+        {
+            self.granted = granted;
+        }
+        #[cfg(feature = "final")]
+        let _ = granted;
+    }
+
+    #[inline]
+    pub fn read_chip_word(&mut self, address: u32) -> u16 {
+        #[cfg(not(feature = "final"))]
+        self.admit_word("read", address);
+        let offset = (address & self.address_mask) as usize;
+        let word = u16::from_be_bytes([self.bytes[offset], self.bytes[offset + 1]]);
+        #[cfg(feature = "dma-test-support")]
+        if let Some(observation) = &mut self.observation {
+            *observation.transfer = Some(ChipRamTransfer::Read(address, word));
+        }
+        word
+    }
+
+    #[inline]
+    pub fn write_chip_word(&mut self, address: u32, word: u16) {
+        #[cfg(not(feature = "final"))]
+        self.admit_word("write", address);
+        #[cfg(feature = "dma-test-support")]
+        if let Some(observation) = &mut self.observation {
+            *observation.transfer = Some(ChipRamTransfer::Write(address, word));
+            if observation.suppress_write == Some(address) {
+                return;
+            }
+        }
+        let offset = (address & self.address_mask) as usize;
+        self.bytes[offset..offset + 2].copy_from_slice(&word.to_be_bytes());
+    }
+
+    #[cfg(not(feature = "final"))]
+    #[inline]
+    fn admit_word(&mut self, operation: &str, address: u32) {
+        if !self.granted {
+            crate::fatal_emulation_error(format_args!(
+                "Chip RAM DMA word {operation} at {address:#x} without a DMA grant"
+            ));
+        }
+        if self.transferred {
+            crate::fatal_emulation_error(format_args!(
+                "Chip RAM DMA word {operation} at {address:#x}: second DMA transfer in the same CCK"
+            ));
+        }
+        self.transferred = true;
+    }
 }

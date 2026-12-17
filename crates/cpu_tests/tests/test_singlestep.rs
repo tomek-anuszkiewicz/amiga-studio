@@ -596,7 +596,7 @@ fn test_stop() {
     cpu.state.set_ir(0x4E72); // STOP #$2000
     cpu.state.set_prefetch(0x2000);
 
-    cpu.step_instruction(&mut bus);
+    cpu.step_instruction(&mut bus.cpu_bus());
     assert!(cpu.state.is_stopped());
     assert_eq!(cpu.state.sr(), 0x2000);
 }

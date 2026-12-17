@@ -1,6 +1,6 @@
 use agnus::blitter::Blitter;
 use agnus::copper::{Copper, CopperState};
-use config::chip_ram::ChipRamAccess;
+use config::chip_ram::ChipRamTransfer as Transfer;
 
 #[path = "bench_agnus_blitter_line.rs"]
 mod bench_agnus_blitter_line;
@@ -234,17 +234,12 @@ struct Move {
     value: u16,
 }
 
-#[derive(Debug, PartialEq, Eq)]
-enum Transfer {
-    Read(u32, u16),
-    Write(u32, u16),
-}
-
 trait Observe {
     fn read(&mut self, _transfer: Transfer, _cck: usize) {}
 
-    fn write(&mut self, _address: u32, _value: u16, _cck: usize) -> bool {
-        true
+    fn write(&mut self, _address: u32, _value: u16, _cck: usize) {}
+    fn suppressed_write(&self, _cck: usize) -> Option<u32> {
+        None
     }
 
     fn blitter_step(&mut self, _blitter: &Blitter) {}
@@ -266,10 +261,15 @@ impl Observe for Trace {
         self.transfer_ccks.push(cck);
     }
 
-    fn write(&mut self, address: u32, value: u16, cck: usize) -> bool {
+    fn write(&mut self, address: u32, value: u16, cck: usize) {
         self.transfers.push(Transfer::Write(address, value));
         self.transfer_ccks.push(cck);
-        self.drop_write_at != Some((address, cck))
+    }
+
+    fn suppressed_write(&self, cck: usize) -> Option<u32> {
+        self.drop_write_at
+            .filter(|&(_, clock)| clock == cck)
+            .map(|(address, _)| address)
     }
 
     fn blitter_step(&mut self, blitter: &Blitter) {
@@ -292,19 +292,24 @@ impl<O> Memory<O> {
     }
 }
 
-impl<O: Observe> ChipRamAccess for Memory<O> {
-    fn read_chip_word(&mut self, address: u32) -> u16 {
-        self.reads += 1;
-        let value = self.ram.read_chip_word(address);
-        self.observer.read(Transfer::Read(address, value), self.cck);
-        value
+impl<O: Observe> Memory<O> {
+    fn record(&mut self, transfer: Transfer) {
+        match transfer {
+            Transfer::Read(_, _) => {
+                self.reads += 1;
+                self.observer.read(transfer, self.cck);
+            }
+            Transfer::Write(address, value) => {
+                self.writes += 1;
+                self.observer.write(address, value, self.cck);
+            }
+        }
     }
 
-    fn write_chip_word(&mut self, address: u32, value: u16) {
-        self.writes += 1;
-        if self.observer.write(address, value, self.cck) {
-            self.ram.write_chip_word(address, value);
-        }
+    fn read_chip_word(&mut self, address: u32) -> u16 {
+        let value = self.ram.port().read_chip_word(address);
+        self.record(Transfer::Read(address, value));
+        value
     }
 }
 
@@ -732,7 +737,15 @@ impl<O> Trial<O> {
                 // One excess CCK distinguishes a late or stuck operation.
                 for _ in 0..=expected.ccks {
                     memory.next_cck();
-                    blitter.step_cck(memory, true);
+                    let mut transfer = None;
+                    let suppress_write = memory.observer.suppressed_write(memory.cck);
+                    blitter.step_cck(
+                        &mut memory.ram.port().observe(&mut transfer, suppress_write),
+                        true,
+                    );
+                    if let Some(transfer) = transfer {
+                        memory.record(transfer);
+                    }
                     memory.observer.blitter_step(blitter);
                     if !blitter.is_busy {
                         break;

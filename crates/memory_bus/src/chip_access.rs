@@ -1,7 +1,7 @@
 //! Runtime transfers and explicit side-effect-free physical inspection.
 
 use crate::MemoryState;
-use config::chip_ram::{ChipRamAccess, MASK_OCS_DMA_ADDRESS};
+use config::chip_ram::{ChipRamBus, MASK_OCS_DMA_ADDRESS};
 
 impl MemoryState {
     pub fn chip_ram_len(&self) -> usize {
@@ -26,22 +26,8 @@ impl MemoryState {
     }
 
     /// Lends the Chip RAM allocation for DMA without lending the CPU map.
-    pub fn chip_ram_for_dma(&mut self) -> ChipRam<'_> {
-        ChipRam(&mut self.chip_ram)
-    }
-}
-
-/// DMA access to the contiguous Chip RAM allocation.
-#[derive(Debug)]
-pub struct ChipRam<'a>(&'a mut [u8]);
-
-impl ChipRamAccess for ChipRam<'_> {
-    fn read_chip_word(&mut self, address: u32) -> u16 {
-        read_word(self.0, address)
-    }
-
-    fn write_chip_word(&mut self, address: u32, value: u16) {
-        write_word(self.0, address, value);
+    pub fn chip_ram_for_dma(&mut self) -> ChipRamBus<'_> {
+        ChipRamBus::new(&mut self.chip_ram)
     }
 }
 
