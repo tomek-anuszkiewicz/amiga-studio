@@ -139,7 +139,13 @@ fn stale_disk_grant_without_data_does_not_transfer_or_advance_counts() {
     );
     assert_eq!(machine.physical_memory.read_chip_word_debug(0x100), 0xabcd);
     // No storage access was admitted by the stale grant in this same CCK.
-    assert_eq!(machine.physical_memory.read_chip_word(0x100), 0xabcd);
+    assert_eq!(
+        machine
+            .physical_memory
+            .chip_ram_for_dma()
+            .read_chip_word(0x100),
+        0xabcd
+    );
 }
 
 #[cfg(not(feature = "final"))]

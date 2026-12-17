@@ -229,7 +229,9 @@ fn full_capacity_register_replay_does_not_block_interrupt_pins() {
         assert!(machine.denise.set_bpldat(0, value));
     }
     machine.cck = machine.cck.wrapping_add(1);
-    let agnus_due = machine.agnus.step_cck(&mut machine.physical_memory);
+    let agnus_due = machine
+        .agnus
+        .step_cck(&mut machine.physical_memory.chip_ram_for_dma());
     let denise_due = machine.denise.step_cck();
     assert_eq!(agnus_due.len(), agnus::Agnus::MUTATION_CAPACITY);
     assert_eq!(denise_due.len(), denise::Denise::MUTATION_CAPACITY);

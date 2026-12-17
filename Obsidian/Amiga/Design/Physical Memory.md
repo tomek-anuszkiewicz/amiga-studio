@@ -90,7 +90,9 @@ so the emulator can start headless.
 ## Runtime access admission
 
 Agnus and its Copper, Blitter, bitplane, sprite, audio and disk engines use
-`ChipRamAccess` to transfer words without access to the underlying bytes.
+`ChipRamAccess` to transfer words. The machine lends a view of the Chip RAM
+allocation for the CCK. The view exposes word transfers and carries no
+motherboard routing or CPU state.
 CPU Chip RAM handlers access the same storage once the contention flag
 permits access. CPU Slow RAM handlers check the same flag, but use separate
 storage.

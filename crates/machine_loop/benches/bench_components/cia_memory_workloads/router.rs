@@ -264,7 +264,7 @@ fn verify_attempt(
         BusResult::WaitState => {
             // A denied CPU operation leaves the physical slot available to DMA.
             let guard_address = (START - GUARD_BYTES) as u32;
-            if bus.mem.read_chip_word(guard_address) != INITIAL_WORD {
+            if bus.mem.chip_ram_for_dma().read_chip_word(guard_address) != INITIAL_WORD {
                 return Err(format!("DMA read of the guard failed at CCK {cck}"));
             }
         }

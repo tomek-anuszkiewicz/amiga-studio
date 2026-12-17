@@ -199,16 +199,13 @@ impl A500Machine {
         // Start of subsystem CCK: sample inputs before receiver work, even while waiting.
         self.sample_signal_pins_start_cck();
         // 1. Advance Agnus and deliver a granted Paula disk word to Chip RAM.
+        let memory = self.physical_memory.chip_ram_for_dma();
         #[cfg(not(feature = "final"))]
-        let mut checked_memory = CheckedDmaChipRam {
-            memory: &mut self.physical_memory,
+        let memory = CheckedDmaChipRam {
+            memory,
             granted: false,
             transferred: false,
         };
-        #[cfg(not(feature = "final"))]
-        let memory = &mut checked_memory;
-        #[cfg(feature = "final")]
-        let memory = &mut self.physical_memory;
         step_agnus_and_disk(&mut self.agnus, &mut self.paula, memory);
         self.physical_memory.chip_ram_blocked = self.agnus.chip_ram_blocked;
 
@@ -319,9 +316,9 @@ impl A500Machine {
 fn step_agnus_and_disk(
     agnus: &mut agnus::Agnus,
     paula: &mut paula::Paula,
-    memory: &mut impl ChipRamAccess,
+    mut memory: impl ChipRamAccess,
 ) {
-    agnus.step_cck(memory);
+    agnus.step_cck(&mut memory);
     if let Some(address) = agnus.pending_dsk_dma_slot {
         if let Some(word) = paula.disk_dma_word() {
             memory.write_chip_word(address, word);
@@ -334,7 +331,7 @@ fn step_agnus_and_disk(
 
 #[cfg(not(feature = "final"))]
 struct CheckedDmaChipRam<'a> {
-    memory: &'a mut PhysicalMemory,
+    memory: physical_memory::ChipRam<'a>,
     granted: bool,
     transferred: bool,
 }

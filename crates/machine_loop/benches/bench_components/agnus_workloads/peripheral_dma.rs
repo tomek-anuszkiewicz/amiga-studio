@@ -322,9 +322,10 @@ pub(super) fn disk(options: &Options, to_disk: bool) -> Result<Report, String> {
                 // The copy preserves the final CCK's admission state. A
                 // transfer on the empty grant would leave no access here.
                 let mut ram = machine.physical_memory.clone();
-                require(ram.read_chip_word(DISK_BASE + 6) == DISK_GUARD, || {
-                    String::from("The empty slot changed the next word")
-                })?;
+                require(
+                    ram.chip_ram_for_dma().read_chip_word(DISK_BASE + 6) == DISK_GUARD,
+                    || String::from("The empty slot changed the next word"),
+                )?;
             }
             Ok(json!({"units": count, "ccks": ccks, "empty_slots": usize::from(*empty)}))
         },

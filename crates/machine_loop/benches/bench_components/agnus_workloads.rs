@@ -50,7 +50,7 @@ fn make_ram() -> PhysicalMemory {
 }
 
 fn step(agnus: &mut Agnus, ram: &mut PhysicalMemory) {
-    agnus.step_cck(ram);
+    agnus.step_cck(&mut ram.chip_ram_for_dma());
 }
 
 fn require(condition: bool, message: impl FnOnce() -> String) -> Result<(), String> {

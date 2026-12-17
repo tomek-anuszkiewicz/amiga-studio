@@ -247,7 +247,7 @@ fn private_access_and_debug_reads_do_not_create_shared_bus_requests() {
 
 impl TestMotherboard {
     fn step_agnus(&mut self) -> &[(u16, u16)] {
-        self.agnus.step_cck(&mut self.mem)
+        self.agnus.step_cck(&mut self.mem.chip_ram_for_dma())
     }
 
     fn new() -> Self {

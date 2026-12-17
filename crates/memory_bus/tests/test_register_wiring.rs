@@ -154,7 +154,7 @@ fn every_ocs_write_reaches_only_its_owners_and_is_delivered_once_when_due() {
 
 impl TestMotherboard {
     fn step_agnus(&mut self) -> &[(u16, u16)] {
-        self.agnus.step_cck(&mut self.mem)
+        self.agnus.step_cck(&mut self.mem.chip_ram_for_dma())
     }
 
     fn new() -> Self {

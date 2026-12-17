@@ -123,7 +123,9 @@ fn test_bitplane_contention_scaling() {
     machine.agnus.set_bplcon0(0x4000);
     for _ in 0..4 {
         machine.cck = machine.cck.wrapping_add(1);
-        machine.agnus.step_cck(&mut machine.physical_memory);
+        machine
+            .agnus
+            .step_cck(&mut machine.physical_memory.chip_ram_for_dma());
     }
 
     // Slot 1: Plane 4 fetches -> Chip RAM blocked
@@ -142,7 +144,9 @@ fn test_bitplane_contention_scaling() {
     machine.agnus.set_bplcon0(0x6000);
     for _ in 0..4 {
         machine.cck = machine.cck.wrapping_add(1);
-        machine.agnus.step_cck(&mut machine.physical_memory);
+        machine
+            .agnus
+            .step_cck(&mut machine.physical_memory.chip_ram_for_dma());
     }
 
     // Slot 6: Plane 5 steals cycle -> Chip RAM blocked!
@@ -167,7 +171,9 @@ fn test_bitplane_contention_scaling() {
     machine.agnus.set_bplcon0(0xC000);
     for _ in 0..4 {
         machine.cck = machine.cck.wrapping_add(1);
-        machine.agnus.step_cck(&mut machine.physical_memory);
+        machine
+            .agnus
+            .step_cck(&mut machine.physical_memory.chip_ram_for_dma());
     }
     for phase in 0..8 {
         machine.agnus.hpos = base + phase - 1;
@@ -245,7 +251,7 @@ fn test_cpu_three_cycle_starvation_yield_integration() {
     machine
         .agnus
         .blitter
-        .step_cck(&mut machine.physical_memory, false);
+        .step_cck(&mut machine.physical_memory.chip_ram_for_dma(), false);
     machine.agnus.hpos = 50;
 
     // Cycles 1..3: Blitter takes the bus, starving the CPU
@@ -283,7 +289,7 @@ fn blitter_does_not_yield_for_stopped_cpu_or_private_memory_traffic() {
     machine
         .agnus
         .blitter
-        .step_cck(&mut machine.physical_memory, false);
+        .step_cck(&mut machine.physical_memory.chip_ram_for_dma(), false);
     for _ in 0..12 {
         machine.step_cck();
         assert!(machine.physical_memory.chip_ram_blocked);

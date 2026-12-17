@@ -4,6 +4,7 @@
 //! DMA wait-state stalling, and hardware quirks per Obsidian/Amiga/Design/MemoryBus.md.
 
 mod chip_access;
+pub use chip_access::ChipRam;
 pub mod map;
 pub mod presets;
 
