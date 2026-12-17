@@ -84,10 +84,18 @@ can have these effects. If the approved requirements do not call for the
 change, explain the concrete scenario and get explicit approval before
 implementing it. Use the same rule for repairs prompted by tests or review.
 
-If the user's intent to include additional work is unclear, explain what would
-change, why it is needed and whether the approved work can continue without it.
-Ask for approval before starting that work and continue any independent work
-already approved. Follow the specific requirements for
+If the user's intent to include additional work is unclear, get approval before
+starting it. Explain whether approved work can continue without that change.
+
+When a change requires approval, the main session asks one direct question in
+plain language. State the current rule or behavior, describe the proposed
+change, and explain why it is needed and what would happen in practice. Ask
+whether the user approves the described change. Provide a diff only on request
+or during review.
+
+Record the user's decision in the governing plan, if one exists, before
+starting the dependent work. Continue any independent work already approved.
+Follow the specific requirements for
 [protected verification changes](.agents/references/protected-verification.md#protected-verification)
 and [specification conflicts](#specification-authority).
 

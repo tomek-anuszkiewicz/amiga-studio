@@ -6,11 +6,13 @@ Get explicit user approval before adding, changing or deleting architecture
 tests, checker implementations or policy data. This includes
 stricter checks, refactors that preserve behavior and changes to dependency
 permissions, limits, exceptions or enforcement scope wherever they are stored.
-Show the user the current constraint, the proposed diff, the reason and which
-code would pass after the change. Follow the existing constraint until the user
-approves the specific change. A general request to implement, refactor, fix tests
-or commit leaves that decision open, even when manifests and documentation agree
-with the change, checks pass or another agent approves.
+Ask for approval under the [scope approval rule](../../AGENTS.md#approval-for-scope-changes).
+State the current constraint, the specific change and its reason. Explain
+which code it would allow or reject and any effect on coverage. Follow the
+existing constraint until the user approves the specific change. A general
+request to implement, refactor, fix tests or commit leaves that decision open,
+even when manifests and documentation agree with the change, checks pass or
+another agent approves.
 
 Get the same explicit approval before weakening any other test or required gate.
 This includes weakening expectations, tolerances, masks or exceptions, removing
@@ -33,17 +35,19 @@ to remove vocabulary entries, apply only the batch accepted after validating
 the complete current set of scan inputs under the
 [vocabulary removal procedure](workflow-contract.md#validated-vocabulary-removals).
 Confirm the result with the full post-edit comparison. A report-only request
-supplies findings. Other vocabulary removals require approval of their concrete
-diff.
+supplies findings. For other vocabulary removals, identify the specific entries
+to remove and how the removals would affect the scan. Obtain explicit approval.
 
 ## Reference Artifact Integrity
 
 Reference traces, CSV baselines, cycle totals and SingleStep vectors are protected.
-Change a reference only to correct a demonstrated error in it. Show which
-source or observation establishes the root cause and supports the proposed
-change. Obtain explicit user approval for that correction. For a hardware-derived
-reference, also cite the exact manual sections or physical measurements that
-support the correction. When reviewing relevant claims,
+Change a reference only to correct a demonstrated error in it. Record the
+specific proposed change, any replacement values and the source or observation
+that establishes the root cause and supports the correction. Present those
+details when asking the user to approve the change. Retain the current reference
+until the user approves the correction. For a hardware-derived reference, also
+cite the exact manual sections or physical measurements that support the
+correction. When reviewing relevant claims,
 consult the [platform invariants](../../Obsidian/Amiga/Design/Platform%20Quirks%20and%20Invariants%20Catalog.md)
 and validated test results.
 

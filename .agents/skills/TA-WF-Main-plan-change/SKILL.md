@@ -30,11 +30,12 @@ requirements and plan inputs. Identify the starting state, intended behavior and
 unresolved choices. Preserve existing decisions and unfinished work when amending
 a plan. Include requirements, the work needed to meet them, acceptance criteria
 and deployment actions the engineer requested or explicitly approved in the
-discussion. For a proposed addition awaiting approval, give the main session
-a separate proposal that explains what would change and why it is needed.
-The main session obtains the engineer's explicit approval before the planner
-adds the change under the
-[scope approval rule](../../../AGENTS.md#approval-for-scope-changes).
+discussion. Record each unresolved approval as an open decision with its
+proposed change, supporting evidence and the steps that depend on it. Give the
+main session a direct question for the engineer that states the current rule,
+the proposed change, why it is needed and what it would affect. The main
+session records the engineer's explicit decision. Add the proposed change to
+the approved scope only after the engineer authorizes it. Follow the [scope approval rule](../../../AGENTS.md#approval-for-scope-changes).
 
 ## Describe the change
 
