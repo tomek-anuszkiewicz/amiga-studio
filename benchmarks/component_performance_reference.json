@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "id": "performance-2026-12-17-ordinary-r1",
+  "id": "performance-2026-12-18-ordinary-components-r1",
   "status": "approved",
   "protocol": {
     "name": "component-peak-v1",
@@ -86,16 +86,16 @@
           }
         }
       },
-      "reference_ns": 185443.09623430963,
+      "reference_ns": 201582.67326732673,
       "lower_percent": -10,
       "upper_percent": 10,
       "evidence": [
         {
           "case_id": "cpu/rle_roundtrip",
-          "report": ".agent/tmp/release-build-modes/calibration-evidence/performance.json",
-          "sha256": "c134887eb69d1da1fb9ea3b4d40d6fc339a5385d1b6c2730a26f95c46af3f8c9",
+          "report": ".agent/tmp/verify-commit-c4a1a03/performance/run-tlf2vqw4/performance.json",
+          "sha256": "6fd5cefc38785e036ceb858a5f1ca61bed993863cdc3c20c496d6f64ff458ca4",
           "profile_sha256": null,
-          "artifact_sha256": "44e18f0582de7d2e0a3083a5f8f61abd67ac58f918afc778b018e0998e983432"
+          "artifact_sha256": "fcc8c7bce593ad3053ea8b9eacf877b2c90f52f4d45c82b9d5c3d40f93e08e43"
         }
       ]
     },
@@ -104,7 +104,7 @@
         "case_id": "BLT-01",
         "fixture": {
           "id": "blitter-held-a-8x128-v1",
-          "source_sha256": "1e7022aa0a1218f703ea33fdd078ef1b4910fff48c47a87037c1581729fcea32"
+          "source_sha256": "42858799989aa25e25e9fd842c2e0e85ee16fa7ad802c11090a9847df08f9dc4"
         },
         "unit": "destination_word",
         "expected_per_batch": {
@@ -155,16 +155,16 @@
           }
         }
       },
-      "reference_ns": 14.812564120499907,
+      "reference_ns": 14.448120191575258,
       "lower_percent": -5,
       "upper_percent": 5,
       "evidence": [
         {
           "case_id": "BLT-01",
-          "report": ".agent/tmp/release-build-modes/calibration-evidence/performance.json",
-          "sha256": "c134887eb69d1da1fb9ea3b4d40d6fc339a5385d1b6c2730a26f95c46af3f8c9",
+          "report": ".agent/tmp/verify-commit-c4a1a03/performance/run-tlf2vqw4/performance.json",
+          "sha256": "6fd5cefc38785e036ceb858a5f1ca61bed993863cdc3c20c496d6f64ff458ca4",
           "profile_sha256": null,
-          "artifact_sha256": "bef5b33753d39c5f8e423bcac522acec4cfd87027d1047783e35e7b3e36fe304"
+          "artifact_sha256": "8971ef924d0b18b58bd29c81ca82b2a088c9077b5f10cfbea3618d92d63d3ff3"
         }
       ]
     },
@@ -173,7 +173,7 @@
         "case_id": "BLT-02",
         "fixture": {
           "id": "blitter-xor-8x128-v2",
-          "source_sha256": "1e7022aa0a1218f703ea33fdd078ef1b4910fff48c47a87037c1581729fcea32"
+          "source_sha256": "42858799989aa25e25e9fd842c2e0e85ee16fa7ad802c11090a9847df08f9dc4"
         },
         "unit": "destination_word",
         "expected_per_batch": {
@@ -224,16 +224,16 @@
           }
         }
       },
-      "reference_ns": 19.43871664816642,
+      "reference_ns": 23.631752182114752,
       "lower_percent": -5,
       "upper_percent": 5,
       "evidence": [
         {
           "case_id": "BLT-02",
-          "report": ".agent/tmp/release-build-modes/calibration-evidence/performance.json",
-          "sha256": "c134887eb69d1da1fb9ea3b4d40d6fc339a5385d1b6c2730a26f95c46af3f8c9",
+          "report": ".agent/tmp/verify-commit-c4a1a03/retry-1/performance/run-0ar091or/performance.json",
+          "sha256": "b542ea81028d97aa4bb7d85bd07ad9f6c9e5743e9541562dbdebf7a1167f7c65",
           "profile_sha256": null,
-          "artifact_sha256": "bef5b33753d39c5f8e423bcac522acec4cfd87027d1047783e35e7b3e36fe304"
+          "artifact_sha256": "8971ef924d0b18b58bd29c81ca82b2a088c9077b5f10cfbea3618d92d63d3ff3"
         }
       ]
     },
@@ -242,7 +242,7 @@
         "case_id": "BLT-03",
         "fixture": {
           "id": "blitter-masked-copy-8x128-v2",
-          "source_sha256": "1e7022aa0a1218f703ea33fdd078ef1b4910fff48c47a87037c1581729fcea32"
+          "source_sha256": "42858799989aa25e25e9fd842c2e0e85ee16fa7ad802c11090a9847df08f9dc4"
         },
         "unit": "destination_word",
         "expected_per_batch": {
@@ -293,16 +293,16 @@
           }
         }
       },
-      "reference_ns": 24.748069002702422,
+      "reference_ns": 30.42688842757873,
       "lower_percent": -5,
       "upper_percent": 5,
       "evidence": [
         {
           "case_id": "BLT-03",
-          "report": ".agent/tmp/release-build-modes/calibration-evidence/performance.json",
-          "sha256": "c134887eb69d1da1fb9ea3b4d40d6fc339a5385d1b6c2730a26f95c46af3f8c9",
+          "report": ".agent/tmp/verify-commit-c4a1a03/performance/run-tlf2vqw4/performance.json",
+          "sha256": "6fd5cefc38785e036ceb858a5f1ca61bed993863cdc3c20c496d6f64ff458ca4",
           "profile_sha256": null,
-          "artifact_sha256": "bef5b33753d39c5f8e423bcac522acec4cfd87027d1047783e35e7b3e36fe304"
+          "artifact_sha256": "8971ef924d0b18b58bd29c81ca82b2a088c9077b5f10cfbea3618d92d63d3ff3"
         }
       ]
     },
@@ -311,7 +311,7 @@
         "case_id": "BLT-04-inclusive",
         "fixture": {
           "id": "blitter-edge-fill-8x128-inclusive-v1",
-          "source_sha256": "1e7022aa0a1218f703ea33fdd078ef1b4910fff48c47a87037c1581729fcea32"
+          "source_sha256": "42858799989aa25e25e9fd842c2e0e85ee16fa7ad802c11090a9847df08f9dc4"
         },
         "unit": "destination_word",
         "expected_per_batch": {
@@ -362,16 +362,16 @@
           }
         }
       },
-      "reference_ns": 28.057050371503497,
+      "reference_ns": 31.55655059095076,
       "lower_percent": -5,
       "upper_percent": 5,
       "evidence": [
         {
           "case_id": "BLT-04-inclusive",
-          "report": ".agent/tmp/release-build-modes/calibration-evidence/performance.json",
-          "sha256": "c134887eb69d1da1fb9ea3b4d40d6fc339a5385d1b6c2730a26f95c46af3f8c9",
+          "report": ".agent/tmp/verify-commit-c4a1a03/performance/run-tlf2vqw4/performance.json",
+          "sha256": "6fd5cefc38785e036ceb858a5f1ca61bed993863cdc3c20c496d6f64ff458ca4",
           "profile_sha256": null,
-          "artifact_sha256": "bef5b33753d39c5f8e423bcac522acec4cfd87027d1047783e35e7b3e36fe304"
+          "artifact_sha256": "8971ef924d0b18b58bd29c81ca82b2a088c9077b5f10cfbea3618d92d63d3ff3"
         }
       ]
     },
@@ -380,7 +380,7 @@
         "case_id": "BLT-04-exclusive",
         "fixture": {
           "id": "blitter-edge-fill-8x128-exclusive-v1",
-          "source_sha256": "1e7022aa0a1218f703ea33fdd078ef1b4910fff48c47a87037c1581729fcea32"
+          "source_sha256": "42858799989aa25e25e9fd842c2e0e85ee16fa7ad802c11090a9847df08f9dc4"
         },
         "unit": "destination_word",
         "expected_per_batch": {
@@ -431,16 +431,16 @@
           }
         }
       },
-      "reference_ns": 26.441634690694734,
+      "reference_ns": 29.959295115997016,
       "lower_percent": -5,
       "upper_percent": 5,
       "evidence": [
         {
           "case_id": "BLT-04-exclusive",
-          "report": ".agent/tmp/release-build-modes/calibration-evidence/performance.json",
-          "sha256": "c134887eb69d1da1fb9ea3b4d40d6fc339a5385d1b6c2730a26f95c46af3f8c9",
+          "report": ".agent/tmp/verify-commit-c4a1a03/performance/run-tlf2vqw4/performance.json",
+          "sha256": "6fd5cefc38785e036ceb858a5f1ca61bed993863cdc3c20c496d6f64ff458ca4",
           "profile_sha256": null,
-          "artifact_sha256": "bef5b33753d39c5f8e423bcac522acec4cfd87027d1047783e35e7b3e36fe304"
+          "artifact_sha256": "8971ef924d0b18b58bd29c81ca82b2a088c9077b5f10cfbea3618d92d63d3ff3"
         }
       ]
     },
@@ -449,7 +449,7 @@
         "case_id": "BLT-05",
         "fixture": {
           "id": "blitter-xor-fill-8x128-v1",
-          "source_sha256": "1e7022aa0a1218f703ea33fdd078ef1b4910fff48c47a87037c1581729fcea32"
+          "source_sha256": "42858799989aa25e25e9fd842c2e0e85ee16fa7ad802c11090a9847df08f9dc4"
         },
         "unit": "destination_word",
         "expected_per_batch": {
@@ -500,16 +500,16 @@
           }
         }
       },
-      "reference_ns": 29.44921393638324,
+      "reference_ns": 33.106333562508645,
       "lower_percent": -5,
       "upper_percent": 5,
       "evidence": [
         {
           "case_id": "BLT-05",
-          "report": ".agent/tmp/release-build-modes/calibration-evidence/performance.json",
-          "sha256": "c134887eb69d1da1fb9ea3b4d40d6fc339a5385d1b6c2730a26f95c46af3f8c9",
+          "report": ".agent/tmp/verify-commit-c4a1a03/performance/run-tlf2vqw4/performance.json",
+          "sha256": "6fd5cefc38785e036ceb858a5f1ca61bed993863cdc3c20c496d6f64ff458ca4",
           "profile_sha256": null,
-          "artifact_sha256": "bef5b33753d39c5f8e423bcac522acec4cfd87027d1047783e35e7b3e36fe304"
+          "artifact_sha256": "8971ef924d0b18b58bd29c81ca82b2a088c9077b5f10cfbea3618d92d63d3ff3"
         }
       ]
     },
@@ -518,7 +518,7 @@
         "case_id": "BLT-06",
         "fixture": {
           "id": "blitter-masked-fill-8x128-v1",
-          "source_sha256": "1e7022aa0a1218f703ea33fdd078ef1b4910fff48c47a87037c1581729fcea32"
+          "source_sha256": "42858799989aa25e25e9fd842c2e0e85ee16fa7ad802c11090a9847df08f9dc4"
         },
         "unit": "destination_word",
         "expected_per_batch": {
@@ -569,16 +569,16 @@
           }
         }
       },
-      "reference_ns": 35.982229172923866,
+      "reference_ns": 39.82998212284125,
       "lower_percent": -5,
       "upper_percent": 5,
       "evidence": [
         {
           "case_id": "BLT-06",
-          "report": ".agent/tmp/release-build-modes/calibration-evidence/performance.json",
-          "sha256": "c134887eb69d1da1fb9ea3b4d40d6fc339a5385d1b6c2730a26f95c46af3f8c9",
+          "report": ".agent/tmp/verify-commit-c4a1a03/performance/run-tlf2vqw4/performance.json",
+          "sha256": "6fd5cefc38785e036ceb858a5f1ca61bed993863cdc3c20c496d6f64ff458ca4",
           "profile_sha256": null,
-          "artifact_sha256": "bef5b33753d39c5f8e423bcac522acec4cfd87027d1047783e35e7b3e36fe304"
+          "artifact_sha256": "8971ef924d0b18b58bd29c81ca82b2a088c9077b5f10cfbea3618d92d63d3ff3"
         }
       ]
     },
@@ -587,7 +587,7 @@
         "case_id": "BLT-07-down-right",
         "fixture": {
           "id": "blitter-line-down-right-449-v1",
-          "source_sha256": "1e7022aa0a1218f703ea33fdd078ef1b4910fff48c47a87037c1581729fcea32"
+          "source_sha256": "42858799989aa25e25e9fd842c2e0e85ee16fa7ad802c11090a9847df08f9dc4"
         },
         "unit": "line_pixel",
         "expected_per_batch": {
@@ -638,16 +638,16 @@
           }
         }
       },
-      "reference_ns": 16.5596583707494,
+      "reference_ns": 19.344212200197294,
       "lower_percent": -5,
       "upper_percent": 5,
       "evidence": [
         {
           "case_id": "BLT-07-down-right",
-          "report": ".agent/tmp/release-build-modes/calibration-evidence/performance.json",
-          "sha256": "c134887eb69d1da1fb9ea3b4d40d6fc339a5385d1b6c2730a26f95c46af3f8c9",
+          "report": ".agent/tmp/verify-commit-c4a1a03/performance/run-tlf2vqw4/performance.json",
+          "sha256": "6fd5cefc38785e036ceb858a5f1ca61bed993863cdc3c20c496d6f64ff458ca4",
           "profile_sha256": null,
-          "artifact_sha256": "bef5b33753d39c5f8e423bcac522acec4cfd87027d1047783e35e7b3e36fe304"
+          "artifact_sha256": "8971ef924d0b18b58bd29c81ca82b2a088c9077b5f10cfbea3618d92d63d3ff3"
         }
       ]
     },
@@ -656,7 +656,7 @@
         "case_id": "BLT-07-up-left",
         "fixture": {
           "id": "blitter-line-up-left-449-v1",
-          "source_sha256": "1e7022aa0a1218f703ea33fdd078ef1b4910fff48c47a87037c1581729fcea32"
+          "source_sha256": "42858799989aa25e25e9fd842c2e0e85ee16fa7ad802c11090a9847df08f9dc4"
         },
         "unit": "line_pixel",
         "expected_per_batch": {
@@ -707,16 +707,16 @@
           }
         }
       },
-      "reference_ns": 16.369905174277324,
+      "reference_ns": 19.342802496814976,
       "lower_percent": -5,
       "upper_percent": 5,
       "evidence": [
         {
           "case_id": "BLT-07-up-left",
-          "report": ".agent/tmp/release-build-modes/calibration-evidence/performance.json",
-          "sha256": "c134887eb69d1da1fb9ea3b4d40d6fc339a5385d1b6c2730a26f95c46af3f8c9",
+          "report": ".agent/tmp/verify-commit-c4a1a03/performance/run-tlf2vqw4/performance.json",
+          "sha256": "6fd5cefc38785e036ceb858a5f1ca61bed993863cdc3c20c496d6f64ff458ca4",
           "profile_sha256": null,
-          "artifact_sha256": "bef5b33753d39c5f8e423bcac522acec4cfd87027d1047783e35e7b3e36fe304"
+          "artifact_sha256": "8971ef924d0b18b58bd29c81ca82b2a088c9077b5f10cfbea3618d92d63d3ff3"
         }
       ]
     },
@@ -725,7 +725,7 @@
         "case_id": "COP-01",
         "fixture": {
           "id": "copper-palette-moves-512-v1",
-          "source_sha256": "1e7022aa0a1218f703ea33fdd078ef1b4910fff48c47a87037c1581729fcea32"
+          "source_sha256": "42858799989aa25e25e9fd842c2e0e85ee16fa7ad802c11090a9847df08f9dc4"
         },
         "unit": "move",
         "expected_per_batch": {
@@ -776,16 +776,16 @@
           }
         }
       },
-      "reference_ns": 4.870815215709334,
+      "reference_ns": 5.008892006538476,
       "lower_percent": -5,
       "upper_percent": 5,
       "evidence": [
         {
           "case_id": "COP-01",
-          "report": ".agent/tmp/release-build-modes/calibration-evidence/performance.json",
-          "sha256": "c134887eb69d1da1fb9ea3b4d40d6fc339a5385d1b6c2730a26f95c46af3f8c9",
+          "report": ".agent/tmp/verify-commit-c4a1a03/performance/run-tlf2vqw4/performance.json",
+          "sha256": "6fd5cefc38785e036ceb858a5f1ca61bed993863cdc3c20c496d6f64ff458ca4",
           "profile_sha256": null,
-          "artifact_sha256": "bef5b33753d39c5f8e423bcac522acec4cfd87027d1047783e35e7b3e36fe304"
+          "artifact_sha256": "8971ef924d0b18b58bd29c81ca82b2a088c9077b5f10cfbea3618d92d63d3ff3"
         }
       ]
     },
@@ -803,7 +803,7 @@
         },
         "fixture": {
           "id": "copper-masked-wait-skip-hires-contention-v1",
-          "source_sha256": "620294e58fd39bf69f65f43e5fe37c3b150ece3326f335ee4c46946079b55e9c"
+          "source_sha256": "f0b230ba3459911d0dc95a96b283c325c51dddcf807aefbe0153eee1b0264d62"
         },
         "unit": "list"
       },
@@ -847,16 +847,16 @@
           }
         }
       },
-      "reference_ns": 487.14507626881255,
+      "reference_ns": 407.73245177333837,
       "lower_percent": -5,
       "upper_percent": 5,
       "evidence": [
         {
           "case_id": "COP-02",
-          "report": ".agent/tmp/release-build-modes/calibration-evidence/performance.json",
-          "sha256": "c134887eb69d1da1fb9ea3b4d40d6fc339a5385d1b6c2730a26f95c46af3f8c9",
+          "report": ".agent/tmp/verify-commit-c4a1a03/retry-faster-components/performance/run-zn966_25/performance.json",
+          "sha256": "801a62690d15b18e35c7eadbccb2d93509aebd03be80d0c42cb643e1efbb022d",
           "profile_sha256": null,
-          "artifact_sha256": "f6c26e23232551ccb6269320d55984ca16c17b1477ca52f312b73a70b9ee0066"
+          "artifact_sha256": "4121022ab874ceb791f3c2a2e8fcc76a76fd1d74db0921d3427d21bfefd8bb7a"
         }
       ]
     },
@@ -894,7 +894,7 @@
         },
         "fixture": {
           "id": "scheduler-pal-light-line-v1",
-          "source_sha256": "620294e58fd39bf69f65f43e5fe37c3b150ece3326f335ee4c46946079b55e9c"
+          "source_sha256": "f0b230ba3459911d0dc95a96b283c325c51dddcf807aefbe0153eee1b0264d62"
         },
         "unit": "cck"
       },
@@ -938,16 +938,16 @@
           }
         }
       },
-      "reference_ns": 2.92808970862209,
+      "reference_ns": 2.9126718369333338,
       "lower_percent": -5,
       "upper_percent": 5,
       "evidence": [
         {
           "case_id": "AGN-01-light",
-          "report": ".agent/tmp/release-build-modes/calibration-evidence/performance.json",
-          "sha256": "c134887eb69d1da1fb9ea3b4d40d6fc339a5385d1b6c2730a26f95c46af3f8c9",
+          "report": ".agent/tmp/verify-commit-c4a1a03/performance/run-tlf2vqw4/performance.json",
+          "sha256": "6fd5cefc38785e036ceb858a5f1ca61bed993863cdc3c20c496d6f64ff458ca4",
           "profile_sha256": null,
-          "artifact_sha256": "f6c26e23232551ccb6269320d55984ca16c17b1477ca52f312b73a70b9ee0066"
+          "artifact_sha256": "a07725015ca8d5b0f9f8848f5284442e44aa877a5f2eb14310d3fbf797056919"
         }
       ]
     },
@@ -985,7 +985,7 @@
         },
         "fixture": {
           "id": "scheduler-pal-contended-line-v1",
-          "source_sha256": "620294e58fd39bf69f65f43e5fe37c3b150ece3326f335ee4c46946079b55e9c"
+          "source_sha256": "f0b230ba3459911d0dc95a96b283c325c51dddcf807aefbe0153eee1b0264d62"
         },
         "unit": "cck"
       },
@@ -1029,16 +1029,16 @@
           }
         }
       },
-      "reference_ns": 4.8894077711783765,
+      "reference_ns": 5.030063454706158,
       "lower_percent": -5,
       "upper_percent": 5,
       "evidence": [
         {
           "case_id": "AGN-01-contended",
-          "report": ".agent/tmp/release-build-modes/calibration-evidence/performance.json",
-          "sha256": "c134887eb69d1da1fb9ea3b4d40d6fc339a5385d1b6c2730a26f95c46af3f8c9",
+          "report": ".agent/tmp/verify-commit-c4a1a03/performance/run-tlf2vqw4/performance.json",
+          "sha256": "6fd5cefc38785e036ceb858a5f1ca61bed993863cdc3c20c496d6f64ff458ca4",
           "profile_sha256": null,
-          "artifact_sha256": "f6c26e23232551ccb6269320d55984ca16c17b1477ca52f312b73a70b9ee0066"
+          "artifact_sha256": "a07725015ca8d5b0f9f8848f5284442e44aa877a5f2eb14310d3fbf797056919"
         }
       ]
     },
@@ -1053,7 +1053,7 @@
         },
         "fixture": {
           "id": "kickstart-lores-two-plane-rows-v1",
-          "source_sha256": "620294e58fd39bf69f65f43e5fe37c3b150ece3326f335ee4c46946079b55e9c"
+          "source_sha256": "f0b230ba3459911d0dc95a96b283c325c51dddcf807aefbe0153eee1b0264d62"
         },
         "unit": "two_plane_row"
       },
@@ -1097,16 +1097,16 @@
           }
         }
       },
-      "reference_ns": 2913.4276664778286,
+      "reference_ns": 2419.542443383146,
       "lower_percent": -5,
       "upper_percent": 5,
       "evidence": [
         {
           "case_id": "AGN-02-lores",
-          "report": ".agent/tmp/release-build-modes/calibration-evidence/performance.json",
-          "sha256": "c134887eb69d1da1fb9ea3b4d40d6fc339a5385d1b6c2730a26f95c46af3f8c9",
+          "report": ".agent/tmp/verify-commit-c4a1a03/retry-faster-components/performance/run-zn966_25/performance.json",
+          "sha256": "801a62690d15b18e35c7eadbccb2d93509aebd03be80d0c42cb643e1efbb022d",
           "profile_sha256": null,
-          "artifact_sha256": "f6c26e23232551ccb6269320d55984ca16c17b1477ca52f312b73a70b9ee0066"
+          "artifact_sha256": "4121022ab874ceb791f3c2a2e8fcc76a76fd1d74db0921d3427d21bfefd8bb7a"
         }
       ]
     },
@@ -1121,7 +1121,7 @@
         },
         "fixture": {
           "id": "workbench-hires-two-plane-rows-v1",
-          "source_sha256": "620294e58fd39bf69f65f43e5fe37c3b150ece3326f335ee4c46946079b55e9c"
+          "source_sha256": "f0b230ba3459911d0dc95a96b283c325c51dddcf807aefbe0153eee1b0264d62"
         },
         "unit": "two_plane_row"
       },
@@ -1165,16 +1165,16 @@
           }
         }
       },
-      "reference_ns": 3052.0828807299586,
+      "reference_ns": 2515.8407527549634,
       "lower_percent": -5,
       "upper_percent": 5,
       "evidence": [
         {
           "case_id": "AGN-02-hires",
-          "report": ".agent/tmp/release-build-modes/calibration-evidence/performance.json",
-          "sha256": "c134887eb69d1da1fb9ea3b4d40d6fc339a5385d1b6c2730a26f95c46af3f8c9",
+          "report": ".agent/tmp/verify-commit-c4a1a03/retry-faster-components/performance/run-zn966_25/performance.json",
+          "sha256": "801a62690d15b18e35c7eadbccb2d93509aebd03be80d0c42cb643e1efbb022d",
           "profile_sha256": null,
-          "artifact_sha256": "f6c26e23232551ccb6269320d55984ca16c17b1477ca52f312b73a70b9ee0066"
+          "artifact_sha256": "4121022ab874ceb791f3c2a2e8fcc76a76fd1d74db0921d3427d21bfefd8bb7a"
         }
       ]
     },
@@ -1190,7 +1190,7 @@
         },
         "fixture": {
           "id": "pal-eight-sprite-streams-with-bitplane-denial-v1",
-          "source_sha256": "620294e58fd39bf69f65f43e5fe37c3b150ece3326f335ee4c46946079b55e9c"
+          "source_sha256": "f0b230ba3459911d0dc95a96b283c325c51dddcf807aefbe0153eee1b0264d62"
         },
         "unit": "cck"
       },
@@ -1234,16 +1234,16 @@
           }
         }
       },
-      "reference_ns": 12.73995765911534,
+      "reference_ns": 10.285315233872394,
       "lower_percent": -5,
       "upper_percent": 5,
       "evidence": [
         {
           "case_id": "AGN-03",
-          "report": ".agent/tmp/release-build-modes/calibration-evidence/performance.json",
-          "sha256": "c134887eb69d1da1fb9ea3b4d40d6fc339a5385d1b6c2730a26f95c46af3f8c9",
+          "report": ".agent/tmp/verify-commit-c4a1a03/retry-faster-components/performance/run-zn966_25/performance.json",
+          "sha256": "801a62690d15b18e35c7eadbccb2d93509aebd03be80d0c42cb643e1efbb022d",
           "profile_sha256": null,
-          "artifact_sha256": "f6c26e23232551ccb6269320d55984ca16c17b1477ca52f312b73a70b9ee0066"
+          "artifact_sha256": "4121022ab874ceb791f3c2a2e8fcc76a76fd1d74db0921d3427d21bfefd8bb7a"
         }
       ]
     },
@@ -1258,7 +1258,7 @@
         },
         "fixture": {
           "id": "beam-pal-two-interlaced-fields-v1",
-          "source_sha256": "620294e58fd39bf69f65f43e5fe37c3b150ece3326f335ee4c46946079b55e9c"
+          "source_sha256": "f0b230ba3459911d0dc95a96b283c325c51dddcf807aefbe0153eee1b0264d62"
         },
         "unit": "cck"
       },
@@ -1302,16 +1302,16 @@
           }
         }
       },
-      "reference_ns": 10.3281180925883,
+      "reference_ns": 8.441270577324369,
       "lower_percent": -5,
       "upper_percent": 5,
       "evidence": [
         {
           "case_id": "AGN-04-pal",
-          "report": ".agent/tmp/release-build-modes/calibration-evidence/performance.json",
-          "sha256": "c134887eb69d1da1fb9ea3b4d40d6fc339a5385d1b6c2730a26f95c46af3f8c9",
+          "report": ".agent/tmp/verify-commit-c4a1a03/retry-faster-components/performance/run-zn966_25/performance.json",
+          "sha256": "801a62690d15b18e35c7eadbccb2d93509aebd03be80d0c42cb643e1efbb022d",
           "profile_sha256": null,
-          "artifact_sha256": "f6c26e23232551ccb6269320d55984ca16c17b1477ca52f312b73a70b9ee0066"
+          "artifact_sha256": "4121022ab874ceb791f3c2a2e8fcc76a76fd1d74db0921d3427d21bfefd8bb7a"
         }
       ]
     },
@@ -1326,7 +1326,7 @@
         },
         "fixture": {
           "id": "beam-ntsc-two-interlaced-fields-v1",
-          "source_sha256": "620294e58fd39bf69f65f43e5fe37c3b150ece3326f335ee4c46946079b55e9c"
+          "source_sha256": "f0b230ba3459911d0dc95a96b283c325c51dddcf807aefbe0153eee1b0264d62"
         },
         "unit": "cck"
       },
@@ -1370,16 +1370,16 @@
           }
         }
       },
-      "reference_ns": 10.284460410419014,
+      "reference_ns": 8.505572655883965,
       "lower_percent": -5,
       "upper_percent": 5,
       "evidence": [
         {
           "case_id": "AGN-04-ntsc",
-          "report": ".agent/tmp/release-build-modes/calibration-evidence/performance.json",
-          "sha256": "c134887eb69d1da1fb9ea3b4d40d6fc339a5385d1b6c2730a26f95c46af3f8c9",
+          "report": ".agent/tmp/verify-commit-c4a1a03/retry-faster-components/performance/run-zn966_25/performance.json",
+          "sha256": "801a62690d15b18e35c7eadbccb2d93509aebd03be80d0c42cb643e1efbb022d",
           "profile_sha256": null,
-          "artifact_sha256": "f6c26e23232551ccb6269320d55984ca16c17b1477ca52f312b73a70b9ee0066"
+          "artifact_sha256": "4121022ab874ceb791f3c2a2e8fcc76a76fd1d74db0921d3427d21bfefd8bb7a"
         }
       ]
     },
@@ -1393,7 +1393,7 @@
         },
         "fixture": {
           "id": "machine-pal-four-audio-restarts-v1",
-          "source_sha256": "620294e58fd39bf69f65f43e5fe37c3b150ece3326f335ee4c46946079b55e9c"
+          "source_sha256": "f0b230ba3459911d0dc95a96b283c325c51dddcf807aefbe0153eee1b0264d62"
         },
         "unit": "audio_word"
       },
@@ -1437,16 +1437,16 @@
           }
         }
       },
-      "reference_ns": 3536.4741641337387,
+      "reference_ns": 3525.719054956343,
       "lower_percent": -5,
       "upper_percent": 5,
       "evidence": [
         {
           "case_id": "AGN-05-audio",
-          "report": ".agent/tmp/release-build-modes/calibration-evidence/performance.json",
-          "sha256": "c134887eb69d1da1fb9ea3b4d40d6fc339a5385d1b6c2730a26f95c46af3f8c9",
+          "report": ".agent/tmp/verify-commit-c4a1a03/performance/run-tlf2vqw4/performance.json",
+          "sha256": "6fd5cefc38785e036ceb858a5f1ca61bed993863cdc3c20c496d6f64ff458ca4",
           "profile_sha256": null,
-          "artifact_sha256": "f6c26e23232551ccb6269320d55984ca16c17b1477ca52f312b73a70b9ee0066"
+          "artifact_sha256": "a07725015ca8d5b0f9f8848f5284442e44aa877a5f2eb14310d3fbf797056919"
         }
       ]
     },
@@ -1460,7 +1460,7 @@
         },
         "fixture": {
           "id": "machine-pal-disk-fifo-to-ram-and-empty-slot-v1",
-          "source_sha256": "620294e58fd39bf69f65f43e5fe37c3b150ece3326f335ee4c46946079b55e9c"
+          "source_sha256": "f0b230ba3459911d0dc95a96b283c325c51dddcf807aefbe0153eee1b0264d62"
         },
         "unit": "disk_word"
       },
@@ -1504,16 +1504,16 @@
           }
         }
       },
-      "reference_ns": 418.3663833805477,
+      "reference_ns": 418.4776902887139,
       "lower_percent": -5,
       "upper_percent": 5,
       "evidence": [
         {
           "case_id": "AGN-05-disk-read",
-          "report": ".agent/tmp/release-build-modes/calibration-evidence/performance.json",
-          "sha256": "c134887eb69d1da1fb9ea3b4d40d6fc339a5385d1b6c2730a26f95c46af3f8c9",
+          "report": ".agent/tmp/verify-commit-c4a1a03/performance/run-tlf2vqw4/performance.json",
+          "sha256": "6fd5cefc38785e036ceb858a5f1ca61bed993863cdc3c20c496d6f64ff458ca4",
           "profile_sha256": null,
-          "artifact_sha256": "f6c26e23232551ccb6269320d55984ca16c17b1477ca52f312b73a70b9ee0066"
+          "artifact_sha256": "a07725015ca8d5b0f9f8848f5284442e44aa877a5f2eb14310d3fbf797056919"
         }
       ]
     },
@@ -1527,7 +1527,7 @@
         },
         "fixture": {
           "id": "machine-pal-ram-to-disk-fifo-v1",
-          "source_sha256": "620294e58fd39bf69f65f43e5fe37c3b150ece3326f335ee4c46946079b55e9c"
+          "source_sha256": "f0b230ba3459911d0dc95a96b283c325c51dddcf807aefbe0153eee1b0264d62"
         },
         "unit": "disk_word"
       },
@@ -1571,16 +1571,16 @@
           }
         }
       },
-      "reference_ns": 459.86301369863014,
+      "reference_ns": 460.7209737827715,
       "lower_percent": -5,
       "upper_percent": 5,
       "evidence": [
         {
           "case_id": "AGN-05-disk-write",
-          "report": ".agent/tmp/release-build-modes/calibration-evidence/performance.json",
-          "sha256": "c134887eb69d1da1fb9ea3b4d40d6fc339a5385d1b6c2730a26f95c46af3f8c9",
+          "report": ".agent/tmp/verify-commit-c4a1a03/performance/run-tlf2vqw4/performance.json",
+          "sha256": "6fd5cefc38785e036ceb858a5f1ca61bed993863cdc3c20c496d6f64ff458ca4",
           "profile_sha256": null,
-          "artifact_sha256": "f6c26e23232551ccb6269320d55984ca16c17b1477ca52f312b73a70b9ee0066"
+          "artifact_sha256": "a07725015ca8d5b0f9f8848f5284442e44aa877a5f2eb14310d3fbf797056919"
         }
       ]
     },
@@ -1598,7 +1598,7 @@
         },
         "fixture": {
           "id": "paula-audio-dma-pal-v1",
-          "source_sha256": "620294e58fd39bf69f65f43e5fe37c3b150ece3326f335ee4c46946079b55e9c"
+          "source_sha256": "f0b230ba3459911d0dc95a96b283c325c51dddcf807aefbe0153eee1b0264d62"
         },
         "unit": "cck"
       },
@@ -1642,16 +1642,16 @@
           }
         }
       },
-      "reference_ns": 6.023708780294001,
+      "reference_ns": 6.185206445634267,
       "lower_percent": -5,
       "upper_percent": 5,
       "evidence": [
         {
           "case_id": "PAU-01-active",
-          "report": ".agent/tmp/release-build-modes/calibration-evidence/performance.json",
-          "sha256": "c134887eb69d1da1fb9ea3b4d40d6fc339a5385d1b6c2730a26f95c46af3f8c9",
+          "report": ".agent/tmp/verify-commit-c4a1a03/performance/run-tlf2vqw4/performance.json",
+          "sha256": "6fd5cefc38785e036ceb858a5f1ca61bed993863cdc3c20c496d6f64ff458ca4",
           "profile_sha256": null,
-          "artifact_sha256": "f6c26e23232551ccb6269320d55984ca16c17b1477ca52f312b73a70b9ee0066"
+          "artifact_sha256": "a07725015ca8d5b0f9f8848f5284442e44aa877a5f2eb14310d3fbf797056919"
         }
       ]
     },
@@ -1669,7 +1669,7 @@
         },
         "fixture": {
           "id": "paula-audio-idle-pal-v1",
-          "source_sha256": "620294e58fd39bf69f65f43e5fe37c3b150ece3326f335ee4c46946079b55e9c"
+          "source_sha256": "f0b230ba3459911d0dc95a96b283c325c51dddcf807aefbe0153eee1b0264d62"
         },
         "unit": "cck"
       },
@@ -1713,16 +1713,16 @@
           }
         }
       },
-      "reference_ns": 4.164589117157135,
+      "reference_ns": 4.220859749225133,
       "lower_percent": -5,
       "upper_percent": 5,
       "evidence": [
         {
           "case_id": "PAU-01-quiet",
-          "report": ".agent/tmp/release-build-modes/calibration-evidence/performance.json",
-          "sha256": "c134887eb69d1da1fb9ea3b4d40d6fc339a5385d1b6c2730a26f95c46af3f8c9",
+          "report": ".agent/tmp/verify-commit-c4a1a03/performance/run-tlf2vqw4/performance.json",
+          "sha256": "6fd5cefc38785e036ceb858a5f1ca61bed993863cdc3c20c496d6f64ff458ca4",
           "profile_sha256": null,
-          "artifact_sha256": "f6c26e23232551ccb6269320d55984ca16c17b1477ca52f312b73a70b9ee0066"
+          "artifact_sha256": "a07725015ca8d5b0f9f8848f5284442e44aa877a5f2eb14310d3fbf797056919"
         }
       ]
     },
@@ -1737,7 +1737,7 @@
         },
         "fixture": {
           "id": "paula-pcm-pal-filter-off-v1",
-          "source_sha256": "620294e58fd39bf69f65f43e5fe37c3b150ece3326f335ee4c46946079b55e9c"
+          "source_sha256": "f0b230ba3459911d0dc95a96b283c325c51dddcf807aefbe0153eee1b0264d62"
         },
         "unit": "stereo_pair"
       },
@@ -1781,16 +1781,16 @@
           }
         }
       },
-      "reference_ns": 299.47947963673545,
+      "reference_ns": 307.5646855295374,
       "lower_percent": -5,
       "upper_percent": 5,
       "evidence": [
         {
           "case_id": "PAU-02-filter-off",
-          "report": ".agent/tmp/release-build-modes/calibration-evidence/performance.json",
-          "sha256": "c134887eb69d1da1fb9ea3b4d40d6fc339a5385d1b6c2730a26f95c46af3f8c9",
+          "report": ".agent/tmp/verify-commit-c4a1a03/performance/run-tlf2vqw4/performance.json",
+          "sha256": "6fd5cefc38785e036ceb858a5f1ca61bed993863cdc3c20c496d6f64ff458ca4",
           "profile_sha256": null,
-          "artifact_sha256": "f6c26e23232551ccb6269320d55984ca16c17b1477ca52f312b73a70b9ee0066"
+          "artifact_sha256": "a07725015ca8d5b0f9f8848f5284442e44aa877a5f2eb14310d3fbf797056919"
         }
       ]
     },
@@ -1805,7 +1805,7 @@
         },
         "fixture": {
           "id": "paula-pcm-pal-filter-on-v1",
-          "source_sha256": "620294e58fd39bf69f65f43e5fe37c3b150ece3326f335ee4c46946079b55e9c"
+          "source_sha256": "f0b230ba3459911d0dc95a96b283c325c51dddcf807aefbe0153eee1b0264d62"
         },
         "unit": "stereo_pair"
       },
@@ -1849,16 +1849,16 @@
           }
         }
       },
-      "reference_ns": 298.95744992723354,
+      "reference_ns": 308.1940170454392,
       "lower_percent": -5,
       "upper_percent": 5,
       "evidence": [
         {
           "case_id": "PAU-02-filter-on",
-          "report": ".agent/tmp/release-build-modes/calibration-evidence/performance.json",
-          "sha256": "c134887eb69d1da1fb9ea3b4d40d6fc339a5385d1b6c2730a26f95c46af3f8c9",
+          "report": ".agent/tmp/verify-commit-c4a1a03/performance/run-tlf2vqw4/performance.json",
+          "sha256": "6fd5cefc38785e036ceb858a5f1ca61bed993863cdc3c20c496d6f64ff458ca4",
           "profile_sha256": null,
-          "artifact_sha256": "f6c26e23232551ccb6269320d55984ca16c17b1477ca52f312b73a70b9ee0066"
+          "artifact_sha256": "a07725015ca8d5b0f9f8848f5284442e44aa877a5f2eb14310d3fbf797056919"
         }
       ]
     },
@@ -1874,7 +1874,7 @@
         },
         "fixture": {
           "id": "paula-disk-read-empty-fifo-fast-v1",
-          "source_sha256": "620294e58fd39bf69f65f43e5fe37c3b150ece3326f335ee4c46946079b55e9c"
+          "source_sha256": "f0b230ba3459911d0dc95a96b283c325c51dddcf807aefbe0153eee1b0264d62"
         },
         "unit": "cck"
       },
@@ -1918,16 +1918,16 @@
           }
         }
       },
-      "reference_ns": 10.83170492112815,
+      "reference_ns": 11.036199525377064,
       "lower_percent": -5,
       "upper_percent": 5,
       "evidence": [
         {
           "case_id": "PAU-03-read-empty",
-          "report": ".agent/tmp/release-build-modes/calibration-evidence/performance.json",
-          "sha256": "c134887eb69d1da1fb9ea3b4d40d6fc339a5385d1b6c2730a26f95c46af3f8c9",
+          "report": ".agent/tmp/verify-commit-c4a1a03/performance/run-tlf2vqw4/performance.json",
+          "sha256": "6fd5cefc38785e036ceb858a5f1ca61bed993863cdc3c20c496d6f64ff458ca4",
           "profile_sha256": null,
-          "artifact_sha256": "f6c26e23232551ccb6269320d55984ca16c17b1477ca52f312b73a70b9ee0066"
+          "artifact_sha256": "a07725015ca8d5b0f9f8848f5284442e44aa877a5f2eb14310d3fbf797056919"
         }
       ]
     },
@@ -1943,7 +1943,7 @@
         },
         "fixture": {
           "id": "paula-disk-read-queued-fifo-fast-v1",
-          "source_sha256": "620294e58fd39bf69f65f43e5fe37c3b150ece3326f335ee4c46946079b55e9c"
+          "source_sha256": "f0b230ba3459911d0dc95a96b283c325c51dddcf807aefbe0153eee1b0264d62"
         },
         "unit": "cck"
       },
@@ -1987,16 +1987,16 @@
           }
         }
       },
-      "reference_ns": 10.765059412790349,
+      "reference_ns": 11.070317784544548,
       "lower_percent": -5,
       "upper_percent": 5,
       "evidence": [
         {
           "case_id": "PAU-03-read-queued",
-          "report": ".agent/tmp/release-build-modes/calibration-evidence/performance.json",
-          "sha256": "c134887eb69d1da1fb9ea3b4d40d6fc339a5385d1b6c2730a26f95c46af3f8c9",
+          "report": ".agent/tmp/verify-commit-c4a1a03/performance/run-tlf2vqw4/performance.json",
+          "sha256": "6fd5cefc38785e036ceb858a5f1ca61bed993863cdc3c20c496d6f64ff458ca4",
           "profile_sha256": null,
-          "artifact_sha256": "f6c26e23232551ccb6269320d55984ca16c17b1477ca52f312b73a70b9ee0066"
+          "artifact_sha256": "a07725015ca8d5b0f9f8848f5284442e44aa877a5f2eb14310d3fbf797056919"
         }
       ]
     },
@@ -2012,7 +2012,7 @@
         },
         "fixture": {
           "id": "paula-disk-write-full-fifo-fast-v1",
-          "source_sha256": "620294e58fd39bf69f65f43e5fe37c3b150ece3326f335ee4c46946079b55e9c"
+          "source_sha256": "f0b230ba3459911d0dc95a96b283c325c51dddcf807aefbe0153eee1b0264d62"
         },
         "unit": "cck"
       },
@@ -2056,16 +2056,16 @@
           }
         }
       },
-      "reference_ns": 10.301349598338161,
+      "reference_ns": 10.576226503160926,
       "lower_percent": -5,
       "upper_percent": 5,
       "evidence": [
         {
           "case_id": "PAU-03-write",
-          "report": ".agent/tmp/release-build-modes/calibration-evidence/performance.json",
-          "sha256": "c134887eb69d1da1fb9ea3b4d40d6fc339a5385d1b6c2730a26f95c46af3f8c9",
+          "report": ".agent/tmp/verify-commit-c4a1a03/performance/run-tlf2vqw4/performance.json",
+          "sha256": "6fd5cefc38785e036ceb858a5f1ca61bed993863cdc3c20c496d6f64ff458ca4",
           "profile_sha256": null,
-          "artifact_sha256": "f6c26e23232551ccb6269320d55984ca16c17b1477ca52f312b73a70b9ee0066"
+          "artifact_sha256": "a07725015ca8d5b0f9f8848f5284442e44aa877a5f2eb14310d3fbf797056919"
         }
       ]
     },
@@ -2078,7 +2078,7 @@
         },
         "fixture": {
           "id": "paula-ipl-grouped-v1",
-          "source_sha256": "620294e58fd39bf69f65f43e5fe37c3b150ece3326f335ee4c46946079b55e9c"
+          "source_sha256": "f0b230ba3459911d0dc95a96b283c325c51dddcf807aefbe0153eee1b0264d62"
         },
         "unit": "ipl_evaluation"
       },
@@ -2122,16 +2122,16 @@
           }
         }
       },
-      "reference_ns": 0.3814977899682767,
+      "reference_ns": 0.3972945449334115,
       "lower_percent": -5,
       "upper_percent": 5,
       "evidence": [
         {
           "case_id": "PAU-04-stable",
-          "report": ".agent/tmp/release-build-modes/calibration-evidence/performance.json",
-          "sha256": "c134887eb69d1da1fb9ea3b4d40d6fc339a5385d1b6c2730a26f95c46af3f8c9",
+          "report": ".agent/tmp/verify-commit-c4a1a03/performance/run-tlf2vqw4/performance.json",
+          "sha256": "6fd5cefc38785e036ceb858a5f1ca61bed993863cdc3c20c496d6f64ff458ca4",
           "profile_sha256": null,
-          "artifact_sha256": "f6c26e23232551ccb6269320d55984ca16c17b1477ca52f312b73a70b9ee0066"
+          "artifact_sha256": "a07725015ca8d5b0f9f8848f5284442e44aa877a5f2eb14310d3fbf797056919"
         }
       ]
     },
@@ -2144,7 +2144,7 @@
         },
         "fixture": {
           "id": "paula-ipl-interleaved-v1",
-          "source_sha256": "620294e58fd39bf69f65f43e5fe37c3b150ece3326f335ee4c46946079b55e9c"
+          "source_sha256": "f0b230ba3459911d0dc95a96b283c325c51dddcf807aefbe0153eee1b0264d62"
         },
         "unit": "ipl_evaluation"
       },
@@ -2188,16 +2188,16 @@
           }
         }
       },
-      "reference_ns": 0.41232926636330763,
+      "reference_ns": 0.41222432194041003,
       "lower_percent": -5,
       "upper_percent": 5,
       "evidence": [
         {
           "case_id": "PAU-04-changing",
-          "report": ".agent/tmp/release-build-modes/calibration-evidence/performance.json",
-          "sha256": "c134887eb69d1da1fb9ea3b4d40d6fc339a5385d1b6c2730a26f95c46af3f8c9",
+          "report": ".agent/tmp/verify-commit-c4a1a03/performance/run-tlf2vqw4/performance.json",
+          "sha256": "6fd5cefc38785e036ceb858a5f1ca61bed993863cdc3c20c496d6f64ff458ca4",
           "profile_sha256": null,
-          "artifact_sha256": "f6c26e23232551ccb6269320d55984ca16c17b1477ca52f312b73a70b9ee0066"
+          "artifact_sha256": "a07725015ca8d5b0f9f8848f5284442e44aa877a5f2eb14310d3fbf797056919"
         }
       ]
     },
@@ -2213,7 +2213,7 @@
         },
         "fixture": {
           "id": "512 KiB Chip RAM, direct contiguous word writes and readback",
-          "source_sha256": "620294e58fd39bf69f65f43e5fe37c3b150ece3326f335ee4c46946079b55e9c"
+          "source_sha256": "f0b230ba3459911d0dc95a96b283c325c51dddcf807aefbe0153eee1b0264d62"
         },
         "unit": "word_transfer"
       },
@@ -2257,16 +2257,16 @@
           }
         }
       },
-      "reference_ns": 0.7416367847180337,
+      "reference_ns": 0.7641754234584789,
       "lower_percent": -5,
       "upper_percent": 5,
       "evidence": [
         {
           "case_id": "MEM-01-contiguous",
-          "report": ".agent/tmp/release-build-modes/calibration-evidence/performance.json",
-          "sha256": "c134887eb69d1da1fb9ea3b4d40d6fc339a5385d1b6c2730a26f95c46af3f8c9",
+          "report": ".agent/tmp/verify-commit-c4a1a03/performance/run-tlf2vqw4/performance.json",
+          "sha256": "6fd5cefc38785e036ceb858a5f1ca61bed993863cdc3c20c496d6f64ff458ca4",
           "profile_sha256": null,
-          "artifact_sha256": "f6c26e23232551ccb6269320d55984ca16c17b1477ca52f312b73a70b9ee0066"
+          "artifact_sha256": "a07725015ca8d5b0f9f8848f5284442e44aa877a5f2eb14310d3fbf797056919"
         }
       ]
     },
@@ -2282,7 +2282,7 @@
         },
         "fixture": {
           "id": "512 KiB Chip RAM, direct word writes and readback at a 62-byte stride",
-          "source_sha256": "620294e58fd39bf69f65f43e5fe37c3b150ece3326f335ee4c46946079b55e9c"
+          "source_sha256": "f0b230ba3459911d0dc95a96b283c325c51dddcf807aefbe0153eee1b0264d62"
         },
         "unit": "word_transfer"
       },
@@ -2326,16 +2326,16 @@
           }
         }
       },
-      "reference_ns": 1.3848996629901962,
+      "reference_ns": 1.4118416078629032,
       "lower_percent": -5,
       "upper_percent": 5,
       "evidence": [
         {
           "case_id": "MEM-01-stride",
-          "report": ".agent/tmp/release-build-modes/calibration-evidence/performance.json",
-          "sha256": "c134887eb69d1da1fb9ea3b4d40d6fc339a5385d1b6c2730a26f95c46af3f8c9",
+          "report": ".agent/tmp/verify-commit-c4a1a03/performance/run-tlf2vqw4/performance.json",
+          "sha256": "6fd5cefc38785e036ceb858a5f1ca61bed993863cdc3c20c496d6f64ff458ca4",
           "profile_sha256": null,
-          "artifact_sha256": "f6c26e23232551ccb6269320d55984ca16c17b1477ca52f312b73a70b9ee0066"
+          "artifact_sha256": "a07725015ca8d5b0f9f8848f5284442e44aa877a5f2eb14310d3fbf797056919"
         }
       ]
     },
@@ -2352,7 +2352,7 @@
         },
         "fixture": {
           "id": "CPU bus, Chip RAM bank $01, words and both byte lanes, ready on every attempt",
-          "source_sha256": "620294e58fd39bf69f65f43e5fe37c3b150ece3326f335ee4c46946079b55e9c"
+          "source_sha256": "f0b230ba3459911d0dc95a96b283c325c51dddcf807aefbe0153eee1b0264d62"
         },
         "unit": "completed_transfer"
       },
@@ -2396,16 +2396,16 @@
           }
         }
       },
-      "reference_ns": 4.554478281463682,
+      "reference_ns": 4.523057328106416,
       "lower_percent": -5,
       "upper_percent": 5,
       "evidence": [
         {
           "case_id": "MEM-02-ready",
-          "report": ".agent/tmp/release-build-modes/calibration-evidence/performance.json",
-          "sha256": "c134887eb69d1da1fb9ea3b4d40d6fc339a5385d1b6c2730a26f95c46af3f8c9",
+          "report": ".agent/tmp/verify-commit-c4a1a03/performance/run-tlf2vqw4/performance.json",
+          "sha256": "6fd5cefc38785e036ceb858a5f1ca61bed993863cdc3c20c496d6f64ff458ca4",
           "profile_sha256": null,
-          "artifact_sha256": "f6c26e23232551ccb6269320d55984ca16c17b1477ca52f312b73a70b9ee0066"
+          "artifact_sha256": "a07725015ca8d5b0f9f8848f5284442e44aa877a5f2eb14310d3fbf797056919"
         }
       ]
     },
@@ -2422,7 +2422,7 @@
         },
         "fixture": {
           "id": "CPU bus, Chip RAM bank $01, words and both byte lanes, scripted waits and retries",
-          "source_sha256": "620294e58fd39bf69f65f43e5fe37c3b150ece3326f335ee4c46946079b55e9c"
+          "source_sha256": "f0b230ba3459911d0dc95a96b283c325c51dddcf807aefbe0153eee1b0264d62"
         },
         "unit": "completed_transfer"
       },
@@ -2466,16 +2466,16 @@
           }
         }
       },
-      "reference_ns": 9.88779584193498,
+      "reference_ns": 9.093393417423863,
       "lower_percent": -5,
       "upper_percent": 5,
       "evidence": [
         {
           "case_id": "MEM-02-contention",
-          "report": ".agent/tmp/release-build-modes/calibration-evidence/performance.json",
-          "sha256": "c134887eb69d1da1fb9ea3b4d40d6fc339a5385d1b6c2730a26f95c46af3f8c9",
+          "report": ".agent/tmp/verify-commit-c4a1a03/retry-faster-components/performance/run-zn966_25/performance.json",
+          "sha256": "801a62690d15b18e35c7eadbccb2d93509aebd03be80d0c42cb643e1efbb022d",
           "profile_sha256": null,
-          "artifact_sha256": "f6c26e23232551ccb6269320d55984ca16c17b1477ca52f312b73a70b9ee0066"
+          "artifact_sha256": "4121022ab874ceb791f3c2a2e8fcc76a76fd1d74db0921d3427d21bfefd8bb7a"
         }
       ]
     },
@@ -2496,7 +2496,7 @@
         },
         "fixture": {
           "id": "one CIA with released inputs, loaded timers and Timer B interrupt enabled",
-          "source_sha256": "620294e58fd39bf69f65f43e5fe37c3b150ece3326f335ee4c46946079b55e9c"
+          "source_sha256": "f0b230ba3459911d0dc95a96b283c325c51dddcf807aefbe0153eee1b0264d62"
         },
         "unit": "CCK"
       },
@@ -2540,16 +2540,16 @@
           }
         }
       },
-      "reference_ns": 3.13509504284052,
+      "reference_ns": 3.0592324706634706,
       "lower_percent": -5,
       "upper_percent": 5,
       "evidence": [
         {
           "case_id": "CIA-01-stopped",
-          "report": ".agent/tmp/release-build-modes/calibration-evidence/performance.json",
-          "sha256": "c134887eb69d1da1fb9ea3b4d40d6fc339a5385d1b6c2730a26f95c46af3f8c9",
+          "report": ".agent/tmp/verify-commit-c4a1a03/performance/run-tlf2vqw4/performance.json",
+          "sha256": "6fd5cefc38785e036ceb858a5f1ca61bed993863cdc3c20c496d6f64ff458ca4",
           "profile_sha256": null,
-          "artifact_sha256": "f6c26e23232551ccb6269320d55984ca16c17b1477ca52f312b73a70b9ee0066"
+          "artifact_sha256": "a07725015ca8d5b0f9f8848f5284442e44aa877a5f2eb14310d3fbf797056919"
         }
       ]
     },
@@ -2570,7 +2570,7 @@
         },
         "fixture": {
           "id": "one CIA with released inputs, loaded timers and Timer B interrupt enabled",
-          "source_sha256": "620294e58fd39bf69f65f43e5fe37c3b150ece3326f335ee4c46946079b55e9c"
+          "source_sha256": "f0b230ba3459911d0dc95a96b283c325c51dddcf807aefbe0153eee1b0264d62"
         },
         "unit": "CCK"
       },
@@ -2614,16 +2614,16 @@
           }
         }
       },
-      "reference_ns": 3.1404702650257454,
+      "reference_ns": 3.1515388940989095,
       "lower_percent": -5,
       "upper_percent": 5,
       "evidence": [
         {
           "case_id": "CIA-01-cascade",
-          "report": ".agent/tmp/release-build-modes/calibration-evidence/performance.json",
-          "sha256": "c134887eb69d1da1fb9ea3b4d40d6fc339a5385d1b6c2730a26f95c46af3f8c9",
+          "report": ".agent/tmp/verify-commit-c4a1a03/performance/run-tlf2vqw4/performance.json",
+          "sha256": "6fd5cefc38785e036ceb858a5f1ca61bed993863cdc3c20c496d6f64ff458ca4",
           "profile_sha256": null,
-          "artifact_sha256": "f6c26e23232551ccb6269320d55984ca16c17b1477ca52f312b73a70b9ee0066"
+          "artifact_sha256": "a07725015ca8d5b0f9f8848f5284442e44aa877a5f2eb14310d3fbf797056919"
         }
       ]
     },
@@ -2636,7 +2636,7 @@
         },
         "fixture": {
           "id": "mouse-reversal-and-joystick-v1",
-          "source_sha256": "620294e58fd39bf69f65f43e5fe37c3b150ece3326f335ee4c46946079b55e9c"
+          "source_sha256": "f0b230ba3459911d0dc95a96b283c325c51dddcf807aefbe0153eee1b0264d62"
         },
         "unit": "CCK"
       },
@@ -2680,16 +2680,16 @@
           }
         }
       },
-      "reference_ns": 2.117899243674125,
+      "reference_ns": 2.1692752838134766,
       "lower_percent": -5,
       "upper_percent": 5,
       "evidence": [
         {
           "case_id": "PORT-01-idle",
-          "report": ".agent/tmp/release-build-modes/calibration-evidence/performance.json",
-          "sha256": "c134887eb69d1da1fb9ea3b4d40d6fc339a5385d1b6c2730a26f95c46af3f8c9",
+          "report": ".agent/tmp/verify-commit-c4a1a03/performance/run-tlf2vqw4/performance.json",
+          "sha256": "6fd5cefc38785e036ceb858a5f1ca61bed993863cdc3c20c496d6f64ff458ca4",
           "profile_sha256": null,
-          "artifact_sha256": "f6c26e23232551ccb6269320d55984ca16c17b1477ca52f312b73a70b9ee0066"
+          "artifact_sha256": "a07725015ca8d5b0f9f8848f5284442e44aa877a5f2eb14310d3fbf797056919"
         }
       ]
     },
@@ -2702,7 +2702,7 @@
         },
         "fixture": {
           "id": "mouse-reversal-and-joystick-v1",
-          "source_sha256": "620294e58fd39bf69f65f43e5fe37c3b150ece3326f335ee4c46946079b55e9c"
+          "source_sha256": "f0b230ba3459911d0dc95a96b283c325c51dddcf807aefbe0153eee1b0264d62"
         },
         "unit": "CCK"
       },
@@ -2746,16 +2746,16 @@
           }
         }
       },
-      "reference_ns": 2.137927121736304,
+      "reference_ns": 2.1690575090887716,
       "lower_percent": -5,
       "upper_percent": 5,
       "evidence": [
         {
           "case_id": "PORT-01-active",
-          "report": ".agent/tmp/release-build-modes/calibration-evidence/performance.json",
-          "sha256": "c134887eb69d1da1fb9ea3b4d40d6fc339a5385d1b6c2730a26f95c46af3f8c9",
+          "report": ".agent/tmp/verify-commit-c4a1a03/performance/run-tlf2vqw4/performance.json",
+          "sha256": "6fd5cefc38785e036ceb858a5f1ca61bed993863cdc3c20c496d6f64ff458ca4",
           "profile_sha256": null,
-          "artifact_sha256": "f6c26e23232551ccb6269320d55984ca16c17b1477ca52f312b73a70b9ee0066"
+          "artifact_sha256": "a07725015ca8d5b0f9f8848f5284442e44aa877a5f2eb14310d3fbf797056919"
         }
       ]
     },
@@ -2768,7 +2768,7 @@
         },
         "fixture": {
           "id": "idle-and-key-burst-v1",
-          "source_sha256": "620294e58fd39bf69f65f43e5fe37c3b150ece3326f335ee4c46946079b55e9c"
+          "source_sha256": "f0b230ba3459911d0dc95a96b283c325c51dddcf807aefbe0153eee1b0264d62"
         },
         "unit": "CCK"
       },
@@ -2812,16 +2812,16 @@
           }
         }
       },
-      "reference_ns": 1.0584924085354301,
+      "reference_ns": 1.0772935398949683,
       "lower_percent": -5,
       "upper_percent": 5,
       "evidence": [
         {
           "case_id": "KEY-01-idle",
-          "report": ".agent/tmp/release-build-modes/calibration-evidence/performance.json",
-          "sha256": "c134887eb69d1da1fb9ea3b4d40d6fc339a5385d1b6c2730a26f95c46af3f8c9",
+          "report": ".agent/tmp/verify-commit-c4a1a03/performance/run-tlf2vqw4/performance.json",
+          "sha256": "6fd5cefc38785e036ceb858a5f1ca61bed993863cdc3c20c496d6f64ff458ca4",
           "profile_sha256": null,
-          "artifact_sha256": "f6c26e23232551ccb6269320d55984ca16c17b1477ca52f312b73a70b9ee0066"
+          "artifact_sha256": "a07725015ca8d5b0f9f8848f5284442e44aa877a5f2eb14310d3fbf797056919"
         }
       ]
     },
@@ -2834,7 +2834,7 @@
         },
         "fixture": {
           "id": "idle-and-key-burst-v1",
-          "source_sha256": "620294e58fd39bf69f65f43e5fe37c3b150ece3326f335ee4c46946079b55e9c"
+          "source_sha256": "f0b230ba3459911d0dc95a96b283c325c51dddcf807aefbe0153eee1b0264d62"
         },
         "unit": "CCK"
       },
@@ -2878,16 +2878,16 @@
           }
         }
       },
-      "reference_ns": 1.129417789986813,
+      "reference_ns": 1.1792833837050603,
       "lower_percent": -5,
       "upper_percent": 5,
       "evidence": [
         {
           "case_id": "KEY-01-active",
-          "report": ".agent/tmp/release-build-modes/calibration-evidence/performance.json",
-          "sha256": "c134887eb69d1da1fb9ea3b4d40d6fc339a5385d1b6c2730a26f95c46af3f8c9",
+          "report": ".agent/tmp/verify-commit-c4a1a03/retry-1/performance/run-0ar091or/performance.json",
+          "sha256": "b542ea81028d97aa4bb7d85bd07ad9f6c9e5743e9541562dbdebf7a1167f7c65",
           "profile_sha256": null,
-          "artifact_sha256": "f6c26e23232551ccb6269320d55984ca16c17b1477ca52f312b73a70b9ee0066"
+          "artifact_sha256": "a07725015ca8d5b0f9f8848f5284442e44aa877a5f2eb14310d3fbf797056919"
         }
       ]
     },
@@ -2952,16 +2952,16 @@
           }
         }
       },
-      "reference_ns": 4947.428977272727,
+      "reference_ns": 5028.556034482759,
       "lower_percent": -5,
       "upper_percent": 5,
       "evidence": [
         {
           "case_id": "DEN-01-lores",
-          "report": ".agent/tmp/release-build-modes/calibration-evidence/performance.json",
-          "sha256": "c134887eb69d1da1fb9ea3b4d40d6fc339a5385d1b6c2730a26f95c46af3f8c9",
+          "report": ".agent/tmp/verify-commit-c4a1a03/performance/run-tlf2vqw4/performance.json",
+          "sha256": "6fd5cefc38785e036ceb858a5f1ca61bed993863cdc3c20c496d6f64ff458ca4",
           "profile_sha256": null,
-          "artifact_sha256": "b09686f23747c74f82521b57c4429221a69aec47ebe2be7399826a8a040e38bf"
+          "artifact_sha256": "aac94ef2720a4cbf2ab9e9095599d9613baec937534178bcfe775591d17a41b6"
         }
       ]
     },
@@ -3026,16 +3026,16 @@
           }
         }
       },
-      "reference_ns": 6547.440273037542,
+      "reference_ns": 6648.358528880866,
       "lower_percent": -5,
       "upper_percent": 5,
       "evidence": [
         {
           "case_id": "DEN-01-hires",
-          "report": ".agent/tmp/release-build-modes/calibration-evidence/performance.json",
-          "sha256": "c134887eb69d1da1fb9ea3b4d40d6fc339a5385d1b6c2730a26f95c46af3f8c9",
+          "report": ".agent/tmp/verify-commit-c4a1a03/performance/run-tlf2vqw4/performance.json",
+          "sha256": "6fd5cefc38785e036ceb858a5f1ca61bed993863cdc3c20c496d6f64ff458ca4",
           "profile_sha256": null,
-          "artifact_sha256": "b09686f23747c74f82521b57c4429221a69aec47ebe2be7399826a8a040e38bf"
+          "artifact_sha256": "aac94ef2720a4cbf2ab9e9095599d9613baec937534178bcfe775591d17a41b6"
         }
       ]
     },
@@ -3100,16 +3100,16 @@
           }
         }
       },
-      "reference_ns": 5494.278169014085,
+      "reference_ns": 5606.434704472844,
       "lower_percent": -5,
       "upper_percent": 5,
       "evidence": [
         {
           "case_id": "DEN-02-separated",
-          "report": ".agent/tmp/release-build-modes/calibration-evidence/performance.json",
-          "sha256": "c134887eb69d1da1fb9ea3b4d40d6fc339a5385d1b6c2730a26f95c46af3f8c9",
+          "report": ".agent/tmp/verify-commit-c4a1a03/performance/run-tlf2vqw4/performance.json",
+          "sha256": "6fd5cefc38785e036ceb858a5f1ca61bed993863cdc3c20c496d6f64ff458ca4",
           "profile_sha256": null,
-          "artifact_sha256": "b09686f23747c74f82521b57c4429221a69aec47ebe2be7399826a8a040e38bf"
+          "artifact_sha256": "aac94ef2720a4cbf2ab9e9095599d9613baec937534178bcfe775591d17a41b6"
         }
       ]
     },
@@ -3174,16 +3174,16 @@
           }
         }
       },
-      "reference_ns": 5482.306654676259,
+      "reference_ns": 5585.768995098039,
       "lower_percent": -5,
       "upper_percent": 5,
       "evidence": [
         {
           "case_id": "DEN-02-overlap",
-          "report": ".agent/tmp/release-build-modes/calibration-evidence/performance.json",
-          "sha256": "c134887eb69d1da1fb9ea3b4d40d6fc339a5385d1b6c2730a26f95c46af3f8c9",
+          "report": ".agent/tmp/verify-commit-c4a1a03/performance/run-tlf2vqw4/performance.json",
+          "sha256": "6fd5cefc38785e036ceb858a5f1ca61bed993863cdc3c20c496d6f64ff458ca4",
           "profile_sha256": null,
-          "artifact_sha256": "b09686f23747c74f82521b57c4429221a69aec47ebe2be7399826a8a040e38bf"
+          "artifact_sha256": "aac94ef2720a4cbf2ab9e9095599d9613baec937534178bcfe775591d17a41b6"
         }
       ]
     },
@@ -3248,16 +3248,16 @@
           }
         }
       },
-      "reference_ns": 5002.786276223776,
+      "reference_ns": 5149.9651671974525,
       "lower_percent": -5,
       "upper_percent": 5,
       "evidence": [
         {
           "case_id": "DEN-03-dual-playfield",
-          "report": ".agent/tmp/release-build-modes/calibration-evidence/performance.json",
-          "sha256": "c134887eb69d1da1fb9ea3b4d40d6fc339a5385d1b6c2730a26f95c46af3f8c9",
+          "report": ".agent/tmp/verify-commit-c4a1a03/performance/run-tlf2vqw4/performance.json",
+          "sha256": "6fd5cefc38785e036ceb858a5f1ca61bed993863cdc3c20c496d6f64ff458ca4",
           "profile_sha256": null,
-          "artifact_sha256": "b09686f23747c74f82521b57c4429221a69aec47ebe2be7399826a8a040e38bf"
+          "artifact_sha256": "aac94ef2720a4cbf2ab9e9095599d9613baec937534178bcfe775591d17a41b6"
         }
       ]
     },
@@ -3322,16 +3322,16 @@
           }
         }
       },
-      "reference_ns": 5204.291596283784,
+      "reference_ns": 5296.336920529801,
       "lower_percent": -5,
       "upper_percent": 5,
       "evidence": [
         {
           "case_id": "DEN-03-ham",
-          "report": ".agent/tmp/release-build-modes/calibration-evidence/performance.json",
-          "sha256": "c134887eb69d1da1fb9ea3b4d40d6fc339a5385d1b6c2730a26f95c46af3f8c9",
+          "report": ".agent/tmp/verify-commit-c4a1a03/performance/run-tlf2vqw4/performance.json",
+          "sha256": "6fd5cefc38785e036ceb858a5f1ca61bed993863cdc3c20c496d6f64ff458ca4",
           "profile_sha256": null,
-          "artifact_sha256": "b09686f23747c74f82521b57c4429221a69aec47ebe2be7399826a8a040e38bf"
+          "artifact_sha256": "aac94ef2720a4cbf2ab9e9095599d9613baec937534178bcfe775591d17a41b6"
         }
       ]
     },
@@ -3396,16 +3396,16 @@
           }
         }
       },
-      "reference_ns": 5092.172330097087,
+      "reference_ns": 5199.508928571428,
       "lower_percent": -5,
       "upper_percent": 5,
       "evidence": [
         {
           "case_id": "DEN-03-ehb",
-          "report": ".agent/tmp/release-build-modes/calibration-evidence/performance.json",
-          "sha256": "c134887eb69d1da1fb9ea3b4d40d6fc339a5385d1b6c2730a26f95c46af3f8c9",
+          "report": ".agent/tmp/verify-commit-c4a1a03/performance/run-tlf2vqw4/performance.json",
+          "sha256": "6fd5cefc38785e036ceb858a5f1ca61bed993863cdc3c20c496d6f64ff458ca4",
           "profile_sha256": null,
-          "artifact_sha256": "b09686f23747c74f82521b57c4429221a69aec47ebe2be7399826a8a040e38bf"
+          "artifact_sha256": "aac94ef2720a4cbf2ab9e9095599d9613baec937534178bcfe775591d17a41b6"
         }
       ]
     },
@@ -3470,16 +3470,16 @@
           }
         }
       },
-      "reference_ns": 3868.6478201634877,
+      "reference_ns": 4019.9579831932774,
       "lower_percent": -5,
       "upper_percent": 5,
       "evidence": [
         {
           "case_id": "DEN-03-blank",
-          "report": ".agent/tmp/release-build-modes/calibration-evidence/performance.json",
-          "sha256": "c134887eb69d1da1fb9ea3b4d40d6fc339a5385d1b6c2730a26f95c46af3f8c9",
+          "report": ".agent/tmp/verify-commit-c4a1a03/retry-1/performance/run-0ar091or/performance.json",
+          "sha256": "b542ea81028d97aa4bb7d85bd07ad9f6c9e5743e9541562dbdebf7a1167f7c65",
           "profile_sha256": null,
-          "artifact_sha256": "b09686f23747c74f82521b57c4429221a69aec47ebe2be7399826a8a040e38bf"
+          "artifact_sha256": "aac94ef2720a4cbf2ab9e9095599d9613baec937534178bcfe775591d17a41b6"
         }
       ]
     },
@@ -3544,16 +3544,16 @@
           }
         }
       },
-      "reference_ns": 5528.289736421725,
+      "reference_ns": 5705.679481907895,
       "lower_percent": -5,
       "upper_percent": 5,
       "evidence": [
         {
           "case_id": "DEN-04-separated",
-          "report": ".agent/tmp/release-build-modes/calibration-evidence/performance.json",
-          "sha256": "c134887eb69d1da1fb9ea3b4d40d6fc339a5385d1b6c2730a26f95c46af3f8c9",
+          "report": ".agent/tmp/verify-commit-c4a1a03/performance/run-tlf2vqw4/performance.json",
+          "sha256": "6fd5cefc38785e036ceb858a5f1ca61bed993863cdc3c20c496d6f64ff458ca4",
           "profile_sha256": null,
-          "artifact_sha256": "b09686f23747c74f82521b57c4429221a69aec47ebe2be7399826a8a040e38bf"
+          "artifact_sha256": "aac94ef2720a4cbf2ab9e9095599d9613baec937534178bcfe775591d17a41b6"
         }
       ]
     },
@@ -3618,16 +3618,16 @@
           }
         }
       },
-      "reference_ns": 5491.795618971061,
+      "reference_ns": 5637.870332792208,
       "lower_percent": -5,
       "upper_percent": 5,
       "evidence": [
         {
           "case_id": "DEN-04-attached",
-          "report": ".agent/tmp/release-build-modes/calibration-evidence/performance.json",
-          "sha256": "c134887eb69d1da1fb9ea3b4d40d6fc339a5385d1b6c2730a26f95c46af3f8c9",
+          "report": ".agent/tmp/verify-commit-c4a1a03/performance/run-tlf2vqw4/performance.json",
+          "sha256": "6fd5cefc38785e036ceb858a5f1ca61bed993863cdc3c20c496d6f64ff458ca4",
           "profile_sha256": null,
-          "artifact_sha256": "b09686f23747c74f82521b57c4429221a69aec47ebe2be7399826a8a040e38bf"
+          "artifact_sha256": "aac94ef2720a4cbf2ab9e9095599d9613baec937534178bcfe775591d17a41b6"
         }
       ]
     },
@@ -3692,16 +3692,16 @@
           }
         }
       },
-      "reference_ns": 246594.11764705883,
+      "reference_ns": 256294.11764705883,
       "lower_percent": -5,
       "upper_percent": 5,
       "evidence": [
         {
           "case_id": "FRM-01-progressive",
-          "report": ".agent/tmp/release-build-modes/calibration-evidence/performance.json",
-          "sha256": "c134887eb69d1da1fb9ea3b4d40d6fc339a5385d1b6c2730a26f95c46af3f8c9",
+          "report": ".agent/tmp/verify-commit-c4a1a03/performance/run-tlf2vqw4/performance.json",
+          "sha256": "6fd5cefc38785e036ceb858a5f1ca61bed993863cdc3c20c496d6f64ff458ca4",
           "profile_sha256": null,
-          "artifact_sha256": "b09686f23747c74f82521b57c4429221a69aec47ebe2be7399826a8a040e38bf"
+          "artifact_sha256": "aac94ef2720a4cbf2ab9e9095599d9613baec937534178bcfe775591d17a41b6"
         }
       ]
     },
@@ -3766,19 +3766,19 @@
           }
         }
       },
-      "reference_ns": 168378.72340425532,
+      "reference_ns": 177265.15151515152,
       "lower_percent": -5,
       "upper_percent": 5,
       "evidence": [
         {
           "case_id": "FRM-01-interlaced-exchange",
-          "report": ".agent/tmp/release-build-modes/calibration-evidence/performance.json",
-          "sha256": "c134887eb69d1da1fb9ea3b4d40d6fc339a5385d1b6c2730a26f95c46af3f8c9",
+          "report": ".agent/tmp/verify-commit-c4a1a03/retry-1/performance/run-0ar091or/performance.json",
+          "sha256": "b542ea81028d97aa4bb7d85bd07ad9f6c9e5743e9541562dbdebf7a1167f7c65",
           "profile_sha256": null,
-          "artifact_sha256": "b09686f23747c74f82521b57c4429221a69aec47ebe2be7399826a8a040e38bf"
+          "artifact_sha256": "aac94ef2720a4cbf2ab9e9095599d9613baec937534178bcfe775591d17a41b6"
         }
       ]
     }
   },
-  "approval": "On 2026-12-17, the engineer approved the component timings from the ordinary build calibration."
+  "approval": "On 2026-12-18, the engineer approved the latest verified observations for all 53 ordinary component benchmarks from the Verify Commit run and focused repeats."
 }
