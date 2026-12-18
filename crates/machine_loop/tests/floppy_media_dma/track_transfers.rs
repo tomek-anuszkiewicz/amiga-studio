@@ -263,7 +263,7 @@ fn prepared_tracks_supply_exact_words_on_both_surfaces_and_video_clocks() {
             assert_eq!(m.floppy.drive(0).side, side);
             assert_eq!(m.memory_bus.agnus.dskpt, 0x201a);
             assert_eq!(m.floppy.take_activity(), [true, false, false, false]);
-            assert_eq!(m.memory_bus.memory.read_chip_word_debug(0x201a), 0);
+            assert_eq!(m.memory_bus.read_chip_word_debug(0x201a), 0);
             assert_eq!(m.memory_bus.paula.dsklen & 0x3fff, 0);
             assert_eq!(m.memory_bus.paula.interrupts.intreq & 0x1002, 0x1002);
             assert!(m.cpu.state.d_long(0) > 0);
@@ -311,8 +311,8 @@ fn raw_dma_crosses_track_gap_and_wrap_without_restarting_the_spindle() {
     // Keep the acquired alignment, then retain subsequent sync words as raw data.
     assert!(m.memory_bus.paula.set_adkcon(0x0400));
     complete(&mut m);
-    assert_eq!(m.memory_bus.memory.read_chip_word_debug(0x2000), 0x4489);
-    let word = |i: u32| m.memory_bus.memory.read_chip_word_debug(0x2002 + i * 2);
+    assert_eq!(m.memory_bus.read_chip_word_debug(0x2000), 0x4489);
+    let word = |i: u32| m.memory_bus.read_chip_word_debug(0x2002 + i * 2);
     assert_eq!(
         (word(0), word(1), word(2), word(3)),
         (0x552a, 0xaaa5, 0x552a, 0xaaa9)

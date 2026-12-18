@@ -98,8 +98,7 @@ impl A500Machine {
     pub fn reset(&mut self) {
         self.keyboard_reset_asserted = false;
         self.disk_activity_generation = self.disk_activity_generation.wrapping_add(1);
-        self.memory_bus.memory.reset();
-        self.set_boot_overlay(true);
+        self.memory_bus.reset_memory();
         self.cck = 0;
         self.memory_bus.agnus.reset();
         self.memory_bus.denise.reset();
@@ -118,8 +117,7 @@ impl A500Machine {
     pub fn reset_warm(&mut self) {
         self.keyboard_reset_asserted = false;
         self.disk_activity_generation = self.disk_activity_generation.wrapping_add(1);
-        self.memory_bus.memory.reset_warm();
-        self.set_boot_overlay(true);
+        self.memory_bus.reset_memory_warm();
         self.cck = 0;
         self.memory_bus.agnus.reset();
         self.memory_bus.denise.reset();
@@ -160,18 +158,18 @@ impl A500Machine {
         self.sample_signal_pins_start_cck();
         // 1. Advance Agnus and deliver a granted Paula disk word to Chip RAM.
         let bus = &mut self.memory_bus;
-        let mut chip_ram = bus.memory.chip_ram_for_dma();
+        let (agnus, paula, mut chip_ram) = bus.dma_parts();
 
-        bus.agnus.step_cck(&mut chip_ram);
-        if let Some(address) = bus.agnus.pending_dsk_dma_slot {
-            if let Some(word) = bus.paula.disk_dma_word() {
+        agnus.step_cck(&mut chip_ram);
+        if let Some(address) = agnus.pending_dsk_dma_slot {
+            if let Some(word) = paula.disk_dma_word() {
                 chip_ram.write_chip_word(address, word);
-                bus.paula.take_disk_dma_word();
-                bus.agnus.complete_disk_read();
+                paula.take_disk_dma_word();
+                agnus.complete_disk_read();
             }
-            bus.agnus.pending_dsk_dma_slot = None;
+            agnus.pending_dsk_dma_slot = None;
         }
-        bus.memory.chip_ram_blocked = bus.agnus.chip_ram_blocked;
+        bus.set_chip_ram_blocked(bus.agnus.chip_ram_blocked);
 
         // 2. Step Denise using its delivered RGA input and local receiver state.
         self.memory_bus.denise.step_cck();

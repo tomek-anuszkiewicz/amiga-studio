@@ -71,22 +71,19 @@ fn test_cross_chip_dmacon_broadcast_to_agnus_and_paula() {
 fn test_cia_a_overlay_follows_committed_port_level() {
     let mut machine = A500Machine::new(A500Config::bare_512k(VideoStandard::Pal));
     machine.cpu.state.set_stopped(true);
-    machine.memory_bus.memory.write_word_debug(0xf80000, 0x1234);
+    machine.memory_bus.write_word_debug(0xf80000, 0x1234);
     for (addr, value, expected_overlay) in [
         (cia_reg::cia_a::REGISTER_DDRA, 1, false),
         (cia_reg::cia_a::REGISTER_PRA, 1, true),
         (cia_reg::cia_a::REGISTER_PRA, 0, false),
         (cia_reg::cia_a::REGISTER_DDRA, 0, true),
     ] {
-        let before = machine.memory_bus.memory.is_low_memory_overlay_active();
+        let before = machine.memory_bus.is_low_memory_overlay_active();
         assert_eq!(
             machine.memory_bus.cpu_bus().write_byte(addr, value),
             BusResult::WaitState
         );
-        assert_eq!(
-            machine.memory_bus.memory.is_low_memory_overlay_active(),
-            before
-        );
+        assert_eq!(machine.memory_bus.is_low_memory_overlay_active(), before);
         assert!(machine.memory_bus.cia_a.mutations.is_empty());
         assert_eq!(
             common::cia::accept_write(&mut machine, addr, value),
@@ -94,14 +91,11 @@ fn test_cia_a_overlay_follows_committed_port_level() {
         );
         assert_eq!(machine.memory_bus.cia_a.eclock_phase, 1);
         assert_eq!(machine.memory_bus.cia_a.mutations.len(), 1);
-        assert_eq!(
-            machine.memory_bus.memory.is_low_memory_overlay_active(),
-            before
-        );
+        assert_eq!(machine.memory_bus.is_low_memory_overlay_active(), before);
         machine.step_cck();
         assert_eq!(machine.memory_bus.cia_a.eclock_phase, 2);
         assert_eq!(
-            machine.memory_bus.memory.is_low_memory_overlay_active(),
+            machine.memory_bus.is_low_memory_overlay_active(),
             expected_overlay
         );
         let expected_word = if expected_overlay { 0x1234 } else { 0 };
@@ -111,14 +105,14 @@ fn test_cia_a_overlay_follows_committed_port_level() {
         );
         machine.step_cycles(5);
         assert_eq!(
-            machine.memory_bus.memory.is_low_memory_overlay_active(),
+            machine.memory_bus.is_low_memory_overlay_active(),
             expected_overlay
         );
     }
     // CIA-B has no OVL connection.
     common::cia::write_byte(&mut machine, cia_reg::cia_b::REGISTER_DDRA, 1);
     common::cia::write_byte(&mut machine, cia_reg::cia_b::REGISTER_PRA, 0);
-    assert!(machine.memory_bus.memory.is_low_memory_overlay_active());
+    assert!(machine.memory_bus.is_low_memory_overlay_active());
 }
 
 #[test]

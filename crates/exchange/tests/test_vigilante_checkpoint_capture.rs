@@ -103,8 +103,8 @@ fn record_ram_digests(
     digests: &mut CaptureDigests,
     [chip_name, slow_name]: [&'static str; 2],
 ) {
-    let (chip, slow, _, _) = machine.memory_bus.memory.storage();
-    let slow = slow.as_deref().expect("Missing slow RAM");
+    let (chip, slow, _, _) = machine.memory_bus.storage();
+    let slow = slow.expect("Missing slow RAM");
     assert_eq!((chip.len(), slow.len()), (RAM_BYTES, RAM_BYTES));
     digests.insert(chip_name, CaptureDigest::from_bytes(chip));
     digests.insert(slow_name, CaptureDigest::from_bytes(slow));
@@ -177,7 +177,7 @@ fn capture(machine: &mut A500Machine, dir: &Path, title_fields_after_read: u32) 
                 machine.cck
             );
             if address != machine.memory_bus.agnus.dskpt && !pointer_written {
-                let actual = machine.memory_bus.memory.read_chip_word_debug(address);
+                let actual = machine.memory_bus.read_chip_word_debug(address);
                 assert!(
                     active.is_some()
                         && valid_slot
@@ -219,7 +219,7 @@ fn capture(machine: &mut A500Machine, dir: &Path, title_fields_after_read: u32) 
             {
                 assert_eq!(writes.len(), expected_count, "{name} write count");
                 for (address, value) in writes {
-                    let actual = machine.memory_bus.memory.read_chip_word_debug(address);
+                    let actual = machine.memory_bus.read_chip_word_debug(address);
                     assert_eq!(actual, value, "{name} completion RAM ${address:06X}");
                 }
                 println!(
@@ -344,10 +344,10 @@ fn run(input_root: &Path, title_fields_after_read: u32) -> (PathBuf, CaptureDige
     .machine;
     machine.memory_bus.rtc.set_time(RTC_UTC);
     machine.floppy.drive_mut(0).write_protected = true;
-    let (chip, slow, fast, _) = machine.memory_bus.memory.storage();
+    let (chip, slow, fast, _) = machine.memory_bus.storage();
     assert_eq!(machine.cck, 0);
     assert!(fast.is_none());
-    let slow = slow.as_deref().unwrap();
+    let slow = slow.unwrap();
     assert_eq!((chip.len(), slow.len()), (RAM_BYTES, RAM_BYTES));
     assert!(chip.iter().chain(slow).all(|&byte| byte == 0));
     assert_eq!(machine.floppy.tracks(0).as_ref(), Some(&expected_tracks));

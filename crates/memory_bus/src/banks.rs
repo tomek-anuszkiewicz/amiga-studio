@@ -31,7 +31,7 @@ pub type MemoryBanks = [MemoryBank; MEMORY_BANK_COUNT];
 
 /// Binds the installed banks to live operations using the current preset and overlay.
 pub fn build_memory_banks(memory: &MemoryState) -> MemoryBanks {
-    std::array::from_fn(|bank| match memory.bank_handler(bank).bank {
+    std::array::from_fn(|bank| match memory.bank_kind(bank) {
         BankKind::ChipRam => CHIP_RAM,
         BankKind::FastRam => FAST_RAM,
         BankKind::SlowRam => SLOW_RAM,

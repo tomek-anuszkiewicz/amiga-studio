@@ -63,25 +63,19 @@ fn changing_the_adf_sector_changes_the_screen_with_the_same_demo_rom() {
         machine.run();
         run_fields(&mut machine, 40);
         assert!(!machine.cpu.state.is_halted());
-        assert_eq!(
-            machine.memory_bus.memory.read_chip_word_debug(0x5500),
-            first_word
-        );
-        assert_eq!(
-            machine.memory_bus.memory.read_chip_word_debug(0x5502),
-            0x0300
-        );
+        assert_eq!(machine.memory_bus.read_chip_word_debug(0x5500), first_word);
+        assert_eq!(machine.memory_bus.read_chip_word_debug(0x5502), 0x0300);
         assert_eq!(pixel(&machine, 138, 118), color);
         assert_eq!(pixel(&machine, 170, 118), 0xFF33_66AA);
         assert_eq!(pixel(&machine, 202, 118), 0xFF44_77CC);
 
         let background = pixel(&machine, 80, 80);
-        let ship = machine.memory_bus.memory.read_chip_word_debug(0x6100);
+        let ship = machine.memory_bus.read_chip_word_debug(0x6100);
         machine
             .game_ports
             .set_joystick(1, [true, false, true, false, false, false]);
         run_fields(&mut machine, 10);
-        let moved = machine.memory_bus.memory.read_chip_word_debug(0x6100);
+        let moved = machine.memory_bus.read_chip_word_debug(0x6100);
         assert!((moved >> 8) < (ship >> 8));
         assert!((moved & 0xFF) < (ship & 0xFF));
         assert_ne!(pixel(&machine, 80, 80), background);
@@ -90,7 +84,7 @@ fn changing_the_adf_sector_changes_the_screen_with_the_same_demo_rom() {
             .game_ports
             .set_joystick(1, [false, false, false, false, true, false]);
         run_fields(&mut machine, 5);
-        let shot = machine.memory_bus.memory.read_chip_word_debug(0x6140);
+        let shot = machine.memory_bus.read_chip_word_debug(0x6140);
         assert_eq!(shot & 0xFF, moved & 0xFF);
         assert!(shot >> 8 < moved >> 8);
         let projectile_color = 0xFFFF_FFDD;

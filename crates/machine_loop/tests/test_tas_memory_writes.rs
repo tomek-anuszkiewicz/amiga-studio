@@ -38,7 +38,7 @@ fn check_tas_memory_region(base: u32, suppress_write: bool) {
                     assert!(written, "ordinary RAM write did not receive a bus grant");
                 }
                 assert_eq!(
-                    harness.machine.memory_bus.memory.read_byte_debug(addr),
+                    harness.machine.memory_bus.read_storage_byte_debug(addr),
                     original
                 );
                 harness.machine.cpu.state.set_a_long(0, addr);
@@ -53,7 +53,7 @@ fn check_tas_memory_region(base: u32, suppress_write: bool) {
                 assert_eq!(harness.machine.cpu.state.sr(), 0x2000 | expected_ccr);
                 assert_eq!(harness.machine.cpu.state.a_long(0), addr);
                 assert_eq!(
-                    harness.machine.memory_bus.memory.read_byte_debug(neighbor),
+                    harness.machine.memory_bus.read_storage_byte_debug(neighbor),
                     0x5a
                 );
                 let expected = if suppress_write {
@@ -61,7 +61,7 @@ fn check_tas_memory_region(base: u32, suppress_write: bool) {
                 } else {
                     original | 0x80
                 };
-                let actual = harness.machine.memory_bus.memory.read_byte_debug(addr);
+                let actual = harness.machine.memory_bus.read_storage_byte_debug(addr);
                 if actual != expected {
                     failures.push(format!(
                         "TAS at ${addr:06X}, original ${original:02X}, X=${extend:02X}: expected ${expected:02X}, got ${actual:02X}"
@@ -95,9 +95,8 @@ fn test_tas_platform_write_obeys_waits_without_affecting_ordinary_stores() {
         harness
             .machine
             .memory_bus
-            .memory
-            .write_byte_debug(addr, 0x35);
-        harness.machine.memory_bus.memory.chip_ram_blocked = true;
+            .write_storage_byte_debug(addr, 0x35);
+        harness.machine.memory_bus.set_chip_ram_blocked(true);
         let fast = addr >= 0x200000 && addr < 0x600000;
         for _ in 0..3 {
             assert_eq!(
@@ -113,11 +112,11 @@ fn test_tas_platform_write_obeys_waits_without_affecting_ordinary_stores() {
                 }
             );
             assert_eq!(
-                harness.machine.memory_bus.memory.read_byte_debug(addr),
+                harness.machine.memory_bus.read_storage_byte_debug(addr),
                 if fast { 0xb5 } else { 0x35 }
             );
         }
-        harness.machine.memory_bus.memory.chip_ram_blocked = false;
+        harness.machine.memory_bus.set_chip_ram_blocked(false);
         assert_eq!(
             harness
                 .machine
@@ -127,7 +126,7 @@ fn test_tas_platform_write_obeys_waits_without_affecting_ordinary_stores() {
             BusResult::Ready(())
         );
         assert_eq!(
-            harness.machine.memory_bus.memory.read_byte_debug(addr),
+            harness.machine.memory_bus.read_storage_byte_debug(addr),
             if fast { 0xb5 } else { 0x35 }
         );
         assert_eq!(
@@ -135,7 +134,7 @@ fn test_tas_platform_write_obeys_waits_without_affecting_ordinary_stores() {
             BusResult::Ready(())
         );
         assert_eq!(
-            harness.machine.memory_bus.memory.read_byte_debug(addr),
+            harness.machine.memory_bus.read_storage_byte_debug(addr),
             0x42
         );
     }

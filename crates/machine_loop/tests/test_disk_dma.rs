@@ -62,10 +62,7 @@ fn read_dma_resumes_partial_input_and_transfers_distinct_fifo_words_once() {
                 (0x2004, 0xcc33),
                 (0x2006, 0),
             ] {
-                assert_eq!(
-                    target.memory_bus.memory.read_chip_word_debug(address),
-                    expected
-                );
+                assert_eq!(target.memory_bus.read_chip_word_debug(address), expected);
             }
             assert_eq!(target.memory_bus.paula.dsklen & 0x3fff, 0);
             assert!(!target.memory_bus.paula.dma_active);
@@ -84,7 +81,6 @@ fn write_dma_fetches_ram_into_paula_and_serializes_all_buffered_words() {
         for (index, word) in words.into_iter().enumerate() {
             machine
                 .memory_bus
-                .memory
                 .write_chip_word_debug(0x2000 + index as u32 * 2, word);
         }
         let mut serial = Vec::new();
@@ -129,10 +125,7 @@ fn stale_disk_grant_without_data_does_not_transfer_or_advance_counts() {
     machine.cpu.state.set_stopped(true);
     machine.memory_bus.agnus.dskpt = 0x100;
     machine.memory_bus.agnus.pending_dsk_dma_slot = Some(0x100);
-    machine
-        .memory_bus
-        .memory
-        .write_chip_word_debug(0x100, 0xabcd);
+    machine.memory_bus.write_chip_word_debug(0x100, 0xabcd);
     let before = (
         machine.memory_bus.paula.dsklen,
         machine.memory_bus.paula.disk.buffered_words(),
@@ -146,12 +139,9 @@ fn stale_disk_grant_without_data_does_not_transfer_or_advance_counts() {
         ),
         before
     );
-    assert_eq!(
-        machine.memory_bus.memory.read_chip_word_debug(0x100),
-        0xabcd
-    );
+    assert_eq!(machine.memory_bus.read_chip_word_debug(0x100), 0xabcd);
     // No storage access was admitted by the stale grant in this same CCK.
-    let mut next_dma_cycle = machine.memory_bus.memory.chip_ram_for_dma();
+    let mut next_dma_cycle = machine.memory_bus.chip_ram_for_dma();
     next_dma_cycle.report_dma_grant(true);
     assert_eq!(next_dma_cycle.read_chip_word(0x100), 0xabcd);
 }
@@ -178,7 +168,6 @@ mod dma_admission {
         machine.memory_bus.agnus.pending_dsk_dma_slot = Some(DISK_ADDRESS);
         machine
             .memory_bus
-            .memory
             .write_chip_word_debug(DISK_ADDRESS, RAM_SENTINEL);
         machine
     }
@@ -191,7 +180,7 @@ mod dma_admission {
     ) {
         assert_eq!(machine.memory_bus.agnus.dma.current_owner, expected_owner);
         assert_eq!(
-            machine.memory_bus.memory.read_chip_word_debug(DISK_ADDRESS),
+            machine.memory_bus.read_chip_word_debug(DISK_ADDRESS),
             RAM_SENTINEL,
             "disk store reached RAM in a {expected_owner:?} slot"
         );
@@ -237,7 +226,6 @@ mod dma_admission {
         machine.memory_bus.agnus.copper.restart_list1();
         machine
             .memory_bus
-            .memory
             .write_chip_word_debug(copper_address, copper_word);
 
         let failure = catch_unwind(AssertUnwindSafe(|| machine.step_cck()));

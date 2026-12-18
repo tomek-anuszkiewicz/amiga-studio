@@ -148,7 +148,8 @@ fn test_motherboard(config: A500Config) -> MachineBus {
 }
 
 fn step_agnus(bus: &mut MachineBus) -> &[(u16, u16)] {
-    bus.agnus.step_cck(&mut bus.memory.chip_ram_for_dma())
+    let (agnus, _, mut chip_ram) = bus.dma_parts();
+    agnus.step_cck(&mut chip_ram)
 }
 
 #[test]

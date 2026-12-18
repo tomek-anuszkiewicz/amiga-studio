@@ -1,8 +1,8 @@
 //! Stepping primitives and Headless Debugger Engine
 
 use crate::breakpoints::BreakpointManager;
+use crate::disassemble;
 use crate::trace::TraceRingBuffer;
-use crate::{disassemble, Disassembly};
 use cpu::Cpu;
 use machine_loop::memory_bus::MemoryState;
 
@@ -30,15 +30,10 @@ impl Debugger {
         Self::default()
     }
 
-    /// Disassembles one instruction at the specified address from memory without side effects
-    pub(crate) fn disassemble_at(&self, addr: u32, bus: &MemoryState) -> (Disassembly, u32) {
-        disassemble(addr, |a| bus.read_word_debug(a))
-    }
-
     /// Steps exactly one M68000 instruction, recording to trace history, and returns instruction clocks
     pub fn step_instruction(&mut self, cpu: &mut Cpu, bus: &mut MemoryState) -> u32 {
         let pc = cpu.state.instruction_pc(); // Address of opcode currently in IR
-        let (disasm, _) = self.disassemble_at(pc, bus);
+        let (disasm, _) = disassemble(pc, |address| bus.read_word_debug(address));
 
         // Record trace entry before stepping
         self.trace.record(

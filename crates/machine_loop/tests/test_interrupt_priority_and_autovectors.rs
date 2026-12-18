@@ -43,8 +43,8 @@ fn guest_interrupt_handler_clears_paula_source_and_returns_after_lowering_mask()
         retire(machine, 0x2004);
         assert_eq!(machine.memory_bus.paula.pending_interrupt_level(), 3);
         retire(machine, 0x1000);
-        assert_eq!(machine.memory_bus.memory.read_word_debug(0x6FFFA), 0x2000);
-        assert_eq!(machine.memory_bus.memory.read_word_debug(0x6FFFE), 0x2004);
+        assert_eq!(machine.memory_bus.read_storage_word_debug(0x6FFFA), 0x2000);
+        assert_eq!(machine.memory_bus.read_storage_word_debug(0x6FFFE), 0x2004);
         retire(machine, 0x1002);
         if clears_source {
             retire(machine, 0x100A);

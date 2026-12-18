@@ -41,14 +41,13 @@ fn test_keyboard_ctrl_amiga_amiga_warm_reset_in_machine_loop() {
     let dummy_rom = vec![0x55; 256 * 1024];
     machine
         .memory_bus
-        .memory
-        .write_bytes_debug(0xF80000, &dummy_rom)
+        .write_storage_bytes_debug(0xF80000, &dummy_rom)
         .unwrap();
 
     // Disengage overlay (PRA bit 0 = 1)
     machine.memory_bus.cia_a.set_pra(0x01);
     machine.set_boot_overlay(false);
-    assert!(!machine.memory_bus.memory.is_low_memory_overlay_active());
+    assert!(!machine.memory_bus.is_low_memory_overlay_active());
 
     // Trigger Ctrl-Amiga-Amiga
     machine.keyboard.key_down(keyboard::SCANCODE_CTRL);
@@ -60,6 +59,6 @@ fn test_keyboard_ctrl_amiga_amiga_warm_reset_in_machine_loop() {
     machine.step_cycles(2);
 
     // Warm reset re-engages Kickstart overlay
-    assert!(machine.memory_bus.memory.is_low_memory_overlay_active());
+    assert!(machine.memory_bus.is_low_memory_overlay_active());
     assert!(!machine.keyboard.pins.reset_line_asserted);
 }

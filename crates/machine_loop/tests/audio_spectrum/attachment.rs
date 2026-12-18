@@ -48,7 +48,6 @@ fn capture(standard: VideoStandard, mode: Attachment) -> Vec<StereoSample> {
             for (offset, byte) in value.to_be_bytes().iter().copied().enumerate() {
                 machine
                     .memory_bus
-                    .memory
                     .write_chip_byte_debug(((address) as u32).wrapping_add(offset as u32), byte);
             }
         }
@@ -56,7 +55,6 @@ fn capture(standard: VideoStandard, mode: Attachment) -> Vec<StereoSample> {
     for (offset, sample) in source.into_iter().enumerate() {
         machine
             .memory_bus
-            .memory
             .write_chip_byte_debug((0x2000 + offset) as u32, sample as u8);
     }
     let initial_volume = match mode {

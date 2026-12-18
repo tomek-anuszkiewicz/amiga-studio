@@ -2,7 +2,7 @@
 
 use crate::presets;
 use crate::storage_banks::{self, StorageBank};
-use crate::BusResult;
+use crate::{BankKind, BusResult};
 use config::cpu_bus::MASK_PHYSICAL_ADDRESS;
 use config::{A500Config, ChipRamSize, FastRamSize, SlowRamSize};
 use serde::{Deserialize, Serialize};
@@ -189,8 +189,17 @@ impl MemoryState {
         self.low_memory_overlay
     }
 
+    pub fn is_chip_ram_blocked(&self) -> bool {
+        self.chip_ram_blocked
+    }
+
+    /// Classifies a bank in the backing storage map.
+    pub fn bank_kind(&self, bank: usize) -> BankKind {
+        self.bank_handler(bank).bank
+    }
+
     /// Selects the physical handler, including device placeholders, for one bank.
-    pub fn bank_handler(&self, bank: usize) -> StorageBank {
+    pub(super) fn bank_handler(&self, bank: usize) -> StorageBank {
         if self.low_memory_overlay && bank <= config::address_map::CHIP_BANK_LAST as usize {
             storage_banks::KICKSTART_ROM_HANDLER
         } else {

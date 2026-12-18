@@ -656,8 +656,14 @@ fn continuous_run_checks_live_conditions_without_collecting_diagnostics() {
     assert!(!session.machine.running);
     assert_eq!(session.machine.cpu.state.instruction_pc(), 0x1000);
     assert_eq!(session.machine.cpu.state.d_long(0), 3);
-    assert_eq!(session.bus().read_word_debug(0x2000), 0);
-    assert_eq!(session.bus().read_word_debug(0x2002), 3);
+    assert_eq!(
+        session.machine.memory_bus.read_storage_word_debug(0x2000),
+        0
+    );
+    assert_eq!(
+        session.machine.memory_bus.read_storage_word_debug(0x2002),
+        3
+    );
     assert_eq!(session.studio.debugger.trace.entries(), trace);
     assert_eq!(session.studio.temporal.len(), history);
     assert_eq!(session.studio.debugger.current_cck, session.machine.cck);

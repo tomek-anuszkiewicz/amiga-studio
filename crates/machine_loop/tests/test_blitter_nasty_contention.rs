@@ -19,12 +19,10 @@ fn test_blitter_nasty_blocks_chip_ram_and_allows_fast_ram() {
     harness
         .machine
         .memory_bus
-        .memory
         .write_word_debug(0x001000, 0x1111);
     harness
         .machine
         .memory_bus
-        .memory
         .write_word_debug(0x200000, 0x2222);
 
     // Setup Blitter for a 20-word transfer in Chip RAM
@@ -84,12 +82,16 @@ fn test_blitter_nasty_blocks_chip_ram_and_allows_fast_ram() {
         "Agnus must assert chip_ram_blocked during Blitter Nasty"
     );
     assert!(
-        harness.machine.memory_bus.memory.chip_ram_blocked,
+        harness.machine.memory_bus.is_chip_ram_blocked(),
         "MemoryState must mirror chip_ram_blocked"
     );
 
     // 1. Chip RAM access must stall with WaitState
-    let chip_read = harness.machine.memory_bus.memory.read_word(0x001000);
+    let chip_read = harness
+        .machine
+        .memory_bus
+        .storage_cpu_bus()
+        .read_word(0x001000);
     assert_eq!(
         chip_read,
         BusResult::WaitState,
@@ -97,7 +99,11 @@ fn test_blitter_nasty_blocks_chip_ram_and_allows_fast_ram() {
     );
 
     // 2. Fast RAM access must succeed immediately with BusResult::Ready
-    let fast_read = harness.machine.memory_bus.memory.read_word(0x200000);
+    let fast_read = harness
+        .machine
+        .memory_bus
+        .storage_cpu_bus()
+        .read_word(0x200000);
     assert_eq!(
         fast_read,
         BusResult::Ready(0x2222),
@@ -117,7 +123,11 @@ fn test_blitter_nasty_blocks_chip_ram_and_allows_fast_ram() {
     );
 
     // Chip RAM access must now succeed
-    let chip_read_after = harness.machine.memory_bus.memory.read_word(0x001000);
+    let chip_read_after = harness
+        .machine
+        .memory_bus
+        .storage_cpu_bus()
+        .read_word(0x001000);
     assert_eq!(
         chip_read_after,
         BusResult::Ready(0x1111),
@@ -139,7 +149,6 @@ fn test_blitter_nasty_fast_ram_cpu_concurrency() {
         harness
             .machine
             .memory_bus
-            .memory
             .write_word_debug(fast_code_addr + (i as u32) * 2, w);
     }
     harness.machine.set_pc_and_prime_prefetch(fast_code_addr);

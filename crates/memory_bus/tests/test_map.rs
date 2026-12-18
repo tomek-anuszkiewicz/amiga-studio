@@ -8,12 +8,12 @@ fn test_bank_map_classification() {
     let bus = MemoryState::new();
 
     // Verify bank classifications across 24-bit physical address space
-    assert_eq!(bus.bank_handler(0x00).bank, BankKind::KickstartRom); // Default overlay
-    assert_eq!(bus.bank_handler(0x20).bank, BankKind::OpenBus);
-    assert_eq!(bus.bank_handler(0xC0).bank, BankKind::SlowRam);
-    assert_eq!(bus.bank_handler(0xDF).bank, BankKind::CustomChips);
-    assert_eq!(bus.bank_handler(0xBF).bank, BankKind::Cia);
-    assert_eq!(bus.bank_handler(0xFC).bank, BankKind::KickstartRom);
+    assert_eq!(bus.bank_kind(0x00), BankKind::KickstartRom); // Default overlay
+    assert_eq!(bus.bank_kind(0x20), BankKind::OpenBus);
+    assert_eq!(bus.bank_kind(0xC0), BankKind::SlowRam);
+    assert_eq!(bus.bank_kind(0xDF), BankKind::CustomChips);
+    assert_eq!(bus.bank_kind(0xBF), BankKind::Cia);
+    assert_eq!(bus.bank_kind(0xFC), BankKind::KickstartRom);
 }
 
 #[test]
@@ -71,27 +71,9 @@ fn test_chip_ram_bounds_and_open_bus() {
 #[test]
 fn test_bank_handler_mapping_cleanliness() {
     let bus = MemoryState::new();
-    assert_eq!(bus.bank_handler(0x00).bank, BankKind::KickstartRom);
-    assert_eq!(bus.bank_handler(0xDF).bank, BankKind::CustomChips);
-    assert_eq!(bus.bank_handler(0xBF).bank, BankKind::Cia);
-}
-
-#[test]
-fn test_bank_handler_direct_method_pointer_dispatch() {
-    let mut bus = MemoryState::new();
-    bus.map_chip_ram_to_low_memory();
-
-    // Directly invoke write and read handler pointers from the selected physical bank
-    let chip_handler = bus.bank_handler(0x00);
-    assert_eq!(
-        (chip_handler.write_byte)(&mut bus, 0x000100, 0x42),
-        memory_bus::BusResult::Ready(())
-    );
-    let val = (chip_handler.read_byte)(&mut bus, 0x000100);
-    assert_eq!(val, memory_bus::BusResult::Ready(0x42));
-
-    // Verify through normal bus read
-    assert_eq!(bus.read_byte_debug(0x000100), 0x42);
+    assert_eq!(bus.bank_kind(0x00), BankKind::KickstartRom);
+    assert_eq!(bus.bank_kind(0xDF), BankKind::CustomChips);
+    assert_eq!(bus.bank_kind(0xBF), BankKind::Cia);
 }
 
 #[test]

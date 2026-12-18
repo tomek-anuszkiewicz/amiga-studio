@@ -57,7 +57,6 @@ pub(super) fn audio(options: &Options) -> Result<Report, String> {
                 for (transfer, offset) in [8, 0, 2].into_iter().enumerate() {
                     machine
                         .memory_bus
-                        .memory
                         .write_chip_word_debug(base + offset, audio_word(channel, transfer));
                 }
                 let register = 0x00a0 + channel as u16 * 16;
@@ -193,7 +192,7 @@ pub(super) fn disk(options: &Options, to_disk: bool) -> Result<Report, String> {
             machine.memory_bus.agnus.hpos = 40;
             machine.memory_bus.agnus.dskpt = DISK_BASE;
             for (index, word) in DISK_WORDS.into_iter().enumerate() {
-                machine.memory_bus.memory.write_chip_word_debug(
+                machine.memory_bus.write_chip_word_debug(
                     DISK_BASE + index as u32 * 2,
                     if to_disk { word } else { DISK_GUARD },
                 );
@@ -201,7 +200,6 @@ pub(super) fn disk(options: &Options, to_disk: bool) -> Result<Report, String> {
             for address in [DISK_BASE - 2, DISK_BASE + 6] {
                 machine
                     .memory_bus
-                    .memory
                     .write_chip_word_debug(address, DISK_GUARD);
             }
             let length = if to_disk { 0xc003 } else { 0x8004 };
@@ -296,7 +294,7 @@ pub(super) fn disk(options: &Options, to_disk: bool) -> Result<Report, String> {
                 require(actual == &expected, || {
                     format!("Expected disk transfer {expected:?}, got {actual:?}")
                 })?;
-                let ram_word = machine.memory_bus.memory.read_chip_word_debug(address);
+                let ram_word = machine.memory_bus.read_chip_word_debug(address);
                 require(ram_word == expected.word, || {
                     format!(
                         "Disk RAM word {address:#06x} is {ram_word:#06x} instead of {:#06x}",
@@ -306,7 +304,7 @@ pub(super) fn disk(options: &Options, to_disk: bool) -> Result<Report, String> {
             }
             for address in [DISK_BASE - 2, DISK_BASE + 6] {
                 require(
-                    machine.memory_bus.memory.read_chip_word_debug(address) == DISK_GUARD,
+                    machine.memory_bus.read_chip_word_debug(address) == DISK_GUARD,
                     || format!("Disk guard word at {address:#06x} changed"),
                 )?;
             }
@@ -324,7 +322,7 @@ pub(super) fn disk(options: &Options, to_disk: bool) -> Result<Report, String> {
             if !to_disk {
                 // The copy preserves the final CCK's admission state. A
                 // transfer on the empty grant would leave no access here.
-                let mut ram = machine.memory_bus.memory.clone();
+                let mut ram = machine.memory_bus.memory_snapshot();
                 let mut dma = ram.chip_ram_for_dma();
                 dma.report_dma_grant(true);
                 require(dma.read_chip_word(DISK_BASE + 6) == DISK_GUARD, || {

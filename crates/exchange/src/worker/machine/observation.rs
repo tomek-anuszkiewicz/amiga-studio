@@ -45,7 +45,7 @@ impl MachineOwner {
                 Ok(HostValue::Execution {
                     data_register: machine.cpu.state.d_long(data_register),
                     memory_word: word_address.map(|address| {
-                        machine.memory_bus.memory.read_word_debug(
+                        machine.memory_bus.read_storage_word_debug(
                             address & machine_loop::memory_bus::MASK_PHYSICAL_ADDRESS,
                         )
                     }),

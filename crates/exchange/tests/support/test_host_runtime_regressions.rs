@@ -611,7 +611,7 @@ fn stopped_inspection_preserves_history_navigation_without_copying_cpu_snapshots
     assert_eq!(snapshot.cck, reference.machine.cck);
     assert_eq!(
         snapshot.memory().physical_memory(),
-        &reference.machine.memory_bus.memory
+        &reference.machine.memory_bus.memory_snapshot()
     );
     assert_eq!(snapshot.temporal.len(), reference.studio.temporal.len());
     assert_eq!(

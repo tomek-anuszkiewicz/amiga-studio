@@ -87,7 +87,7 @@ pub fn complete(machine: &mut A500Machine) -> Vec<(u64, u16)> {
             assert_eq!(machine.memory_bus.agnus.dskpt, pointer + 2);
             transfers.push((
                 machine.cck,
-                machine.memory_bus.memory.read_chip_word_debug(pointer),
+                machine.memory_bus.read_chip_word_debug(pointer),
             ));
             pointer += 2;
         }
@@ -100,7 +100,7 @@ pub fn complete(machine: &mut A500Machine) -> Vec<(u64, u16)> {
 
 pub fn write_sector(m: &mut A500Machine, raw: &[u8]) {
     for (i, bytes) in raw.chunks_exact(2).enumerate() {
-        m.memory_bus.memory.write_chip_word_debug(
+        m.memory_bus.write_chip_word_debug(
             0x2000 + 2 * i as u32,
             u16::from_be_bytes([bytes[0], bytes[1]]),
         );

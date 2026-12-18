@@ -1,7 +1,6 @@
 //! An owned machine and Studio controls for headless diagnostic sessions.
 
 use config::A500Config;
-use machine_loop::memory_bus::MemoryState;
 use machine_loop::{floppy::ChangedTrack, A500Machine, A500State};
 use save_state::MediaSources;
 
@@ -61,11 +60,6 @@ impl DebuggerSession {
 
     pub fn collect_changed_tracks(&mut self, fill: impl FnMut(ChangedTrack<'_>)) {
         self.machine.floppy.collect_changed_tracks(fill);
-    }
-
-    /// Direct reference to the machine's physical memory
-    pub fn bus(&self) -> &MemoryState {
-        &self.machine.memory_bus.memory
     }
 }
 

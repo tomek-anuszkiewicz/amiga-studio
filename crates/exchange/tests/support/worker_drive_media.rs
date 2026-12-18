@@ -68,11 +68,7 @@ fn finish(session: &mut DebuggerSession) -> Vec<(u64, u16)> {
             assert_eq!(next, pointer + 2);
             result.push((
                 session.machine.cck,
-                session
-                    .machine
-                    .memory_bus
-                    .memory
-                    .read_chip_word_debug(pointer),
+                session.machine.memory_bus.read_chip_word_debug(pointer),
             ));
             pointer = next;
         }
@@ -230,7 +226,6 @@ fn four_owner_mounted_disks_supply_distinct_guest_dma_data_and_resume_in_flight(
     session
         .machine
         .memory_bus
-        .memory
         .write_chip_word_debug(final_word_address, UNTOUCHED_WORD);
     for drive in 0..4 {
         let select = 1 << (drive + 3);
@@ -309,7 +304,6 @@ fn four_owner_mounted_disks_supply_distinct_guest_dma_data_and_resume_in_flight(
                 session
                     .machine
                     .memory_bus
-                    .memory
                     .read_chip_word_debug(final_word_address),
                 UNTOUCHED_WORD
             );
@@ -320,27 +314,14 @@ fn four_owner_mounted_disks_supply_distinct_guest_dma_data_and_resume_in_flight(
             finish(&mut session);
         }
         let long = |address| {
-            (u32::from(
-                session
-                    .machine
-                    .memory_bus
-                    .memory
-                    .read_chip_word_debug(address),
-            ) << 16)
-                | u32::from(
-                    session
-                        .machine
-                        .memory_bus
-                        .memory
-                        .read_chip_word_debug(address + 2),
-                )
+            (u32::from(session.machine.memory_bus.read_chip_word_debug(address)) << 16)
+                | u32::from(session.machine.memory_bus.read_chip_word_debug(address + 2))
         };
         // WORDSYNC starts after the first sync word, so the second one is transferred.
         assert_eq!(
             session
                 .machine
                 .memory_bus
-                .memory
                 .read_chip_word_debug(u32::from(DMA_START)),
             0x4489
         );

@@ -6,8 +6,7 @@ use crate::fps::{
     FloppyObservation, FloppySampler, FloppyWorkload, FpsCommand, FpsObservation, FpsValue,
     PeakResult, PeakWorkload,
 };
-use machine_loop::memory_bus::MemoryState;
-use machine_loop::A500Machine;
+use machine_loop::{A500Machine, MachineBus};
 use std::time::Duration;
 
 impl MachineOwner {
@@ -19,7 +18,7 @@ impl MachineOwner {
     pub(super) fn observe_fps(&self, observation: FpsObservation) -> Result<FpsValue, String> {
         let machine = &self.machine;
         match observation {
-            FpsObservation::MixedLoadBoot => Ok(observe_boot(&machine.memory_bus.memory)),
+            FpsObservation::MixedLoadBoot => Ok(observe_boot(&machine.memory_bus)),
             FpsObservation::Peak => self
                 .fps_peak
                 .as_ref()
@@ -29,7 +28,7 @@ impl MachineOwner {
             FpsObservation::Floppy => {
                 let observed_at = self.floppy_observed_at()?;
                 let drive = machine.floppy.drive(0);
-                let guest = observe_floppy_guest(&machine.memory_bus.memory);
+                let guest = observe_floppy_guest(&machine.memory_bus);
                 Ok(FpsValue::Floppy(FloppyFpsObservation {
                     marker: guest.marker,
                     transfers: guest.transfers,
@@ -61,7 +60,7 @@ impl MachineOwner {
             }
             FpsCommand::PauseBetweenFloppyWrites => {
                 validate_floppy_playback(self.status())?;
-                let guest = observe_floppy_guest(&self.machine.memory_bus.memory);
+                let guest = observe_floppy_guest(&self.machine.memory_bus);
                 let can_pause = floppy_write_idle(guest)?
                     && !self.machine.memory_bus.paula.pins.disk_write_enable;
                 if can_pause {
@@ -73,7 +72,7 @@ impl MachineOwner {
     }
 }
 
-fn observe_boot(memory: &MemoryState) -> FpsValue {
+fn observe_boot(memory: &MachineBus) -> FpsValue {
     const PAYLOAD: &[u8] =
         include_bytes!("../../../../../tests/fps/mixed_load_fps/fixtures/program.bin");
     const ENTRY_ADDRESS: u32 = 0x1000;
@@ -88,11 +87,11 @@ fn observe_boot(memory: &MemoryState) -> FpsValue {
             .iter()
             .enumerate()
             .all(|(offset, &expected)| {
-                memory.read_byte_debug(ENTRY_ADDRESS + offset as u32) == expected
+                memory.read_storage_byte_debug(ENTRY_ADDRESS + offset as u32) == expected
             });
     let read = |offset| {
         u32::from_be_bytes(std::array::from_fn(|index| {
-            memory.read_byte_debug(STATS_ADDRESS + (offset + index) as u32)
+            memory.read_storage_byte_debug(STATS_ADDRESS + (offset + index) as u32)
         }))
     };
     FpsValue::MixedLoadBoot {
@@ -103,7 +102,7 @@ fn observe_boot(memory: &MemoryState) -> FpsValue {
     }
 }
 
-fn observe_floppy_guest(memory: &MemoryState) -> FloppyGuest {
+fn observe_floppy_guest(memory: &MachineBus) -> FloppyGuest {
     observe_guest(|address| memory.read_chip_word_debug(address))
 }
 
@@ -170,7 +169,7 @@ impl PeakMeasurement {
                 }
                 let point = FloppyObservation {
                     field,
-                    guest: observe_floppy_guest(&machine.memory_bus.memory),
+                    guest: observe_floppy_guest(&machine.memory_bus),
                     ready: drive.selected && drive.is_ready(),
                 };
                 let Some(sample) = sampler.observe(now, point)? else {

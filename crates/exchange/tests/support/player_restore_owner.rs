@@ -88,11 +88,11 @@ fn keyboard_guest() -> Box<DebuggerSession> {
 fn advance_until_received(guest: &mut DebuggerSession, address: u32, expected: u8, max_cck: u64) {
     for _ in 0..max_cck {
         guest.machine.step_cck();
-        if guest.machine.memory_bus.memory.read_byte_debug(address) == expected {
+        if guest.machine.memory_bus.read_storage_byte_debug(address) == expected {
             return;
         }
     }
-    let actual = guest.machine.memory_bus.memory.read_byte_debug(address);
+    let actual = guest.machine.memory_bus.read_storage_byte_debug(address);
     panic!("After {max_cck} CCKs, guest byte ${address:06X} was {actual:#04x}, expected {expected:#04x}");
 }
 
@@ -148,8 +148,7 @@ fn held_snapshot_load_delivers_keyup_to_a_guest_during_transfer_and_with_full_qu
             guest
                 .machine
                 .memory_bus
-                .memory
-                .read_byte_debug(0xc01000 + offset)
+                .read_storage_byte_debug(0xc01000 + offset)
         };
         assert_eq!(
             received(0),
@@ -173,8 +172,7 @@ fn held_snapshot_load_delivers_keyup_to_a_guest_during_transfer_and_with_full_qu
             guest
                 .machine
                 .memory_bus
-                .memory
-                .read_byte_debug(next_address),
+                .read_storage_byte_debug(next_address),
             0x95
         );
     }

@@ -83,7 +83,7 @@ pub fn install_rom(
     sources: &mut MediaSources,
     source: SourceImage,
 ) -> Result<(), machine_loop::memory_bus::KickstartSizeError> {
-    machine.memory_bus.memory.write_bytes_debug(
+    machine.memory_bus.write_storage_bytes_debug(
         machine_loop::config::address_map::KICKSTART_BASE,
         &source.bytes,
     )?;

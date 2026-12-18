@@ -13,8 +13,7 @@ pub fn load(machine: &mut A500Machine, program: &[u8]) {
     for (offset, byte) in program.iter().copied().enumerate() {
         machine
             .memory_bus
-            .memory
-            .write_byte_debug(ENTRY + offset as u32, byte);
+            .write_storage_byte_debug(ENTRY + offset as u32, byte);
     }
     machine.set_pc_and_prime_prefetch(ENTRY);
 }

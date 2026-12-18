@@ -10,6 +10,7 @@ path = "src/memory_bus.rs"
 
 [features]
 cpu-test-support = []
+test-fault-injection = []
 
 [dependencies]
 agnus = { workspace = true }

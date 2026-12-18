@@ -134,7 +134,7 @@ fn observe(machine: &A500Machine) -> Observation {
     let drive = machine.floppy.drive(0);
     Observation {
         field: machine.memory_bus.denise.frame_builder.frame_number,
-        guest: observe_guest(|address| machine.memory_bus.memory.read_chip_word_debug(address)),
+        guest: observe_guest(|address| machine.memory_bus.read_chip_word_debug(address)),
         ready: drive.selected && drive.is_ready(),
     }
 }

@@ -33,7 +33,7 @@ fn test_kit_dma_draws_the_final_word_across_the_right_edge_on_consecutive_rows()
     let final_words = [0x0000u16, 0xa6d3, 0x5b2d];
     for (row, word) in final_words.into_iter().enumerate() {
         let address = u32::from(base) + (row as u32 + 1) * stride - 2;
-        machine.memory_bus.memory.write_word_debug(address, word);
+        machine.memory_bus.write_word_debug(address, word);
     }
     for (register, value) in [
         (a::REGISTER_BPL1PTH, 0),
@@ -189,12 +189,10 @@ fn test_display_window_vertical_bounds_gate_bitplane_dma() {
     harness
         .machine
         .memory_bus
-        .memory
         .write_chip_byte_debug((0x1000) as u32, 0xBE);
     harness
         .machine
         .memory_bus
-        .memory
         .write_chip_byte_debug((0x1001) as u32, 0xEF);
     harness.machine.memory_bus.agnus.bplpt[0] = 0x1000;
     harness.machine.memory_bus.agnus.hpos = fetch_slot - 1;
@@ -331,12 +329,10 @@ fn test_machine_loop_agnus_bpl_dma_routed_to_denise() {
     harness
         .machine
         .memory_bus
-        .memory
         .write_chip_byte_debug((0x1000) as u32, 0xBE);
     harness
         .machine
         .memory_bus
-        .memory
         .write_chip_byte_debug((0x1001) as u32, 0xEF);
 
     // Point BPL1PTH/L to $1000

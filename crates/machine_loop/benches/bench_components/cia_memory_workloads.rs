@@ -5,7 +5,7 @@ mod router;
 mod timers;
 
 use super::measurement::{Options, Report};
-use memory_bus::{MemoryState, CHIP_RAM_SIZE_512K};
+use memory_bus::{KickstartSizeError, CHIP_RAM_SIZE_512K};
 
 pub const CASES: &[&str] = &[
     timers::STOPPED,
@@ -60,10 +60,12 @@ impl RamImage {
         self.expected[address..address + 2].copy_from_slice(&value.to_be_bytes());
     }
 
-    fn initialize(&self, memory: &mut MemoryState) -> Result<(), String> {
-        let initialized = memory
-            .write_bytes_debug(self.start as u32, &self.initial)
-            .map_err(|error| error.to_string())?;
+    fn initialize(
+        &self,
+        write: impl FnOnce(u32, &[u8]) -> Result<usize, KickstartSizeError>,
+    ) -> Result<(), String> {
+        let initialized =
+            write(self.start as u32, &self.initial).map_err(|error| error.to_string())?;
         if initialized != self.initial.len() {
             return Err(format!(
                 "loaded {initialized} bytes into the Chip RAM fixture"
@@ -72,9 +74,8 @@ impl RamImage {
         Ok(())
     }
 
-    fn verify(&self, memory: &MemoryState) -> Result<(), String> {
-        let (chip_ram, _, _, _) = memory.storage();
-        if chip_ram != &self.expected {
+    fn verify(&self, chip_ram: &[u8]) -> Result<(), String> {
+        if chip_ram != self.expected {
             if let Some((address, (actual, expected))) = chip_ram
                 .iter()
                 .zip(&self.expected)

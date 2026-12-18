@@ -17,20 +17,23 @@ fn test_fixed_dma_slot_cpu_wait_states() {
         assert_eq!(machine.memory_bus.agnus.hpos, target_hpos);
 
         assert!(
-            machine.memory_bus.memory.chip_ram_blocked,
+            machine.memory_bus.is_chip_ram_blocked(),
             "HPOS {} must be blocked by DRAM Refresh",
             target_hpos
         );
         assert_eq!(
-            machine.memory_bus.memory.read_word(0x001000),
+            machine.memory_bus.storage_cpu_bus().read_word(0x001000),
             BusResult::WaitState
         );
         assert_eq!(
-            machine.memory_bus.memory.write_word(0x001000, 0x1234),
+            machine
+                .memory_bus
+                .storage_cpu_bus()
+                .write_word(0x001000, 0x1234),
             BusResult::WaitState
         );
         assert_eq!(
-            machine.memory_bus.memory.read_word(0xC00000),
+            machine.memory_bus.storage_cpu_bus().read_word(0xC00000),
             BusResult::WaitState
         );
     }
@@ -39,9 +42,9 @@ fn test_fixed_dma_slot_cpu_wait_states() {
     machine.memory_bus.agnus.hpos = 49;
     machine.step_subsystems_cck();
     assert_eq!(machine.memory_bus.agnus.hpos, 50);
-    assert!(!machine.memory_bus.memory.chip_ram_blocked);
+    assert!(!machine.memory_bus.is_chip_ram_blocked());
     assert!(matches!(
-        machine.memory_bus.memory.read_word(0x001000),
+        machine.memory_bus.storage_cpu_bus().read_word(0x001000),
         BusResult::Ready(_)
     ));
     // Complete the read and give the independent write its setup CCK.
@@ -50,9 +53,12 @@ fn test_fixed_dma_slot_cpu_wait_states() {
         machine.step_subsystems_cck();
     }
     assert_eq!(machine.memory_bus.agnus.hpos, 53);
-    assert!(!machine.memory_bus.memory.chip_ram_blocked);
+    assert!(!machine.memory_bus.is_chip_ram_blocked());
     assert_eq!(
-        machine.memory_bus.memory.write_word(0x001000, 0x5678),
+        machine
+            .memory_bus
+            .storage_cpu_bus()
+            .write_word(0x001000, 0x5678),
         BusResult::Ready(())
     );
 }
@@ -66,7 +72,10 @@ fn test_fast_ram_immunity_under_heavy_dma() {
 
     // Write a test value to Fast RAM
     assert_eq!(
-        machine.memory_bus.memory.write_word(0x200000, 0xABCD),
+        machine
+            .memory_bus
+            .storage_cpu_bus()
+            .write_word(0x200000, 0xABCD),
         BusResult::Ready(())
     );
 
@@ -80,29 +89,32 @@ fn test_fast_ram_immunity_under_heavy_dma() {
     machine.memory_bus.agnus.hpos = 0; // Steps to HPOS 1 (Refresh)
     machine.step_subsystems_cck();
 
-    assert!(machine.memory_bus.memory.chip_ram_blocked);
+    assert!(machine.memory_bus.is_chip_ram_blocked());
 
     // Chip RAM and Slow RAM stall with WaitState
     assert_eq!(
-        machine.memory_bus.memory.read_word(0x001000),
+        machine.memory_bus.storage_cpu_bus().read_word(0x001000),
         BusResult::WaitState
     );
     assert_eq!(
-        machine.memory_bus.memory.read_word(0xC00000),
+        machine.memory_bus.storage_cpu_bus().read_word(0xC00000),
         BusResult::WaitState
     );
 
     // Fast RAM is 100% IMMUNE: reads and writes succeed immediately without wait states!
     assert_eq!(
-        machine.memory_bus.memory.read_word(0x200000),
+        machine.memory_bus.storage_cpu_bus().read_word(0x200000),
         BusResult::Ready(0xABCD)
     );
     assert_eq!(
-        machine.memory_bus.memory.write_word(0x200000, 0x9876),
+        machine
+            .memory_bus
+            .storage_cpu_bus()
+            .write_word(0x200000, 0x9876),
         BusResult::Ready(())
     );
     assert_eq!(
-        machine.memory_bus.memory.read_word(0x200000),
+        machine.memory_bus.storage_cpu_bus().read_word(0x200000),
         BusResult::Ready(0x9876)
     );
 }
@@ -124,67 +136,61 @@ fn test_bitplane_contention_scaling() {
     machine.memory_bus.agnus.set_bplcon0(0x4000);
     for _ in 0..4 {
         machine.cck = machine.cck.wrapping_add(1);
-        machine
-            .memory_bus
-            .agnus
-            .step_cck(&mut machine.memory_bus.memory.chip_ram_for_dma());
+        let (agnus, _, mut chip_ram) = machine.memory_bus.dma_parts();
+        agnus.step_cck(&mut chip_ram);
     }
 
     // Slot 1: Plane 4 fetches -> Chip RAM blocked
     machine.memory_bus.agnus.hpos = base + 1 - 1;
     machine.step_subsystems_cck();
     assert_eq!(machine.memory_bus.agnus.hpos, base + 1);
-    assert!(machine.memory_bus.memory.chip_ram_blocked);
+    assert!(machine.memory_bus.is_chip_ram_blocked());
 
     // Slot 0: Free for CPU -> zero wait states
     machine.memory_bus.agnus.hpos = base - 1;
     machine.step_subsystems_cck();
     assert_eq!(machine.memory_bus.agnus.hpos, base);
-    assert!(!machine.memory_bus.memory.chip_ram_blocked);
+    assert!(!machine.memory_bus.is_chip_ram_blocked());
 
     // Case 2: LoRes 6 Planes (BPLCON0 = 0x6000) -> cycle stealing on slots 6 and 2
     machine.memory_bus.agnus.set_bplcon0(0x6000);
     for _ in 0..4 {
         machine.cck = machine.cck.wrapping_add(1);
-        machine
-            .memory_bus
-            .agnus
-            .step_cck(&mut machine.memory_bus.memory.chip_ram_for_dma());
+        let (agnus, _, mut chip_ram) = machine.memory_bus.dma_parts();
+        agnus.step_cck(&mut chip_ram);
     }
 
     // Slot 6: Plane 5 steals cycle -> Chip RAM blocked!
     machine.memory_bus.agnus.hpos = base + 6 - 1;
     machine.step_subsystems_cck();
     assert_eq!(machine.memory_bus.agnus.hpos, base + 6);
-    assert!(machine.memory_bus.memory.chip_ram_blocked);
+    assert!(machine.memory_bus.is_chip_ram_blocked());
 
     // Slot 2: Plane 6 steals cycle -> Chip RAM blocked!
     machine.memory_bus.agnus.hpos = base + 2 - 1;
     machine.step_subsystems_cck();
     assert_eq!(machine.memory_bus.agnus.hpos, base + 2);
-    assert!(machine.memory_bus.memory.chip_ram_blocked);
+    assert!(machine.memory_bus.is_chip_ram_blocked());
 
     // Slot 0: Free for CPU -> zero wait states
     machine.memory_bus.agnus.hpos = base - 1;
     machine.step_subsystems_cck();
     assert_eq!(machine.memory_bus.agnus.hpos, base);
-    assert!(!machine.memory_bus.memory.chip_ram_blocked);
+    assert!(!machine.memory_bus.is_chip_ram_blocked());
 
     // Case 3: HiRes 4 Planes (BPLCON0 = 0xC000) -> 100% CPU lock-out in DDF window
     machine.memory_bus.agnus.set_bplcon0(0xC000);
     for _ in 0..4 {
         machine.cck = machine.cck.wrapping_add(1);
-        machine
-            .memory_bus
-            .agnus
-            .step_cck(&mut machine.memory_bus.memory.chip_ram_for_dma());
+        let (agnus, _, mut chip_ram) = machine.memory_bus.dma_parts();
+        agnus.step_cck(&mut chip_ram);
     }
     for phase in 0..8 {
         machine.memory_bus.agnus.hpos = base + phase - 1;
         machine.step_subsystems_cck();
         assert_eq!(machine.memory_bus.agnus.hpos, base + phase);
         assert!(
-            machine.memory_bus.memory.chip_ram_blocked,
+            machine.memory_bus.is_chip_ram_blocked(),
             "HiRes 4 planes: phase {} must lock out the CPU",
             phase
         );
@@ -218,19 +224,16 @@ fn test_blitter_nasty_cpu_lockout_integration() {
         let transferred = machine.memory_bus.agnus.blitter.bltdpt != before;
         if transferred {
             transferred_words += 1;
+            assert_eq!(machine.memory_bus.read_chip_word_debug(before), 0xFFFF);
+            assert!(machine.memory_bus.is_chip_ram_blocked());
             assert_eq!(
-                machine.memory_bus.memory.read_chip_word_debug(before),
-                0xFFFF
-            );
-            assert!(machine.memory_bus.memory.chip_ram_blocked);
-            assert_eq!(
-                machine.memory_bus.memory.read_word(0x1000),
+                machine.memory_bus.storage_cpu_bus().read_word(0x1000),
                 BusResult::WaitState
             );
         } else {
-            assert!(!machine.memory_bus.memory.chip_ram_blocked);
+            assert!(!machine.memory_bus.is_chip_ram_blocked());
             assert!(matches!(
-                machine.memory_bus.memory.read_word(0x1000),
+                machine.memory_bus.storage_cpu_bus().read_word(0x1000),
                 BusResult::Ready(_)
             ));
             free_cycles_while_busy += usize::from(machine.memory_bus.agnus.blitter.is_busy);
@@ -260,17 +263,14 @@ fn test_cpu_three_cycle_starvation_yield_integration() {
     machine.memory_bus.agnus.blitter.bltcon0 = 0x0E00;
     machine.memory_bus.agnus.blitter.set_dma_enabled(true);
     machine.memory_bus.agnus.blitter.trigger_blit(0x0048);
-    machine
-        .memory_bus
-        .agnus
-        .blitter
-        .step_cck(&mut machine.memory_bus.memory.chip_ram_for_dma(), false);
+    let (agnus, _, mut chip_ram) = machine.memory_bus.dma_parts();
+    agnus.blitter.step_cck(&mut chip_ram, false);
     machine.memory_bus.agnus.hpos = 50;
 
     // Cycles 1..3: Blitter takes the bus, starving the CPU
     for i in 1..=3 {
         machine.step_subsystems_cck();
-        assert!(machine.memory_bus.memory.chip_ram_blocked);
+        assert!(machine.memory_bus.is_chip_ram_blocked());
         assert_eq!(
             machine.memory_bus.cpu_bus().read_word(0x001000),
             BusResult::WaitState
@@ -281,7 +281,7 @@ fn test_cpu_three_cycle_starvation_yield_integration() {
     // Cycle 4: Agnus 3-cycle CPU Starvation Yield!
     // Arbiter forces Blitter to yield 1 cycle to CPU!
     machine.step_subsystems_cck();
-    assert!(!machine.memory_bus.memory.chip_ram_blocked);
+    assert!(!machine.memory_bus.is_chip_ram_blocked());
     assert_eq!(machine.memory_bus.agnus.dma.cpu_starvation_counter, 0);
     assert!(matches!(
         machine.memory_bus.cpu_bus().read_word(0x001000),
@@ -299,14 +299,11 @@ fn blitter_does_not_yield_for_stopped_cpu_or_private_memory_traffic() {
     machine.memory_bus.agnus.blitter.bltcon0 = 0x0e00;
     machine.memory_bus.agnus.blitter.set_dma_enabled(true);
     machine.memory_bus.agnus.blitter.trigger_blit(0x0048);
-    machine
-        .memory_bus
-        .agnus
-        .blitter
-        .step_cck(&mut machine.memory_bus.memory.chip_ram_for_dma(), false);
+    let (agnus, _, mut chip_ram) = machine.memory_bus.dma_parts();
+    agnus.blitter.step_cck(&mut chip_ram, false);
     for _ in 0..12 {
         machine.step_cck();
-        assert!(machine.memory_bus.memory.chip_ram_blocked);
+        assert!(machine.memory_bus.is_chip_ram_blocked());
         assert!(matches!(
             machine.memory_bus.cpu_bus().read_word(0x200000),
             BusResult::Ready(_)

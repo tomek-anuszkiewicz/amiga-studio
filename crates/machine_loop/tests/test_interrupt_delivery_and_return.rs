@@ -25,11 +25,9 @@ fn set_vector(machine: &mut A500Machine, vector_num: u32, handler_addr: u32) {
     let vector_addr = vector_num * 4;
     machine
         .memory_bus
-        .memory
         .write_word_debug(vector_addr, (handler_addr >> 16) as u16);
     machine
         .memory_bus
-        .memory
         .write_word_debug(vector_addr + 2, (handler_addr & 0xFFFF) as u16);
 }
 
@@ -37,7 +35,6 @@ fn load_code(machine: &mut A500Machine, start_addr: u32, words: &[u16]) {
     for (i, &w) in words.iter().enumerate() {
         machine
             .memory_bus
-            .memory
             .write_word_debug(start_addr + (i as u32) * 2, w);
     }
 }

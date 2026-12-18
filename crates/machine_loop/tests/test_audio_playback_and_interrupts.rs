@@ -21,7 +21,6 @@ fn test_audio_dma_playback_and_interrupt_propagation() {
         harness
             .machine
             .memory_bus
-            .memory
             .write_word_debug(sample_addr + (i as u32) * 2, w);
     }
 

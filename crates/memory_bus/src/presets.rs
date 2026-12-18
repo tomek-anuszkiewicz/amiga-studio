@@ -9,7 +9,7 @@ use crate::storage_banks::{
 };
 use crate::MachineBus;
 use config::address_map::{CIA_BANK_FIRST, CIA_BANK_LAST, CUSTOM_BANK_FIRST, CUSTOM_BANK_LAST};
-use config::{A500Config, A500Preset};
+use config::A500Preset;
 
 /// Precalculates the 256-entry 64 KB memory bank dispatch table for a given preset at compile time
 pub const fn build_preset_bank_map(
@@ -98,11 +98,4 @@ pub const fn get_preset_bank_map(
         A500Preset::Standard1Mb => &BANK_MAP_STANDARD,
         A500Preset::ExpandedPowerUser => &BANK_MAP_EXPANDED,
     }
-}
-
-/// Returns the 256-entry 64 KB memory bank dispatch table based on active configuration
-pub fn build_bank_map(
-    config: &A500Config,
-) -> [StorageBank; config::address_map::MEMORY_BANK_COUNT] {
-    *get_preset_bank_map(config.active_preset())
 }

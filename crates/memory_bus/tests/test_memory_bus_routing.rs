@@ -99,7 +99,7 @@ fn dma_reaches_every_chip_ram_word_while_cpu_sees_the_boot_rom() {
 #[test]
 fn shared_bus_refusal_retains_live_read_and_custom_write_effects_until_acceptance() {
     let mut mb = test_motherboard(A500Config::standard_1mb(VideoStandard::Pal));
-    mb.memory.chip_ram_blocked = true;
+    mb.set_chip_ram_blocked(true);
     mb.denise.clxdat = 0x0042;
     for _ in 0..3 {
         assert_eq!(mb.cpu_bus().read_word(0xdff00e), BusResult::WaitState);
@@ -121,7 +121,7 @@ fn shared_bus_refusal_retains_live_read_and_custom_write_effects_until_acceptanc
         assert!(mb.agnus.dma.cpu_request_pending);
         assert_eq!(mb.agnus.dma.cpu_starvation_counter, 1);
     }
-    mb.memory.chip_ram_blocked = false;
+    mb.set_chip_ram_blocked(false);
     assert_eq!(mb.cpu_bus().read_word(0xdff00e), BusResult::Ready(0x0042));
     assert_eq!(mb.denise.clxdat, 0);
     assert!(!mb.agnus.dma.cpu_request_pending);
@@ -139,7 +139,7 @@ fn ram_handlers_retain_blocked_byte_word_and_tas_transfers() {
     let mut mb = test_motherboard(A500Config::standard_1mb(VideoStandard::Pal));
     for addr in [0x001000, 0xc01000] {
         assert_eq!(mb.cpu_bus().write_word(addr, 0x1234), BusResult::Ready(()));
-        mb.memory.chip_ram_blocked = true;
+        mb.set_chip_ram_blocked(true);
         assert_eq!(mb.cpu_bus().read_byte(addr), BusResult::WaitState);
         assert!(mb.agnus.dma.cpu_request_pending);
         assert_eq!(mb.cpu_bus().read_word(addr), BusResult::WaitState);
@@ -149,10 +149,10 @@ fn ram_handlers_retain_blocked_byte_word_and_tas_transfers() {
             mb.cpu_bus().write_tas_byte(addr, 0xff),
             BusResult::WaitState
         );
-        assert_eq!(mb.memory.read_word_debug(addr), 0x1234);
+        assert_eq!(mb.read_storage_word_debug(addr), 0x1234);
         assert_eq!(mb.agnus.dma.cpu_starvation_counter, 1);
 
-        mb.memory.chip_ram_blocked = false;
+        mb.set_chip_ram_blocked(false);
         assert_eq!(
             mb.cpu_bus().write_tas_byte(addr, 0xff),
             BusResult::Ready(())
@@ -170,8 +170,8 @@ fn ram_handlers_retain_blocked_byte_word_and_tas_transfers() {
 #[test]
 fn kickstart_overlay_uses_rom_access_rules_while_chip_bus_is_blocked() {
     let mut mb = test_motherboard(A500Config::standard_1mb(VideoStandard::Pal));
-    mb.memory.write_word_debug(0xf80000, 0xabcd);
-    mb.memory.chip_ram_blocked = true;
+    mb.write_word_debug(0xf80000, 0xabcd);
+    mb.set_chip_ram_blocked(true);
     assert_eq!(mb.cpu_bus().read_word(0), BusResult::WaitState);
     assert!(mb.agnus.dma.cpu_request_pending);
 
@@ -197,7 +197,7 @@ fn kickstart_overlay_uses_rom_access_rules_while_chip_bus_is_blocked() {
 #[test]
 fn cia_and_rtc_accesses_do_not_wait_for_the_chip_bus() {
     let mut mb = test_motherboard(A500Config::standard_1mb(VideoStandard::Pal));
-    mb.memory.chip_ram_blocked = true;
+    mb.set_chip_ram_blocked(true);
     assert_eq!(mb.cpu_bus().read_word(0), BusResult::WaitState);
     assert!(mb.agnus.dma.cpu_request_pending);
 
@@ -224,13 +224,13 @@ fn cia_and_rtc_accesses_do_not_wait_for_the_chip_bus() {
     );
     assert_eq!(mb.cpu_bus().read_word(0xdc003c), BusResult::Ready(0xff04));
     assert!(!mb.agnus.dma.cpu_request_pending);
-    assert!(mb.memory.chip_ram_blocked);
+    assert!(mb.is_chip_ram_blocked());
 }
 
 #[test]
 fn granted_custom_dma_write_does_not_use_cpu_contention_guard() {
     let mut mb = test_motherboard(A500Config::standard_1mb(VideoStandard::Pal));
-    mb.memory.chip_ram_blocked = true;
+    mb.set_chip_ram_blocked(true);
     assert_eq!(
         mb.cpu_bus().write_word(0xdff180, 0x0abc),
         BusResult::WaitState
@@ -249,7 +249,7 @@ fn private_access_and_debug_reads_do_not_create_shared_bus_requests() {
         config::A500Preset::ExpandedPowerUser,
         VideoStandard::Pal,
     ));
-    mb.memory.chip_ram_blocked = true;
+    mb.set_chip_ram_blocked(true);
     assert!(matches!(
         mb.cpu_bus().read_word(0x200000),
         BusResult::Ready(_)
@@ -276,7 +276,8 @@ fn test_motherboard(config: A500Config) -> MachineBus {
 }
 
 fn step_agnus(bus: &mut MachineBus) -> &[(u16, u16)] {
-    bus.agnus.step_cck(&mut bus.memory.chip_ram_for_dma())
+    let (agnus, _, mut chip_ram) = bus.dma_parts();
+    agnus.step_cck(&mut chip_ram)
 }
 
 #[test]
@@ -647,8 +648,8 @@ fn test_cia_register_addresses_mirror_on_unused_low_bits() {
 #[test]
 fn test_ciaa_port_a_overlay_toggle() {
     let mut mb = test_motherboard(A500Config::standard_1mb(VideoStandard::Pal));
-    mb.memory.write_word_debug(0xF80000, 0x1122);
-    mb.memory.write_word_debug(0xF80002, 0x3344);
+    mb.write_word_debug(0xF80000, 0x1122);
+    mb.write_word_debug(0xF80002, 0x3344);
     mb.set_boot_overlay(true);
 
     let bus = &mut mb;
@@ -699,13 +700,13 @@ fn test_ciaa_overlay_word_mirrors_and_ciab_isolation() {
         sync_write_word(&mut mb, (cia_reg::cia_a::REGISTER_DDRA & !1) | 0xFE, 0xFF01),
         BusResult::Ready(())
     );
-    assert!(!mb.memory.is_low_memory_overlay_active());
+    assert!(!mb.is_low_memory_overlay_active());
 
     // Neither CIA-B's direction nor its output latch controls the overlay.
     for value in [0x00, 0xFF] {
         for reg in [cia_reg::cia_b::REGISTER_PRA, cia_reg::cia_b::REGISTER_DDRA] {
             assert_eq!(sync_write_byte(&mut mb, reg, value), BusResult::Ready(()));
-            assert!(!mb.memory.is_low_memory_overlay_active());
+            assert!(!mb.is_low_memory_overlay_active());
         }
     }
 
@@ -713,7 +714,7 @@ fn test_ciaa_overlay_word_mirrors_and_ciab_isolation() {
         sync_write_word(&mut mb, (cia_reg::cia_a::REGISTER_PRA & !1) | 0xFE, 0x0001),
         BusResult::Ready(())
     );
-    assert!(mb.memory.is_low_memory_overlay_active());
+    assert!(mb.is_low_memory_overlay_active());
 }
 
 #[test]
@@ -782,7 +783,7 @@ fn test_open_bus_across_unmapped_banks_and_device_lanes() {
         0x080000, 0x100000, 0x180000, 0x200000, 0x600000, 0xC80000, 0xDD0000, 0xE00000,
     ];
     for addr in unmapped {
-        assert_eq!(mb.banks[(addr >> 16) as usize].kind, BankKind::OpenBus);
+        assert_eq!(mb.bank_kind((addr >> 16) as usize), BankKind::OpenBus);
     }
 
     let bus = &mut mb;
@@ -1122,7 +1123,7 @@ fn gary_device_decode_preserves_installed_memory_and_rtc_boundaries() {
                     );
                 }
             }
-            mb.memory.chip_ram_blocked = true;
+            mb.set_chip_ram_blocked(true);
             assert_eq!(
                 mb.cpu_bus().read_word(0xc00000),
                 if slow {
@@ -1135,7 +1136,7 @@ fn gary_device_decode_preserves_installed_memory_and_rtc_boundaries() {
                 mb.cpu_bus().read_word(0x200000),
                 BusResult::Ready(if fast { 0x1234 } else { 0xffff })
             );
-            mb.memory.chip_ram_blocked = false;
+            mb.set_chip_ram_blocked(false);
             // RTC register F and both edges retain their own bank and lane rules.
             assert_eq!(
                 mb.cpu_bus().write_byte(0xdc003d, 0x05),
@@ -1156,8 +1157,11 @@ fn gary_device_decode_preserves_installed_memory_and_rtc_boundaries() {
             }
             // Physical classification supplies no live register side effects.
             mb.cia_a.sdr = 0x5a;
-            assert_eq!(mb.memory.read_word(0xa00c00), BusResult::Ready(0xffff));
-            assert_eq!(mb.memory.read_word_debug(0xde0002), 0xffff);
+            assert_eq!(
+                mb.storage_cpu_bus().read_word(0xa00c00),
+                BusResult::Ready(0xffff)
+            );
+            assert_eq!(mb.read_storage_word_debug(0xde0002), 0xffff);
             assert_eq!(mb.cia_a.sdr, 0x5a);
         }
     }

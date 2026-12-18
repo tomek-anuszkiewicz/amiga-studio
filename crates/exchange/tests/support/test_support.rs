@@ -207,7 +207,7 @@ impl NativeFixture {
             );
         }
         if self.fatal_instruction_read {
-            session.machine.memory_bus.banks[0].read_word = fail_read;
+            session.machine.memory_bus.fail_bank_zero_word_reads();
         }
         if let Some(color) = self.picture_color {
             session
@@ -291,11 +291,6 @@ fn prepare_monitor_pattern(
         pixels[0] = 0xffffffff;
         pixels[719] = 0xffffffff;
     }
-}
-
-#[cfg(feature = "native-test-observation")]
-fn fail_read(_: &mut machine_loop::MachineBus, _: u32) -> (machine_loop::BusResult<u16>, bool) {
-    config::fatal_emulation_error(format_args!("Injected internal invariant for GUI shutdown"));
 }
 
 /// A detached state for comparing exact results in native integration tests.

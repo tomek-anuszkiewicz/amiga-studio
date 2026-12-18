@@ -134,7 +134,7 @@ impl MemoryInspection {
     }
 
     pub fn chip_ram_blocked(&self) -> bool {
-        self.0.chip_ram_blocked
+        self.0.is_chip_ram_blocked()
     }
 }
 

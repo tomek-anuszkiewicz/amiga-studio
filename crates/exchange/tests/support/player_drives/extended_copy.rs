@@ -841,7 +841,7 @@ fn cia_selection_routes_short_chip_ram_writes_to_each_drive() {
             0x20,
         ];
         for (index, word) in payload.chunks_exact(2).enumerate() {
-            machine.memory_bus.memory.write_chip_word_debug(
+            machine.memory_bus.write_chip_word_debug(
                 u32::from(BUFFER) + 2 * index as u32,
                 u16::from_be_bytes([word[0], word[1]]),
             );

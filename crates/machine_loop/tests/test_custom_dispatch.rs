@@ -231,16 +231,14 @@ fn full_capacity_register_replay_does_not_block_interrupt_pins() {
         assert!(machine.memory_bus.denise.set_bpldat(0, value));
     }
     machine.cck = machine.cck.wrapping_add(1);
-    let agnus_due = machine
-        .memory_bus
-        .agnus
-        .step_cck(&mut machine.memory_bus.memory.chip_ram_for_dma());
-    let denise_due = machine.memory_bus.denise.step_cck();
+    let (agnus, _, mut chip_ram) = machine.memory_bus.dma_parts();
+    let agnus_due = agnus.step_cck(&mut chip_ram);
     assert_eq!(agnus_due.len(), agnus::Agnus::MUTATION_CAPACITY);
-    assert_eq!(denise_due.len(), denise::Denise::MUTATION_CAPACITY);
     for (value, entry) in agnus_due.iter().copied().enumerate() {
         assert_eq!(entry, (custom_reg::agnus::REGISTER_BLTADAT, value as u16));
     }
+    let denise_due = machine.memory_bus.denise.step_cck();
+    assert_eq!(denise_due.len(), denise::Denise::MUTATION_CAPACITY);
     assert_eq!(machine.memory_bus.denise.bpldat[0], 63);
     assert_eq!(machine.memory_bus.denise.bpldat_pipe[0], 63);
     assert!(machine.memory_bus.denise.bpl_armed);
@@ -318,7 +316,6 @@ fn copper_and_cpu_shared_writes_start_from_the_same_receiver_boundary() {
     for (index, word) in [0x0100_u16, 0x1000, 0xffff, 0xfffe].into_iter().enumerate() {
         copper
             .memory_bus
-            .memory
             .write_word_debug(0x2000 + index as u32 * 2, word);
     }
     assert!(copper.memory_bus.agnus.set_cop1lcl(0x2000));
@@ -419,7 +416,6 @@ fn authored_cpu_byte_write_propagates_once_while_dma_competes_for_chip_ram() {
         {
             machine
                 .memory_bus
-                .memory
                 .write_word_debug(0x1000 + index as u32 * 2, word);
         }
         machine.cpu.state.set_stopped(true);
@@ -439,7 +435,7 @@ fn authored_cpu_byte_write_propagates_once_while_dma_competes_for_chip_ram() {
         let mut blocked = false;
         for _ in 0..400 {
             machine.step_cck();
-            blocked |= machine.memory_bus.memory.chip_ram_blocked;
+            blocked |= machine.memory_bus.is_chip_ram_blocked();
             if machine
                 .memory_bus
                 .denise
@@ -476,13 +472,13 @@ fn dma_disable_retains_accepted_bitplane_word_and_enable_restores_fetches() {
         .memory_bus
         .write_custom_word(custom_reg::agnus::REGISTER_DMACON, 0x8300));
     machine.step_cycles(4);
-    machine.memory_bus.memory.write_word_debug(0x2000, 0xabcd);
-    machine.memory_bus.memory.write_word_debug(0x2002, 0x5678);
+    machine.memory_bus.write_word_debug(0x2000, 0xabcd);
+    machine.memory_bus.write_word_debug(0x2002, 0x5678);
     machine.memory_bus.agnus.bplpt[0] = 0x2000;
     machine.memory_bus.agnus.vpos = 100;
     machine.memory_bus.agnus.hpos = 0x3e;
     machine.step_cck();
-    assert!(machine.memory_bus.memory.chip_ram_blocked);
+    assert!(machine.memory_bus.is_chip_ram_blocked());
     assert_eq!(machine.memory_bus.agnus.bplpt[0], 0x2002);
     assert_eq!(machine.memory_bus.denise.bpldat[0], 0);
     assert!(machine
@@ -499,7 +495,7 @@ fn dma_disable_retains_accepted_bitplane_word_and_enable_restores_fetches() {
     machine.memory_bus.agnus.hpos = 0x3e;
     machine.step_cck();
     assert_eq!(machine.memory_bus.agnus.bplpt[0], 0x2002);
-    assert!(!machine.memory_bus.memory.chip_ram_blocked);
+    assert!(!machine.memory_bus.is_chip_ram_blocked());
     assert!(machine
         .memory_bus
         .write_custom_word(custom_reg::agnus::REGISTER_DMACON, 0x8100));

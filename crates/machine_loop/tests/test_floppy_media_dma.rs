@@ -92,7 +92,7 @@ fn final_header_word_depends_on_pending_disk_words() {
         // The preceding header word ends at bit 96 from INDEX.
         m.memory_bus.agnus.hpos = sector_dma_phase(standard, phase, 96);
         for address in (0x2000..=0x2008).step_by(2) {
-            m.memory_bus.memory.write_chip_word_debug(address, 0xdead);
+            m.memory_bus.write_chip_word_debug(address, 0xdead);
         }
         start_dma(&mut m, 0x2000, 0x8004, 0x4489);
         // The final header byte changes from $55 to $29 regardless of DMA admission.
@@ -132,7 +132,7 @@ fn final_header_word_depends_on_pending_disk_words() {
         assert_eq!(m.memory_bus.agnus.dskpt, expected_pointer);
         assert_eq!(m.memory_bus.paula.intreqr() & 2, 0);
         let words = [0x2000, 0x2002, 0x2004, 0x2006, 0x2008]
-            .map(|address| m.memory_bus.memory.read_chip_word_debug(address));
+            .map(|address| m.memory_bus.read_chip_word_debug(address));
         let final_word = if pending == 0 { 0xdead } else { 0x5529 };
         assert_eq!(words, [0x4489, 0x552a, 0xaaa5, final_word, 0xdead]);
     }
@@ -147,7 +147,6 @@ fn chip_ram_write_pulses_survive_serialization_and_read_back_at_their_recorded_s
     for (i, word) in words.into_iter().enumerate() {
         machine
             .memory_bus
-            .memory
             .write_chip_word_debug(0x2000 + 2 * i as u32, word);
     }
     start_dma(&mut machine, 0x2000, 0xc008, 0x5224);
@@ -188,10 +187,7 @@ fn chip_ram_write_pulses_survive_serialization_and_read_back_at_their_recorded_s
     assert_eq!(restored.memory_bus.paula.interrupts.intreq & 0x1002, 0);
     // Start at sector zero again. Only the guest write contains the C2 sync.
     align_to_index(&mut restored, VideoStandard::Pal);
-    restored
-        .memory_bus
-        .memory
-        .write_chip_word_debug(0x400c, 0xdead);
+    restored.memory_bus.write_chip_word_debug(0x400c, 0xdead);
     assert_eq!(restored.memory_bus.paula.interrupts.intreq & 2, 0);
     start_dma(&mut restored, 0x4000, 0x8006, 0x5224);
     let returned: Vec<_> = complete(&mut restored)
@@ -200,10 +196,7 @@ fn chip_ram_write_pulses_survive_serialization_and_read_back_at_their_recorded_s
         .collect();
     assert_eq!(returned, words[2..]);
     assert_eq!(restored.memory_bus.agnus.dskpt, 0x400c);
-    assert_eq!(
-        restored.memory_bus.memory.read_chip_word_debug(0x400c),
-        0xdead
-    );
+    assert_eq!(restored.memory_bus.read_chip_word_debug(0x400c), 0xdead);
     assert_eq!(restored.memory_bus.paula.dsklen & 0x3fff, 0);
     assert_eq!(restored.memory_bus.paula.interrupts.intreq & 0x1002, 0x1002);
 }
@@ -642,7 +635,6 @@ fn aligned_fast_dma_writes_128_words_and_reads_them_back_before_collection() {
         m.floppy.enable_floppy_recording_observer();
         for word in 0..u32::from(WORDS) {
             m.memory_bus
-                .memory
                 .write_chip_word_debug(0x2000 + 2 * word, 0xaaaa);
         }
         start_dma(&mut m, 0x2000, 0xc000 | WORDS, SYNC);
@@ -780,10 +772,7 @@ fn cold_warm_and_guest_reset_cancel_seek_and_dma_and_retain_the_recording_and_an
     common::cia::write_byte(&mut reference, 0xbfd100, 0x75);
     reference.step_cycles(9_567);
     for addr in (0x2000..0x2100).step_by(2) {
-        reference
-            .memory_bus
-            .memory
-            .write_chip_word_debug(addr, 0xaaaa);
+        reference.memory_bus.write_chip_word_debug(addr, 0xaaaa);
     }
     start_dma(&mut reference, 0x2000, 0xc080, 0x4489);
     reference.step_cycles(1_000);

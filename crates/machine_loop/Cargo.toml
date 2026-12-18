@@ -38,6 +38,7 @@ harness = false
 
 [features]
 floppy-test-observation = ["floppy/test-observation"]
+test-fault-injection = ["memory_bus/test-fault-injection"]
 final = ["agnus/final"]
 
 [dependencies]

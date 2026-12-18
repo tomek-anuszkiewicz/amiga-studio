@@ -55,7 +55,6 @@ fn capture(standard: VideoStandard, filter: bool, right: &[i8], left: &[i8]) -> 
         for (offset, &sample) in samples.iter().enumerate() {
             machine
                 .memory_bus
-                .memory
                 .write_chip_byte_debug((address + offset) as u32, sample as u8);
         }
         let register = 0xa0 + channel as u16 * 16;

@@ -17,8 +17,8 @@ const INITIAL_WORD: u16 = u16::from_be_bytes([GUARD, GUARD]);
 fn prepare(image: &RamImage) -> Result<MachineBus, String> {
     let mut board = MachineBus::new(A500Config::bare_512k(VideoStandard::Pal));
     board.set_boot_overlay(false);
-    image.initialize(&mut board.memory)?;
-    if board.banks[START >> 16].kind != BankKind::ChipRam {
+    image.initialize(|address, data| board.write_storage_bytes_debug(address, data))?;
+    if board.bank_kind(START >> 16) != BankKind::ChipRam {
         return Err("the CPU router workload requires Chip RAM in bank $01".to_owned());
     }
     Ok(board)
@@ -176,7 +176,7 @@ fn transfer(
         let denials = transaction.denials * usize::from(contention);
         for attempt in 0..=denials {
             let blocked = attempt < denials;
-            bus.memory.chip_ram_blocked = blocked;
+            bus.set_chip_ram_blocked(blocked);
             let result = transaction.access.attempt(bus);
             match (blocked, result) {
                 (true, BusResult::WaitState) => work.waits += 1,
@@ -211,7 +211,7 @@ fn verify_attempt(
     } else {
         transaction.after
     };
-    if bus.memory.read_chip_word_debug(transaction.word_address) != expected_word
+    if bus.read_chip_word_debug(transaction.word_address) != expected_word
         || bus.agnus.dma.cpu_request_pending != waiting
         || bus.agnus.dma.cpu_starvation_counter != expected_request
     {
@@ -224,7 +224,7 @@ fn verify_attempt(
         BusResult::WaitState => {
             // A denied CPU operation leaves the physical slot available to DMA.
             let guard_address = (START - GUARD_BYTES) as u32;
-            let mut dma = bus.memory.chip_ram_for_dma();
+            let mut dma = bus.chip_ram_for_dma();
             dma.report_dma_grant(true);
             if dma.read_chip_word(guard_address) != INITIAL_WORD {
                 return Err(format!("DMA read of the guard failed at CCK {cck}"));
@@ -240,7 +240,7 @@ pub(super) fn run(options: &Options, contention: bool) -> Result<Report, String>
     let transactions = script(&mut image);
     let mut replay = prepare(&image)?;
     let replay_end = transfer(&mut replay, &transactions, contention, verify_attempt)?;
-    image.verify(&replay.memory)?;
+    image.verify(replay.storage().0)?;
 
     let read_digest = transactions
         .iter()
@@ -274,7 +274,7 @@ pub(super) fn run(options: &Options, contention: bool) -> Result<Report, String>
         || prepare(&image),
         |board| transfer(board, &transactions, contention, |_, _, _, _| Ok(())),
         |board, work| {
-            image.verify(&board.memory)?;
+            image.verify(board.storage().0)?;
             let actual = work.observation();
             if actual != expected || board.agnus.dma.cpu_request_pending {
                 return Err(format!("CPU bus work was {actual}, expected {expected}"));

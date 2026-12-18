@@ -108,11 +108,7 @@ fn obsolete_generation_rejects_memory_writes_without_advancing_the_machine() {
 fn targeted_owner_reads_preserve_machine_state_and_reject_obsolete_generations() {
     let address = 0xc00100;
     let mut source = session();
-    source
-        .machine
-        .memory_bus
-        .memory
-        .write_word_debug(address, 0xcafe);
+    source.machine.memory_bus.write_word_debug(address, 0xcafe);
     source.machine.cpu.state.set_d_long(0, 0x1234_5678);
     source.machine.keyboard.key_down(0x20);
     source.machine.step_cycles(3);
@@ -207,7 +203,6 @@ fn targeted_owner_reads_preserve_machine_state_and_reject_obsolete_generations()
     checkpoint
         .machine
         .memory_bus
-        .memory
         .write_word_debug(address, 0xbeef);
     let restored = owner.execute(request(
         10,

@@ -25,13 +25,11 @@ fn test_blitter_copy_and_interrupt_propagation() {
         harness
             .machine
             .memory_bus
-            .memory
             .write_word_debug(src_addr + (i as u32) * 2, w);
         // Ensure destination is zeroed
         harness
             .machine
             .memory_bus
-            .memory
             .write_word_debug(dst_addr + (i as u32) * 2, 0x0000);
     }
 
@@ -124,8 +122,7 @@ fn test_blitter_copy_and_interrupt_propagation() {
         let actual = harness
             .machine
             .memory_bus
-            .memory
-            .read_word_debug(dst_addr + (i as u32) * 2);
+            .read_storage_word_debug(dst_addr + (i as u32) * 2);
         assert_eq!(
             actual, expected_word,
             "Blitter copy mismatch at word offset {}",
@@ -161,7 +158,6 @@ fn test_blitter_fill_operation_mutates_ram() {
         harness
             .machine
             .memory_bus
-            .memory
             .write_word_debug(dst_addr + i * 2, 0x0000);
     }
 
@@ -216,8 +212,7 @@ fn test_blitter_fill_operation_mutates_ram() {
         let actual = harness
             .machine
             .memory_bus
-            .memory
-            .read_word_debug(dst_addr + i * 2);
+            .read_storage_word_debug(dst_addr + i * 2);
         assert_eq!(actual, 0xFFFF, "Blitter fill mismatch at word {}", i);
     }
 }

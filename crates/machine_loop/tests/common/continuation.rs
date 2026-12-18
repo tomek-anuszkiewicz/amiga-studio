@@ -33,8 +33,7 @@ pub fn rom_machine(code: &[u16]) -> A500Machine {
     }
     machine
         .memory_bus
-        .memory
-        .write_bytes_debug(0xF80000, &rom)
+        .write_storage_bytes_debug(0xF80000, &rom)
         .unwrap();
     machine.reset();
     machine
@@ -57,7 +56,7 @@ pub fn retire(machine: &mut A500Machine, next_pc: u32) {
 }
 
 pub fn assert_boot_entry(machine: &A500Machine) {
-    assert!(machine.memory_bus.memory.is_low_memory_overlay_active());
+    assert!(machine.memory_bus.is_low_memory_overlay_active());
     assert_eq!(machine.cck, 0);
     assert_eq!(machine.cpu.cycle_counter(), 0);
     assert_eq!(machine.cpu.state.sr(), 0x2700);
@@ -88,7 +87,7 @@ pub fn execute_boot(machine: &mut A500Machine) {
         assert_eq!(machine.cpu.state.a_long(7), BOOT_SSP);
         if next_pc >= BOOT_PC + 8 {
             assert_eq!(
-                &machine.memory_bus.memory.slow_ram.as_ref().unwrap()[RAM_MARKER..RAM_MARKER + 2],
+                &machine.memory_bus.storage().1.unwrap()[RAM_MARKER..RAM_MARKER + 2],
                 &[0, 42]
             );
         }

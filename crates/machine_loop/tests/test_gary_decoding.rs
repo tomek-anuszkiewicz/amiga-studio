@@ -25,7 +25,6 @@ fn guest_dual_cia_word_transfer_keeps_one_pending_event_per_receiver() {
             for (index, word) in code.into_iter().enumerate() {
                 machine
                     .memory_bus
-                    .memory
                     .write_word_debug(0x1000 + index as u32 * 2, word);
             }
             machine.set_pc_and_prime_prefetch(0x1000);
@@ -104,12 +103,12 @@ fn every_cia_a_bank_alias_routes_only_committed_pa0_to_overlay() {
         ] {
             let mut machine = A500Machine::new(A500Config::from_preset(preset, standard));
             machine.cpu.state.set_stopped(true);
-            machine.memory_bus.memory.write_word_debug(0xf80000, 0x1234);
-            machine.memory_bus.memory.write_chip_word_debug(0, 0x5678);
+            machine.memory_bus.write_word_debug(0xf80000, 0x1234);
+            machine.memory_bus.write_chip_word_debug(0, 0x5678);
             for bank in 0xa0..=0xbf {
                 let base = bank << 16;
                 assert_eq!(machine.memory_bus.read_word_debug(0), 0x1234);
-                assert_eq!(machine.memory_bus.memory.read_chip_word_debug(0), 0x5678);
+                assert_eq!(machine.memory_bus.read_chip_word_debug(0), 0x5678);
                 // Dual-select even DDRA write: the byte reaches CIA-A as well.
                 assert_eq!(
                     common::cia::accept_write(&mut machine, base | 0x42fe, 1),

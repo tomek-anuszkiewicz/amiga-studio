@@ -31,7 +31,7 @@ impl Work {
 fn prepare(image: &RamImage) -> Result<MemoryState, String> {
     let mut memory = MemoryState::from_config(A500Config::bare_512k(VideoStandard::Pal));
     memory.map_chip_ram_to_low_memory();
-    image.initialize(&mut memory)?;
+    image.initialize(|address, data| memory.write_bytes_debug(address, data))?;
     Ok(memory)
 }
 
@@ -86,7 +86,7 @@ pub(super) fn run(options: &Options, strided: bool) -> Result<Report, String> {
         }
         Ok(())
     })?;
-    image.verify(&replay)?;
+    image.verify(replay.storage().0)?;
 
     let read_digest = image.expected[START..]
         .chunks_exact(2)
@@ -119,7 +119,7 @@ pub(super) fn run(options: &Options, strided: bool) -> Result<Report, String> {
         || prepare(&image),
         |memory| transfer(memory, &words, |_, _, _, _| Ok(())),
         |memory, work| {
-            image.verify(memory)?;
+            image.verify(memory.storage().0)?;
             let actual = work.observation();
             if actual != expected {
                 return Err(format!(

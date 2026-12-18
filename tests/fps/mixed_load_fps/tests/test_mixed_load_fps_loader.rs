@@ -6,7 +6,7 @@
 mod common;
 
 use common::MachineHarness;
-use machine_loop::memory_bus::MemoryState;
+use machine_loop::MachineBus;
 
 const DISK: &[u8] = include_bytes!("../fixtures/mixed_load_fps.adf");
 const EXEC: u32 = 0x3000;
@@ -27,19 +27,23 @@ enum Call {
     Free,
 }
 
-fn read_long(memory: &MemoryState, address: u32) -> u32 {
-    (u32::from(memory.read_word_debug(address)) << 16)
-        | u32::from(memory.read_word_debug(address + 2))
+fn read_long(memory: &MachineBus, address: u32) -> u32 {
+    (u32::from(memory.read_storage_word_debug(address)) << 16)
+        | u32::from(memory.read_storage_word_debug(address + 2))
 }
 
 fn run_loader(expected_calls: &[(Call, u32)], boot_result: u32) {
     let mut harness = MachineHarness::new();
     let machine = &mut harness.machine;
-    let memory = &mut machine.memory_bus.memory;
-    memory.write_bytes_debug(4, &EXEC.to_be_bytes()).unwrap();
-    memory.write_bytes_debug(BOOT, &DISK[..1024]).unwrap();
+    let memory = &mut machine.memory_bus;
     memory
-        .write_bytes_debug(STACK, &FIRMWARE_RETURN.to_be_bytes())
+        .write_storage_bytes_debug(4, &EXEC.to_be_bytes())
+        .unwrap();
+    memory
+        .write_storage_bytes_debug(BOOT, &DISK[..1024])
+        .unwrap();
+    memory
+        .write_storage_bytes_debug(STACK, &FIRMWARE_RETURN.to_be_bytes())
         .unwrap();
     for vector in [ALLOC_ABS, FREE_MEM, DO_IO] {
         memory.write_word_debug(vector, 0x4e75); // RTS, with its result supplied below.
@@ -68,9 +72,9 @@ fn run_loader(expected_calls: &[(Call, u32)], boot_result: u32) {
             }
             DO_IO => {
                 assert_eq!(request, REQUEST, "Exec must receive the firmware request");
-                let memory = &machine.memory_bus.memory;
+                let memory = &machine.memory_bus;
                 let length = read_long(memory, request + 36);
-                match memory.read_word_debug(request + 28) {
+                match memory.read_storage_word_debug(request + 28) {
                     2 => {
                         assert_eq!(length, 0x600);
                         assert_eq!(read_long(memory, request + 40), STAGING);

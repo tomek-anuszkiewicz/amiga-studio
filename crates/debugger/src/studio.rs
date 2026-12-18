@@ -1,5 +1,6 @@
 //! Developer Studio controls operating on a borrowed live machine.
 
+use crate::disassemble;
 use crate::stepping::Debugger;
 use crate::temporal::{TemporalHistory, DEFAULT_TEMPORAL_CAPACITY, PAL_FRAME_CCK};
 use cpu::CpuState;
@@ -114,7 +115,7 @@ impl StudioControl<'_> {
         for i in 0..MEMORY_DIFF_BYTES {
             let addr =
                 base_addr.wrapping_add(i as u32) & machine_loop::memory_bus::MASK_PHYSICAL_ADDRESS;
-            self.studio.prev_hex_bytes[i] = self.machine.memory_bus.memory.read_byte_debug(addr);
+            self.studio.prev_hex_bytes[i] = self.machine.memory_bus.read_storage_byte_debug(addr);
         }
         self.studio.prev_hex_base = base_addr;
     }
@@ -165,10 +166,9 @@ impl StudioControl<'_> {
                 self.machine.cpu.state.clone(),
             );
         }
-        let (disasm, _) = self
-            .studio
-            .debugger
-            .disassemble_at(pc, &mut self.machine.memory_bus.memory);
+        let (disasm, _) = disassemble(pc, |address| {
+            self.machine.memory_bus.read_storage_word_debug(address)
+        });
         self.studio.debugger.trace.record(
             self.machine.cck,
             pc,

@@ -19,7 +19,7 @@ impl MachineOwner {
     pub(crate) fn guest_disk_read_buffer(&self) -> Vec<u8> {
         // The valid-sector browser fixture reads 1,082 bytes at $5000.
         (0x5000..0x5000 + 1082)
-            .map(|address| self.machine.memory_bus.memory.read_chip_byte_debug(address))
+            .map(|address| self.machine.memory_bus.read_chip_byte_debug(address))
             .collect()
     }
 

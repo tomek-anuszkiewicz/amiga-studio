@@ -164,22 +164,21 @@ fn snapshots_resume_reset_stop_and_a_refused_second_operand_half() {
                 retire(&mut machine, boot_pc);
                 assert!(machine.cpu.state.is_stopped());
                 // Vector 27 lives in the ROM overlay; handler clears Paula's source.
-                machine.memory_bus.memory.write_word_debug(0xF8006C, 0x00F8);
-                machine.memory_bus.memory.write_word_debug(0xF8006E, 0x2000);
+                machine.memory_bus.write_word_debug(0xF8006C, 0x00F8);
+                machine.memory_bus.write_word_debug(0xF8006E, 0x2000);
                 for (index, word) in [0x5282, 0x33FC, 0x0040, 0x00DF, 0xF09C, 0x4E73]
                     .into_iter()
                     .enumerate()
                 {
                     machine
                         .memory_bus
-                        .memory
                         .write_word_debug(0xF82000 + index as u32 * 2, word);
                 }
             }
             _ => {
                 machine.cpu.state.set_a_long(0, 0xC41000);
-                machine.memory_bus.memory.write_word_debug(0xC41000, 0x1234);
-                machine.memory_bus.memory.write_word_debug(0xC41002, 0x5678);
+                machine.memory_bus.write_word_debug(0xC41000, 0x1234);
+                machine.memory_bus.write_word_debug(0xC41002, 0x5678);
                 // Complete the high half in an idle slot, then refuse the low
                 // half at a production DRAM refresh slot (HPOS 1).
                 machine.memory_bus.agnus.hpos = 49;
@@ -188,7 +187,7 @@ fn snapshots_resume_reset_stop_and_a_refused_second_operand_half() {
                 let step = machine.cpu.state.micro().micro_step;
                 machine.memory_bus.agnus.hpos = 0;
                 assert!(!machine.step_cck());
-                assert!(machine.memory_bus.memory.chip_ram_blocked);
+                assert!(machine.memory_bus.is_chip_ram_blocked());
                 assert_eq!(machine.cpu.state.micro().micro_step, step);
                 assert_eq!(machine.cpu.state.d_long(2), 0);
                 assert_eq!(machine.cpu.state.micro().source, 0x1234_0000);
@@ -253,7 +252,7 @@ fn snapshots_resume_reset_stop_and_a_refused_second_operand_half() {
         assert_eq!(machine.cpu.state.ssp(), BOOT_SSP);
         assert_eq!(machine.memory_bus.denise.color[0], COLOR_MARKER);
         assert_eq!(
-            &machine.memory_bus.memory.slow_ram.as_ref().unwrap()[RAM_MARKER..RAM_MARKER + 2],
+            &machine.memory_bus.storage().1.unwrap()[RAM_MARKER..RAM_MARKER + 2],
             &[0, 42]
         );
         assert!(!machine.cpu.state.is_reset_line_asserted() && !machine.cpu.state.is_stopped());
@@ -277,12 +276,11 @@ fn test_save_state_deterministic_stepping_roundtrip() {
     machine.set_boot_overlay(false);
     machine
         .memory_bus
-        .memory
-        .write_bytes_debug(0x001000, &code)
+        .write_storage_bytes_debug(0x001000, &code)
         .unwrap();
     machine
         .cpu
-        .set_pc_and_prime_prefetch(0x001000, &mut machine.memory_bus.memory.cpu_bus());
+        .set_pc_and_prime_prefetch(0x001000, &mut machine.memory_bus.storage_cpu_bus());
 
     // 1. Advance machine by 300 CCKs
     machine.step_cycles(300);
@@ -353,8 +351,7 @@ fn test_save_state_restores_kickstart_rom_unconditionally() {
     let dummy_rom = vec![0x42; 256 * 1024];
     machine
         .memory_bus
-        .memory
-        .write_bytes_debug(0xF80000, &dummy_rom)
+        .write_storage_bytes_debug(0xF80000, &dummy_rom)
         .unwrap();
 
     let state = machine.save_state();
@@ -364,12 +361,12 @@ fn test_save_state_restores_kickstart_rom_unconditionally() {
         A500Preset::Bare512k,
         VideoStandard::Pal,
     ));
-    assert!(target_machine.memory_bus.memory.kickstart_rom()[8..]
+    assert!(target_machine.memory_bus.kickstart_rom()[8..]
         .iter()
         .all(|&b| b == 0xFF));
 
     target_machine.load_state(&state);
-    assert_eq!(target_machine.memory_bus.memory.kickstart_rom(), dummy_rom);
+    assert_eq!(target_machine.memory_bus.kickstart_rom(), dummy_rom);
 }
 
 #[test]
@@ -385,10 +382,10 @@ fn test_save_state_adopts_configuration_and_memory() {
         A500Preset::Bare512k,
         VideoStandard::Pal,
     ));
-    assert!(machine_512k.memory_bus.memory.slow_ram.is_none());
+    assert!(machine_512k.memory_bus.storage().1.is_none());
 
     machine_512k.load_state(&state_1mb);
 
     assert_eq!(machine_512k.config, state_1mb.config);
-    assert!(machine_512k.memory_bus.memory.slow_ram.is_some());
+    assert!(machine_512k.memory_bus.storage().1.is_some());
 }

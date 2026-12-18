@@ -120,11 +120,7 @@ fn test_floppy_dma_stream_into_chip_ram_and_interrupt() {
     assert_eq!(harness.machine.memory_bus.agnus.dskpt, 0x0000_2008);
 
     // Chip RAM at $002000 must contain non-zero MFM data streamed from disk
-    let word0 = harness
-        .machine
-        .memory_bus
-        .memory
-        .read_chip_word_debug(0x2000);
+    let word0 = harness.machine.memory_bus.read_chip_word_debug(0x2000);
     assert_ne!(word0, 0, "Chip RAM should have received MFM data");
 
     // Paula INTREQ must have bit 1 (DSKBLK) asserted

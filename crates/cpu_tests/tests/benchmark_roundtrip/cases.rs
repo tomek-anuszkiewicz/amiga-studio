@@ -78,7 +78,7 @@ fn round_trip_rejects_reaching_the_marker_without_the_guest_work() -> Result<(),
     let fixture = early_exit_fixture(&workload)?;
     let mut measurement = ProgramMeasurement::new(&fixture);
     let error = measure_series(&fixture, &mut measurement, 0, |cpu, bus, counts| {
-        workload.validate(&fixture, cpu, bus, counts)
+        workload.validate_program(&fixture, cpu, bus, counts)
     })
     .err()
     .ok_or("timing accepted a branch straight to the end marker")?;
@@ -93,7 +93,7 @@ fn cpu_roundtrip_checks_exact_outputs_guards_state_and_work_counts() -> Result<(
     let workload = RoundTrip::from_packets(PACKETS)?;
     let fixture = early_exit_fixture(&workload)?;
     let mut cpu = fixture.initial_cpu.clone();
-    let mut bus = fixture.initial_bus.memory().clone();
+    let mut bus = fixture.initial_bus.memory_snapshot();
     cpu.set_pc_and_prime_prefetch(fixture.program_end, &mut bus.cpu_bus());
     cpu.state.set_d_long(0, workload.source.len() as u32);
     cpu.state.set_d_long(1, workload.packets.len() as u32);

@@ -60,22 +60,14 @@ fn test_debugger_session_full_lifecycle() {
     // Warm reset
     session.reset_warm();
     assert!(!session.machine.running);
-    assert!(session
-        .machine
-        .memory_bus
-        .memory
-        .is_low_memory_overlay_active());
+    assert!(session.machine.memory_bus.is_low_memory_overlay_active());
 
     // Cold reset
     session.reset();
     assert_eq!(session.studio.instructions_executed, 0);
     assert_eq!(session.studio.temporal.len(), 0);
     assert_eq!(session.studio.debugger.trace.len(), 0);
-    assert!(session
-        .machine
-        .memory_bus
-        .memory
-        .is_low_memory_overlay_active());
+    assert!(session.machine.memory_bus.is_low_memory_overlay_active());
 }
 
 #[test]
@@ -101,7 +93,7 @@ fn test_session_traces_unsigned_compare_and_exchange_and_stops_before_sentinel()
         session.load_binary(0x1000, &code, true).unwrap();
         session.machine.cpu.state.set_a_long(0, DATA_ADDRESS);
         session.machine.cpu.state.set_d_long(2, INITIAL_D2);
-        let memory = &mut session.machine.memory_bus.memory;
+        let memory = &mut session.machine.memory_bus;
         memory.write_word_debug(DATA_ADDRESS, input[0]);
         memory.write_word_debug(DATA_ADDRESS + 2, input[1]);
 
@@ -146,8 +138,14 @@ fn test_session_traces_unsigned_compare_and_exchange_and_stops_before_sentinel()
         assert_eq!(session.studio.debugger.trace.entries(), trace);
         assert_eq!(
             [
-                session.bus().read_word_debug(DATA_ADDRESS),
-                session.bus().read_word_debug(DATA_ADDRESS + 2)
+                session
+                    .machine
+                    .memory_bus
+                    .read_storage_word_debug(DATA_ADDRESS),
+                session
+                    .machine
+                    .memory_bus
+                    .read_storage_word_debug(DATA_ADDRESS + 2)
             ],
             [0x0003, 0x8000],
             "RAM after running with {input:04X?}"
@@ -159,44 +157,24 @@ fn test_session_traces_unsigned_compare_and_exchange_and_stops_before_sentinel()
 fn test_debugger_session_reset_and_overlay_lifecycle() {
     let mut session = DebuggerSession::new();
     // Default session creation begins with cold reset -> overlay active
-    assert!(session
-        .machine
-        .memory_bus
-        .memory
-        .is_low_memory_overlay_active());
+    assert!(session.machine.memory_bus.is_low_memory_overlay_active());
 
     // Loading binary via inject_binary().unwrap() disengages boot overlay for synthetic test execution
     let code: [u8; 4] = [0x4E, 0x71, 0x4E, 0x71]; // NOP, NOP
     session.load_binary(0x001000, &code, true).unwrap();
-    assert!(!session
-        .machine
-        .memory_bus
-        .memory
-        .is_low_memory_overlay_active());
+    assert!(!session.machine.memory_bus.is_low_memory_overlay_active());
 
     // Warm reset re-engages overlay per hardware reality
     session.reset_warm();
-    assert!(session
-        .machine
-        .memory_bus
-        .memory
-        .is_low_memory_overlay_active());
+    assert!(session.machine.memory_bus.is_low_memory_overlay_active());
 
     // Loading another binary disengages overlay again
     session.load_binary(0x001000, &code, true).unwrap();
-    assert!(!session
-        .machine
-        .memory_bus
-        .memory
-        .is_low_memory_overlay_active());
+    assert!(!session.machine.memory_bus.is_low_memory_overlay_active());
 
     // Cold reset re-engages overlay per hardware reality
     session.reset();
-    assert!(session
-        .machine
-        .memory_bus
-        .memory
-        .is_low_memory_overlay_active());
+    assert!(session.machine.memory_bus.is_low_memory_overlay_active());
 }
 
 #[test]
@@ -247,12 +225,12 @@ fn test_lea_step_instruction_call() {
 #[test]
 fn test_session_bus_access() {
     let session = DebuggerSession::new();
-    let bus = session.bus();
+    let bus = &session.machine.memory_bus;
     // In unpopulated mode with boot overlay active, offset 0..3 is synthetic boot vector (SSP = $00080000),
     // and unmapped ROM space beyond the vector table returns open bus ($FF).
-    assert_eq!(bus.read_byte_debug(0x000000), 0x00);
-    assert_eq!(bus.read_byte_debug(0x000001), 0x08);
-    assert_eq!(bus.read_byte_debug(0x000008), 0xFF);
+    assert_eq!(bus.read_storage_byte_debug(0x000000), 0x00);
+    assert_eq!(bus.read_storage_byte_debug(0x000001), 0x08);
+    assert_eq!(bus.read_storage_byte_debug(0x000008), 0xFF);
 }
 
 #[test]

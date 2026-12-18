@@ -56,10 +56,7 @@ fn disk_request_crosses_dmal_before_the_granted_ram_transfer() {
             machine.step_cck();
             assert_eq!(machine.memory_bus.agnus.hpos, 11);
             assert_eq!(machine.memory_bus.agnus.dskpt, 0x2002);
-            assert_eq!(
-                machine.memory_bus.memory.read_chip_word_debug(0x2000),
-                0x5a42
-            );
+            assert_eq!(machine.memory_bus.read_chip_word_debug(0x2000), 0x5a42);
             assert_eq!(machine.memory_bus.paula.disk.buffered_words(), 0);
             assert!(machine.memory_bus.paula.dma_active);
             assert_eq!(machine.memory_bus.paula.intreqr() & 2, 0);

@@ -73,7 +73,7 @@ impl A500Machine {
     /// Captures resident memory, ROM and display with the supplied disk storage.
     pub fn capture_progress<Disk>(&self, floppy: Disk) -> MachineProgress<Disk> {
         self.capture_with_storage(
-            self.memory_bus.memory.clone(),
+            self.memory_bus.memory_snapshot(),
             self.memory_bus.denise.clone(),
             floppy,
         )

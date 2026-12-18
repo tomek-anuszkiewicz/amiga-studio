@@ -39,7 +39,6 @@ fn hardware_resets_execute_boot_beyond_the_initial_queue() {
         let mut machine = rom_machine(BOOT_CODE);
         machine
             .memory_bus
-            .memory
             .write_chip_byte_debug((0x41000) as u32, 0x77);
         machine.memory_bus.denise.color[0] = 0x0F00;
         machine.cpu.state.set_d_long(3, 0x12345678);
@@ -69,10 +68,7 @@ fn hardware_resets_execute_boot_beyond_the_initial_queue() {
         assert_boot_entry(&machine);
         assert_eq!(machine.memory_bus.denise.color[0], 0);
         assert_eq!(
-            machine
-                .memory_bus
-                .memory
-                .read_chip_byte_debug((0x41000) as u32),
+            machine.memory_bus.read_chip_byte_debug((0x41000) as u32),
             if reset_kind == 0 { 0 } else { 0x77 }
         );
         assert_eq!(
@@ -108,7 +104,6 @@ fn keyboard_reset_replaces_stopped_and_partial_instruction_state() {
         {
             machine
                 .memory_bus
-                .memory
                 .write_word_debug(0xF82000 + index as u32 * 2, word);
         }
         machine.set_pc_and_prime_prefetch(if stopped { 0xF82000 } else { 0xF82004 });
@@ -128,10 +123,7 @@ fn keyboard_reset_replaces_stopped_and_partial_instruction_state() {
         execute_boot(&mut machine);
         assert_eq!(
             &(0x41000..0x41004)
-                .map(|address| machine
-                    .memory_bus
-                    .memory
-                    .read_chip_byte_debug(address as u32))
+                .map(|address| machine.memory_bus.read_chip_byte_debug(address as u32))
                 .collect::<Vec<_>>(),
             &[0; 4],
             "abandoned store executed after reset"
@@ -161,7 +153,6 @@ fn separate_reset_opcodes_each_clear_the_post_pulse_device_marker_once() {
     let mut machine = rom_machine(&code);
     machine
         .memory_bus
-        .memory
         .write_chip_byte_debug((0x41000) as u32, 0x77);
     machine.cpu.state.set_d_long(3, 0x12345678);
     for (reset_pc, after_store, after_marker) in [
@@ -192,10 +183,7 @@ fn separate_reset_opcodes_each_clear_the_post_pulse_device_marker_once() {
         assert!(!machine.cpu.state.is_reset_line_asserted());
         assert_eq!(machine.memory_bus.denise.color[0], 0);
         assert_eq!(
-            machine
-                .memory_bus
-                .memory
-                .read_chip_byte_debug((0x41000) as u32),
+            machine.memory_bus.read_chip_byte_debug((0x41000) as u32),
             0x77
         );
         assert_eq!(machine.cpu.state.d_long(3), 0x12345678);
@@ -218,10 +206,10 @@ fn test_cold_reset_full_flow() {
     machine.set_boot_overlay(false);
 
     // 1. Pre-populate RAM buffers
-    machine.memory_bus.memory.write_byte_debug(0x001000, 0xAA);
-    machine.memory_bus.memory.write_byte_debug(0x002000, 0xBB);
-    assert_eq!(machine.memory_bus.memory.read_byte_debug(0x001000), 0xAA);
-    assert_eq!(machine.memory_bus.memory.read_byte_debug(0x002000), 0xBB);
+    machine.memory_bus.write_storage_byte_debug(0x001000, 0xAA);
+    machine.memory_bus.write_storage_byte_debug(0x002000, 0xBB);
+    assert_eq!(machine.memory_bus.read_storage_byte_debug(0x001000), 0xAA);
+    assert_eq!(machine.memory_bus.read_storage_byte_debug(0x002000), 0xBB);
 
     // 2. Modify custom chip registers
     machine.memory_bus.agnus.dma.write_dmacon(0x8200); // Enable master DMA
@@ -252,17 +240,17 @@ fn test_cold_reset_full_flow() {
 
     // Verify boot overlay re-engaged and Chip RAM wiped to zero
     assert!(
-        machine.memory_bus.memory.is_low_memory_overlay_active(),
+        machine.memory_bus.is_low_memory_overlay_active(),
         "Boot overlay must be re-engaged on cold reset"
     );
     machine.set_boot_overlay(false);
     assert_eq!(
-        machine.memory_bus.memory.read_byte_debug(0x001000),
+        machine.memory_bus.read_storage_byte_debug(0x001000),
         0x00,
         "Chip RAM must be zeroed on cold reset"
     );
     assert_eq!(
-        machine.memory_bus.memory.read_byte_debug(0x002000),
+        machine.memory_bus.read_storage_byte_debug(0x002000),
         0x00,
         "Chip RAM must be zeroed on cold reset"
     );
@@ -323,10 +311,10 @@ fn test_warm_reset_full_flow() {
     machine.set_boot_overlay(false);
 
     // 1. Pre-populate RAM buffers
-    machine.memory_bus.memory.write_byte_debug(0x001000, 0x42);
-    machine.memory_bus.memory.write_byte_debug(0x002000, 0x84);
-    assert_eq!(machine.memory_bus.memory.read_byte_debug(0x001000), 0x42);
-    assert_eq!(machine.memory_bus.memory.read_byte_debug(0x002000), 0x84);
+    machine.memory_bus.write_storage_byte_debug(0x001000, 0x42);
+    machine.memory_bus.write_storage_byte_debug(0x002000, 0x84);
+    assert_eq!(machine.memory_bus.read_storage_byte_debug(0x001000), 0x42);
+    assert_eq!(machine.memory_bus.read_storage_byte_debug(0x002000), 0x84);
 
     // 2. Modify custom chip registers
     machine.memory_bus.agnus.dma.write_dmacon(0x8200);
@@ -355,17 +343,17 @@ fn test_warm_reset_full_flow() {
 
     // Verify boot overlay re-engaged and Chip RAM preserved intact
     assert!(
-        machine.memory_bus.memory.is_low_memory_overlay_active(),
+        machine.memory_bus.is_low_memory_overlay_active(),
         "Boot overlay must be re-engaged on warm reset"
     );
     machine.set_boot_overlay(false);
     assert_eq!(
-        machine.memory_bus.memory.read_byte_debug(0x001000),
+        machine.memory_bus.read_storage_byte_debug(0x001000),
         0x42,
         "Chip RAM contents must be preserved intact on warm reset"
     );
     assert_eq!(
-        machine.memory_bus.memory.read_byte_debug(0x002000),
+        machine.memory_bus.read_storage_byte_debug(0x002000),
         0x84,
         "Chip RAM contents must be preserved intact on warm reset"
     );
@@ -428,8 +416,7 @@ fn test_cpu_reset_instruction_external_propagation() {
     rom[0x1000..0x1006].copy_from_slice(&[0x4E, 0x70, 0x4E, 0x71, 0x70, 0x2A]);
     machine
         .memory_bus
-        .memory
-        .write_bytes_debug(0xF80000, &rom)
+        .write_storage_bytes_debug(0xF80000, &rom)
         .unwrap();
 
     // Disengage overlay to simulate post-boot state running from Chip RAM
@@ -442,12 +429,12 @@ fn test_cpu_reset_instruction_external_propagation() {
     let code: [u16; 3] = [0x4E70, 0x4E71, 0x702A];
     for (idx, &word) in code.iter().enumerate() {
         let addr = 0x001000 + (idx as u32 * 2);
-        machine.memory_bus.memory.write_word_debug(addr, word);
+        machine.memory_bus.write_word_debug(addr, word);
     }
 
     // Pre-populate RAM data at $003000
-    machine.memory_bus.memory.write_byte_debug(0x003000, 0x77);
-    assert_eq!(machine.memory_bus.memory.read_byte_debug(0x003000), 0x77);
+    machine.memory_bus.write_storage_byte_debug(0x003000, 0x77);
+    assert_eq!(machine.memory_bus.read_storage_byte_debug(0x003000), 0x77);
 
     // Modify custom chip registers
     machine.memory_bus.agnus.dma.write_dmacon(0x8200);
@@ -462,7 +449,7 @@ fn test_cpu_reset_instruction_external_propagation() {
     // Prime CPU execution at $001000 in supervisor mode
     machine
         .cpu
-        .set_pc_and_prime_prefetch(0x001000, &mut machine.memory_bus.memory.cpu_bus());
+        .set_pc_and_prime_prefetch(0x001000, &mut machine.memory_bus.storage_cpu_bus());
     machine.cpu.state.set_sr(0x2700);
 
     // Observe the CPU output through production machine coordination.
@@ -491,16 +478,13 @@ fn test_cpu_reset_instruction_external_propagation() {
 
     // 2. Verify Gary boot overlay was re-engaged by RESET line pulse
     assert!(
-        machine.memory_bus.memory.is_low_memory_overlay_active(),
+        machine.memory_bus.is_low_memory_overlay_active(),
         "Gary boot overlay must be re-engaged by M68000 RESET instruction"
     );
 
     // 3. Verify Chip RAM was NOT touched
     assert_eq!(
-        machine
-            .memory_bus
-            .memory
-            .read_chip_byte_debug((0x003000) as u32),
+        machine.memory_bus.read_chip_byte_debug((0x003000) as u32),
         0x77,
         "RAM must remain undisturbed by M68000 RESET instruction"
     );
@@ -543,26 +527,19 @@ fn test_cpu_reset_instruction_privilege_violation() {
     machine.set_boot_overlay(false);
 
     // Code at $001000: RESET ($4E70)
-    machine.memory_bus.memory.write_word_debug(0x001000, 0x4E70);
+    machine.memory_bus.write_word_debug(0x001000, 0x4E70);
     for (offset, word) in [(2, 0x722A), (4, 0x5281), (6, 0x7435)] {
-        machine
-            .memory_bus
-            .memory
-            .write_word_debug(0x1000 + offset, word);
+        machine.memory_bus.write_word_debug(0x1000 + offset, word);
     }
 
     // Privilege Violation vector (Vector 8 at $000020) points to $002600
-    machine.memory_bus.memory.write_word_debug(0x000020, 0x0000);
-    machine
-        .memory_bus
-        .memory
-        .write_word_debug(0x000022, 0x002600);
+    machine.memory_bus.write_word_debug(0x000020, 0x0000);
+    machine.memory_bus.write_word_debug(0x000022, 0x002600);
 
     // Count entry, skip the rejected two-byte RESET in its saved PC, then RTE.
     for (index, word) in [0x5280, 0x54AF, 2, 0x4E73].into_iter().enumerate() {
         machine
             .memory_bus
-            .memory
             .write_word_debug(0x2600 + index as u32 * 2, word);
     }
 
@@ -576,7 +553,7 @@ fn test_cpu_reset_instruction_privilege_violation() {
     machine.cpu.state.set_sr(0x0000); // User mode
     machine
         .cpu
-        .set_pc_and_prime_prefetch(0x001000, &mut machine.memory_bus.memory.cpu_bus());
+        .set_pc_and_prime_prefetch(0x001000, &mut machine.memory_bus.storage_cpu_bus());
 
     // Step instruction: traps to Vector 8
     retire(&mut machine, 0x2600);
@@ -593,7 +570,7 @@ fn test_cpu_reset_instruction_privilege_violation() {
         machine.memory_bus.agnus.dma.dmacon, 0x0200,
         "Custom chips must NOT be reset when RESET instruction is rejected for privilege violation"
     );
-    assert_eq!(machine.memory_bus.memory.read_word_debug(0x4FFE), 0x1000);
+    assert_eq!(machine.memory_bus.read_storage_word_debug(0x4FFE), 0x1000);
     for next in [0x2602, 0x2606, 0x1002, 0x1004, 0x1006, 0x1008] {
         retire(&mut machine, next);
         assert!(!machine.cpu.state.is_reset_line_asserted());
@@ -613,7 +590,7 @@ fn test_keyboard_ctrl_amiga_amiga_warm_reset() {
     machine.set_boot_overlay(false);
 
     // 1. Pre-populate RAM and custom chips
-    machine.memory_bus.memory.write_byte_debug(0x001000, 0x99);
+    machine.memory_bus.write_storage_byte_debug(0x001000, 0x99);
     machine.memory_bus.agnus.dma.write_dmacon(0x8200);
     machine.memory_bus.denise.color[0] = 0x000F; // Blue background
 
@@ -639,12 +616,12 @@ fn test_keyboard_ctrl_amiga_amiga_warm_reset() {
     );
     assert_eq!(machine.cck, 0, "Master CCK must be reset to 0");
     assert!(
-        machine.memory_bus.memory.is_low_memory_overlay_active(),
+        machine.memory_bus.is_low_memory_overlay_active(),
         "Keyboard warm reset must re-engage boot overlay"
     );
     machine.set_boot_overlay(false);
     assert_eq!(
-        machine.memory_bus.memory.read_byte_debug(0x001000),
+        machine.memory_bus.read_storage_byte_debug(0x001000),
         0x99,
         "RAM contents must be preserved on keyboard warm reset"
     );
@@ -668,19 +645,19 @@ fn test_reset_overlay_kickstart_vs_synthetic() {
     // Case 1: Unpopulated / default Kickstart ROM
     let mut machine = A500Machine::new(A500Config::default());
     assert!(
-        machine.memory_bus.memory.is_low_memory_overlay_active(),
+        machine.memory_bus.is_low_memory_overlay_active(),
         "Hardware reset must unconditionally engage low-memory boot overlay"
     );
 
     machine.reset();
     assert!(
-        machine.memory_bus.memory.is_low_memory_overlay_active(),
+        machine.memory_bus.is_low_memory_overlay_active(),
         "Cold reset must unconditionally engage boot overlay"
     );
 
     machine.reset_warm();
     assert!(
-        machine.memory_bus.memory.is_low_memory_overlay_active(),
+        machine.memory_bus.is_low_memory_overlay_active(),
         "Warm reset must unconditionally engage boot overlay"
     );
 
@@ -692,14 +669,13 @@ fn test_reset_overlay_kickstart_vs_synthetic() {
     rom[4..8].copy_from_slice(&0x00FC0002u32.to_be_bytes());
     machine
         .memory_bus
-        .memory
-        .write_bytes_debug(0xF80000, &rom)
+        .write_storage_bytes_debug(0xF80000, &rom)
         .unwrap();
 
     // Cold reset engages overlay and loads vectors
     machine.reset();
     assert!(
-        machine.memory_bus.memory.is_low_memory_overlay_active(),
+        machine.memory_bus.is_low_memory_overlay_active(),
         "Kickstart mode must engage low-memory boot overlay on cold reset"
     );
     assert_eq!(
@@ -723,14 +699,14 @@ fn test_reset_overlay_kickstart_vs_synthetic() {
         machine_loop::BusResult::Ready(())
     );
     assert!(
-        !machine.memory_bus.memory.is_low_memory_overlay_active(),
+        !machine.memory_bus.is_low_memory_overlay_active(),
         "Overlay must disengage immediately when CIA-A drives PA0 low"
     );
 
     // Warm reset re-engages overlay
     machine.reset_warm();
     assert!(
-        machine.memory_bus.memory.is_low_memory_overlay_active(),
+        machine.memory_bus.is_low_memory_overlay_active(),
         "Warm reset must re-engage boot overlay"
     );
 }

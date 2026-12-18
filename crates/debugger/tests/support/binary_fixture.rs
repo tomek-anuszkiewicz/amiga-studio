@@ -26,17 +26,16 @@ impl LoadBinaryFixture for DebuggerSession {
     ) -> Result<usize, KickstartSizeError> {
         let written = inject_binary(
             &mut self.machine.cpu,
-            &mut self.machine.memory_bus.memory,
+            &mut self.machine.memory_bus,
             target_addr,
             data,
             auto_prime,
         )?;
-        self.machine.set_boot_overlay(false);
         if auto_prime {
             self.control().invalidate_instruction_tracking();
         }
         if target_addr & MASK_PHYSICAL_ADDRESS == KICKSTART_BASE
-            && self.machine.memory_bus.memory.kickstart_rom() == data
+            && self.machine.memory_bus.kickstart_rom() == data
         {
             self.sources.rom = Some(SourceImage {
                 name: None,

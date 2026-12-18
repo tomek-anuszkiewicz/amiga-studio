@@ -359,10 +359,7 @@ fn manual_restore_rebuilds_the_saved_drives_and_resumes_the_saved_ntsc_seek() {
     original.step_cycles(10);
     common::cia::write_byte(&mut original, 0xbfd100, 0x75);
     original.step_cycles(397);
-    original
-        .memory_bus
-        .memory
-        .write_chip_word_debug(0x4800, 0xb17e);
+    original.memory_bus.write_chip_word_debug(0x4800, 0xb17e);
     assert!(!original.floppy.drive(0).disk_change_flip_flop);
     original
         .floppy
@@ -403,7 +400,7 @@ fn manual_restore_rebuilds_the_saved_drives_and_resumes_the_saved_ntsc_seek() {
         );
         assert_eq!(live.cck, saved.cck);
         assert_eq!(live.cpu.state.d_long(0), saved.cpu.d_long(0));
-        assert_eq!(live.memory_bus.memory.read_chip_word_debug(0x4800), 0xb17e);
+        assert_eq!(live.memory_bus.read_chip_word_debug(0x4800), 0xb17e);
         assert_eq!(live.config.video_standard(), VideoStandard::Ntsc);
         assert_eq!(live.floppy.with_track_storage(|_| ()), saved.floppy);
         assert_eq!(

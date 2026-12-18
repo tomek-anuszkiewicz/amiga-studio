@@ -74,14 +74,8 @@ fn disk_read_resumes_queued_words_before_and_after_final_assembly() {
     for word in [0x2468, 0x5aa5, 0x3cc3] {
         send_disk_word(&mut original, word);
     }
-    assert_eq!(
-        original.memory_bus.memory.read_chip_word_debug(0x2000),
-        0x9357
-    );
-    assert_eq!(
-        original.memory_bus.memory.read_chip_word_debug(0x2002),
-        0x2468
-    );
+    assert_eq!(original.memory_bus.read_chip_word_debug(0x2000), 0x9357);
+    assert_eq!(original.memory_bus.read_chip_word_debug(0x2002), 0x2468);
     assert_eq!(original.memory_bus.agnus.dskpt, 0x2004);
     assert_eq!(original.memory_bus.paula.disk.buffered_words(), 2);
     assert_eq!(original.memory_bus.paula.dsklen, 0x8002);
@@ -101,7 +95,7 @@ fn disk_read_resumes_queued_words_before_and_after_final_assembly() {
                     machine.cck,
                     machine.memory_bus.agnus.hpos,
                     address,
-                    machine.memory_bus.memory.read_chip_word_debug(address),
+                    machine.memory_bus.read_chip_word_debug(address),
                 ));
             }
             if !block_set && machine.memory_bus.paula.intreqr() & 2 != 0 {
@@ -116,7 +110,7 @@ fn disk_read_resumes_queued_words_before_and_after_final_assembly() {
         assert_eq!(completed, Some(652));
         assert_eq!(machine.memory_bus.paula.intreqr() & 2, 0);
         assert_eq!(machine.memory_bus.agnus.dskpt, 0x2008);
-        assert_eq!(machine.memory_bus.memory.read_chip_word_debug(0x2008), 0);
+        assert_eq!(machine.memory_bus.read_chip_word_debug(0x2008), 0);
         assert_eq!(machine.memory_bus.paula.disk.buffered_words(), 0);
         assert!(!machine.memory_bus.paula.dma_active);
     }
@@ -267,8 +261,7 @@ fn file_restore_validates_external_media_before_producing_a_machine() -> Result<
     let locator = "fixture.adf";
     machine
         .memory_bus
-        .memory
-        .write_bytes_debug(config::address_map::KICKSTART_BASE, &rom.bytes)
+        .write_storage_bytes_debug(config::address_map::KICKSTART_BASE, &rom.bytes)
         .unwrap();
     let mut sources = RestoreSources {
         rom: Some(rom),
@@ -470,14 +463,14 @@ fn test_save_state_file_persistence() -> Result<(), String> {
 
     let rom = image("original.rom", patterned_bytes(ROM_BYTES, 25));
     machine.set_boot_overlay(false);
-    let memory = &mut machine.memory_bus.memory;
+    let memory = &mut machine.memory_bus;
     memory
-        .write_bytes_debug(config::address_map::KICKSTART_BASE, &rom.bytes)
+        .write_storage_bytes_debug(config::address_map::KICKSTART_BASE, &rom.bytes)
         .unwrap();
     let chip = patterned_bytes(512 * 1024, 0xfc);
     let slow = patterned_bytes(512 * 1024, 0xad);
-    memory.write_bytes_debug(0, &chip).unwrap();
-    memory.write_bytes_debug(0xc0_0000, &slow).unwrap();
+    memory.write_storage_bytes_debug(0, &chip).unwrap();
+    memory.write_storage_bytes_debug(0xc0_0000, &slow).unwrap();
     let frame = &mut machine.memory_bus.denise.frame_builder;
     let full_frame: Vec<_> = (0..720 * 568)
         .map(|index| [0xa1b2_c3d4u32, 0x12e3_709f, 0xff20_4080][index % 3])
@@ -683,8 +676,7 @@ fn file_keeps_every_configured_bank_and_full_frame_through_restore_and_resave() 
                 bytes[size - 4..].copy_from_slice(&[0xfe, 0xdc, 0xba, 0x98]);
                 machine
                     .memory_bus
-                    .memory
-                    .write_bytes_debug(address, &bytes)
+                    .write_storage_bytes_debug(address, &bytes)
                     .unwrap();
                 bytes
             });
@@ -1093,7 +1085,6 @@ fn file_roundtrip_resumes_a_partial_copper_instruction_after_a_denied_fetch() {
         {
             machine
                 .memory_bus
-                .memory
                 .write_chip_byte_debug(((0) as u32).wrapping_add(offset as u32), byte);
         }
         machine.memory_bus.agnus.dma.write_dmacon(0x8280);
@@ -1140,7 +1131,6 @@ fn file_roundtrip_resumes_blitter_source_carry_and_pending_destination() {
         for (offset, byte) in [0x12, 0x34, 0x56, 0x78].iter().copied().enumerate() {
             machine
                 .memory_bus
-                .memory
                 .write_chip_byte_debug(((0) as u32).wrapping_add(offset as u32), byte);
         }
         for _ in 0..4 {
@@ -1158,10 +1148,7 @@ fn file_roundtrip_resumes_blitter_source_carry_and_pending_destination() {
         }
         assert_eq!(
             &(16..20)
-                .map(|address| restored
-                    .memory_bus
-                    .memory
-                    .read_chip_byte_debug(address as u32))
+                .map(|address| restored.memory_bus.read_chip_byte_debug(address as u32))
                 .collect::<Vec<_>>(),
             &[0x01, 0x23, 0x45, 0x67]
         );
@@ -1178,7 +1165,6 @@ fn file_roundtrip_preserves_drawn_pixels_and_resumes_active_display() {
     for (offset, byte) in program.iter().copied().enumerate() {
         machine
             .memory_bus
-            .memory
             .write_chip_byte_debug(0x1000 + offset as u32, byte);
     }
     machine.cpu.state.set_sr(0x2700);

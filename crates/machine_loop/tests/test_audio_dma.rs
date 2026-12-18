@@ -13,13 +13,11 @@ fn playing(standard: VideoStandard) -> A500Machine {
         for (offset, byte) in word.to_be_bytes().iter().copied().enumerate() {
             machine
                 .memory_bus
-                .memory
                 .write_chip_byte_debug(((address) as u32).wrapping_add(offset as u32), byte);
         }
         for (offset, byte) in 0x7f80u16.to_be_bytes().iter().copied().enumerate() {
             machine
                 .memory_bus
-                .memory
                 .write_chip_byte_debug(((address + 2) as u32).wrapping_add(offset as u32), byte);
         }
         let register = 0x00a0 + channel as u16 * 16;

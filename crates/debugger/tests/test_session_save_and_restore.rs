@@ -354,8 +354,7 @@ fn test_debugger_session_save_state_preserves_kickstart_rom() {
     session
         .machine
         .memory_bus
-        .memory
-        .write_bytes_debug(0xF80000, &dummy_rom)
+        .write_storage_bytes_debug(0xF80000, &dummy_rom)
         .unwrap();
 
     let saved = session.save_state();
@@ -366,10 +365,7 @@ fn test_debugger_session_save_state_preserves_kickstart_rom() {
         VideoStandard::Pal,
     ));
     new_session.load_state(&saved);
-    assert_eq!(
-        new_session.machine.memory_bus.memory.kickstart_rom(),
-        dummy_rom
-    );
+    assert_eq!(new_session.machine.memory_bus.kickstart_rom(), dummy_rom);
 }
 
 #[test]
@@ -423,8 +419,7 @@ fn file_export_requires_the_current_rom_source_and_in_memory_quicksave_keeps_pat
     session
         .machine
         .memory_bus
-        .memory
-        .write_byte_debug(patched_address, 0x63);
+        .write_storage_byte_debug(patched_address, 0x63);
     rom[0x200] = 0x63;
     let patched = session.machine.save_state();
     let manual = save_state::ManualProgress::capture(&session.machine, &session.sources).unwrap();
@@ -475,13 +470,18 @@ fn file_export_requires_the_current_rom_source_and_in_memory_quicksave_keeps_pat
     session
         .machine
         .memory_bus
-        .memory
-        .write_byte_debug(patched_address, 0xaa);
+        .write_storage_byte_debug(patched_address, 0xaa);
     session.sources = sources;
     assert_ne!(session.sources, quicksave_sources);
     session.quick_load().unwrap();
     assert_eq!(session.machine.save_state(), patched);
-    assert_eq!(session.bus().read_byte_debug(patched_address), 0x63);
+    assert_eq!(
+        session
+            .machine
+            .memory_bus
+            .read_storage_byte_debug(patched_address),
+        0x63
+    );
     assert_eq!(session.sources, quicksave_sources);
 }
 

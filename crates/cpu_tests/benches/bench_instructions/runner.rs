@@ -242,10 +242,10 @@ enum ProgramBus {
 }
 
 impl ProgramBus {
-    fn memory(&self) -> &MemoryState {
+    fn memory_snapshot(&self) -> MemoryState {
         match self {
-            Self::Memory(memory) => memory,
-            Self::Board(board) => &board.memory,
+            Self::Memory(memory) => memory.clone(),
+            Self::Board(board) => board.memory_snapshot(),
         }
     }
 
@@ -962,7 +962,7 @@ fn measure_series(
     fixture: &Fixture,
     measurement: &mut ProgramMeasurement,
     target_ns: u128,
-    validate: impl Fn(&Cpu, &MemoryState, ExecutionCounts) -> Result<(), String>,
+    validate: impl Fn(&Cpu, &ProgramBus, ExecutionCounts) -> Result<(), String>,
 ) -> Result<SeriesTiming, String> {
     let wall_start = Instant::now();
     let mut elapsed_ns = 0u128;
@@ -974,7 +974,7 @@ fn measure_series(
             &mut measurement.cpu,
             &mut measurement.bus,
         )?;
-        validate(&measurement.cpu, measurement.bus.memory(), counts)?;
+        validate(&measurement.cpu, &measurement.bus, counts)?;
         measurement.counts = Some(counts);
         elapsed_ns += elapsed;
         runs += 1;

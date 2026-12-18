@@ -155,7 +155,7 @@ pub struct GuestProgress {
 }
 
 pub fn progress(machine: &A500Machine) -> GuestProgress {
-    let word = |offset| machine.memory_bus.memory.read_word_debug(STATS + offset);
+    let word = |offset| machine.memory_bus.read_storage_word_debug(STATS + offset);
     let long = |offset| (u32::from(word(offset)) << 16) | u32::from(word(offset + 2));
     GuestProgress {
         fields: long(0),

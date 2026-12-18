@@ -19,10 +19,8 @@ impl Checkpoint {
                 "Vigilante machine missed the paused checkpoint",
             ));
         }
-        let (chip, slow, _, _) = machine.memory_bus.memory.storage();
-        let slow = slow
-            .as_deref()
-            .ok_or_else(|| io::Error::other("Missing Slow RAM"))?;
+        let (chip, slow, _, _) = machine.memory_bus.storage();
+        let slow = slow.ok_or_else(|| io::Error::other("Missing Slow RAM"))?;
         fs::write(self.directory.join("title-chip.bin"), chip)?;
         fs::write(self.directory.join("title-slow.bin"), slow)?;
         let frame = &machine.memory_bus.denise.frame_builder;

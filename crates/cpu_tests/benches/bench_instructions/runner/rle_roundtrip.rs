@@ -3,8 +3,8 @@
 use super::super::component_benchmark_trace::{self, Request};
 use super::{
     assemble_program, assembler, execute_on_bus, mapped_memory, measure_series, repository_root,
-    run_program, sha256, AssembledProgram, Assembler, ExecutionCounts, Fixture, ProgramIdentity,
-    ProgramMeasurement, SeriesTiming, END_MARKER, FAST_RAM_BASE,
+    run_program, sha256, AssembledProgram, Assembler, ExecutionCounts, Fixture, ProgramBus,
+    ProgramIdentity, ProgramMeasurement, SeriesTiming, END_MARKER, FAST_RAM_BASE,
 };
 use cpu::Cpu;
 use memory_bus::{A500Config, A500Preset, MemoryState, VideoStandard};
@@ -197,18 +197,50 @@ impl RoundTrip {
         bus: &MemoryState,
         counts: ExecutionCounts,
     ) -> Result<(), String> {
+        self.validate_memory(fixture, cpu, |address| bus.read_byte_debug(address), counts)
+    }
+
+    fn validate_program(
+        &self,
+        fixture: &Fixture,
+        cpu: &Cpu,
+        bus: &ProgramBus,
+        counts: ExecutionCounts,
+    ) -> Result<(), String> {
+        match bus {
+            ProgramBus::Memory(memory) => self.validate(fixture, cpu, memory, counts),
+            ProgramBus::Board(board) => self.validate_memory(
+                fixture,
+                cpu,
+                |address| board.read_storage_byte_debug(address),
+                counts,
+            ),
+        }
+    }
+
+    fn validate_memory(
+        &self,
+        fixture: &Fixture,
+        cpu: &Cpu,
+        read_byte: impl Fn(u32) -> u8,
+        counts: ExecutionCounts,
+    ) -> Result<(), String> {
         let state = &cpu.state;
         if state.instruction_pc() != fixture.program_end || state.is_stopped() || state.is_halted()
         {
             return Err("CPU did not finish at the end marker in its running state".to_owned());
         }
-        check_bytes(bus, fixture.program_end, END_MARKER, "end marker")?;
-        check_bytes(bus, SOURCE_START, &self.source, "source block")?;
-        check_bytes(bus, PACKET_START, &self.packets, "compressed packets")?;
-        check_bytes(bus, RESTORED_START, &self.source, "restored block")?;
+        check_bytes(&read_byte, fixture.program_end, END_MARKER, "end marker")?;
+        check_bytes(&read_byte, SOURCE_START, &self.source, "source block")?;
+        check_bytes(
+            &read_byte,
+            PACKET_START,
+            &self.packets,
+            "compressed packets",
+        )?;
+        check_bytes(&read_byte, RESTORED_START, &self.source, "restored block")?;
         for (name, mut addresses) in self.guard_ranges() {
-            if let Some(address) = addresses.find(|&address| bus.read_byte_debug(address) != GUARD)
-            {
+            if let Some(address) = addresses.find(|&address| read_byte(address) != GUARD) {
                 return Err(format!("{name} guard changed at ${address:06X}"));
             }
         }
@@ -244,9 +276,14 @@ impl RoundTrip {
     }
 }
 
-fn check_bytes(bus: &MemoryState, start: u32, bytes: &[u8], name: &str) -> Result<(), String> {
+fn check_bytes(
+    read_byte: impl Fn(u32) -> u8,
+    start: u32,
+    bytes: &[u8],
+    name: &str,
+) -> Result<(), String> {
     for (offset, &expected) in bytes.iter().enumerate() {
-        let actual = bus.read_byte_debug(start + offset as u32);
+        let actual = read_byte(start + offset as u32);
         if actual != expected {
             return Err(format!(
                 "{name} differs at offset {offset}: expected {expected:02X}, found {actual:02X}"
@@ -275,7 +312,7 @@ struct ExecutionProfile {
 fn execution_profile(fixture: &Fixture, workload: &RoundTrip) -> Result<ExecutionProfile, String> {
     let mut profile = ExecutionProfile::default();
     let mut cpu = fixture.initial_cpu.clone();
-    let mut bus = fixture.initial_bus.memory().clone();
+    let mut bus = fixture.initial_bus.memory_snapshot();
     let counts = execute_on_bus(fixture, &mut cpu, &mut bus.cpu_bus(), |pc, next_pc, bus| {
         let (instruction, length) =
             disassembler::disassemble(pc, |addr| bus.read_word_untimed(addr));
@@ -454,7 +491,7 @@ pub fn peak_roundtrip(request: &Request) -> Result<(), RoundTripError> {
         let (workload, fixture, identity) =
             prepare_roundtrip(&root, &request.directory, &assembler)?;
         let mut cpu = fixture.initial_cpu.clone();
-        let mut bus = fixture.initial_bus.memory().clone();
+        let mut bus = fixture.initial_bus.memory_snapshot();
         let counts = execute_on_bus(&fixture, &mut cpu, &mut bus.cpu_bus(), |_, _, _| {})
             .map_err(RoundTripError::GuestWork)?;
         workload
@@ -471,7 +508,7 @@ pub fn peak_roundtrip(request: &Request) -> Result<(), RoundTripError> {
                 &mut measurement.cpu,
                 &mut measurement.bus,
             )?;
-            workload.validate(&fixture, &measurement.cpu, measurement.bus.memory(), counts)?;
+            workload.validate_program(&fixture, &measurement.cpu, &measurement.bus, counts)?;
             Ok((elapsed, 1))
         })
         .map_err(RoundTripError::GuestWork)?;
@@ -511,7 +548,7 @@ pub fn measure_roundtrip(
     for _ in 0..series {
         samples.push(
             measure_series(&fixture, &mut measurement, target_ns, |cpu, bus, counts| {
-                workload.validate(&fixture, cpu, bus, counts)
+                workload.validate_program(&fixture, cpu, bus, counts)
             })
             .map_err(RoundTripError::GuestWork)?,
         );

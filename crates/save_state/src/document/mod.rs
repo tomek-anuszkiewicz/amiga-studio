@@ -173,12 +173,9 @@ impl SaveState {
             frame.height,
             frame.row_stride(),
         );
-        let rom = RomReference::capture(
-            machine.memory_bus.memory.kickstart_rom(),
-            sources.rom.as_ref(),
-        )?;
+        let rom = RomReference::capture(machine.memory_bus.kickstart_rom(), sources.rom.as_ref())?;
         let floppy = capture_floppy(machine, sources)?;
-        let memory = machine.memory_bus.memory.clone().map_storage(
+        let memory = machine.memory_bus.memory_snapshot().map_storage(
             Bytes,
             |bank| Optional(bank.map(Bytes)),
             |bank| Optional(bank.map(Bytes)),

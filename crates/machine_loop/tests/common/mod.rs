@@ -94,7 +94,6 @@ impl MachineHarness {
         for (i, &w) in words.iter().enumerate() {
             self.machine
                 .memory_bus
-                .memory
                 .write_word_debug(start_addr + (i as u32) * 2, w);
         }
         self.machine.set_pc_and_prime_prefetch(start_addr);
@@ -106,7 +105,6 @@ impl MachineHarness {
         for (i, &w) in words.iter().enumerate() {
             self.machine
                 .memory_bus
-                .memory
                 .write_word_debug(start_addr + (i as u32) * 2, w);
         }
         self.machine.memory_bus.agnus.copper.cop1lc = start_addr;
@@ -118,11 +116,9 @@ impl MachineHarness {
         let vector_addr = vector_num * 4;
         self.machine
             .memory_bus
-            .memory
             .write_word_debug(vector_addr, (handler_addr >> 16) as u16);
         self.machine
             .memory_bus
-            .memory
             .write_word_debug(vector_addr + 2, (handler_addr & 0xFFFF) as u16);
         self
     }

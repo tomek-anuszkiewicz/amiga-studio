@@ -93,7 +93,6 @@ fn guest_cpu_rtc_read_uses_latest_host_sample() {
     {
         machine
             .memory_bus
-            .memory
             .write_chip_byte_debug(((0x1000) as u32).wrapping_add(offset as u32), byte);
     }
     machine.cpu.state.set_sr(0x2700);

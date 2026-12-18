@@ -160,7 +160,7 @@ fn pending_port_write_and_tod_read_resume_at_the_original_edge() {
     assert_eq!(machine.memory_bus.cia_a.todhi(), 0x12);
     assert!(machine.memory_bus.cia_a.set_ddra(1));
     assert_eq!(machine.memory_bus.cia_a.tod_read_latch, Some(true));
-    assert!(machine.memory_bus.memory.is_low_memory_overlay_active());
+    assert!(machine.memory_bus.is_low_memory_overlay_active());
     let mut restored = serialized_copy(&machine);
     for cck in 1..=7 {
         machine.step_cck();
@@ -170,10 +170,7 @@ fn pending_port_write_and_tod_read_resume_at_the_original_edge() {
             "continuation differs at CCK {cck}"
         );
         assert_eq!(restored.memory_bus.cia_a.tod_latched, cck >= 2);
-        assert_eq!(
-            restored.memory_bus.memory.is_low_memory_overlay_active(),
-            cck < 2
-        );
+        assert_eq!(restored.memory_bus.is_low_memory_overlay_active(), cck < 2);
     }
     assert_eq!(machine.memory_bus.cia_a.todlo(), 0x56);
     assert_eq!(machine.memory_bus.cia_a.tod_read_latch, Some(false));
@@ -199,7 +196,6 @@ fn guest_cpu_cia_write_retries_and_serializes_before_acceptance_and_commitment()
         for (index, word) in code.into_iter().enumerate() {
             machine
                 .memory_bus
-                .memory
                 .write_word_debug(0x1000 + index as u32 * 2, word);
         }
         machine.set_pc_and_prime_prefetch(0x1000);
@@ -265,9 +261,9 @@ fn reset_cancels_pending_capture_and_bus_synchronization() {
     machine.reset_warm();
     assert!(machine.memory_bus.cia_a.mutations.is_empty());
     assert_eq!(machine.memory_bus.cia_b.bus_wait_cck, None);
-    assert!(machine.memory_bus.memory.is_low_memory_overlay_active());
+    assert!(machine.memory_bus.is_low_memory_overlay_active());
     machine.step_cycles(10);
-    assert!(machine.memory_bus.memory.is_low_memory_overlay_active());
+    assert!(machine.memory_bus.is_low_memory_overlay_active());
 }
 
 #[test]
