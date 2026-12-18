@@ -1,8 +1,13 @@
 """Check how archived collector output confirms a capture."""
 
+from contextlib import redirect_stderr
+import errno
 from hashlib import sha256
+import io
 import json
+from pathlib import Path
 import sys
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
@@ -15,7 +20,7 @@ sys.path.insert(0, str(CAPTURE))
 from common.deadline import Deadline
 from common.registration import CaptureError
 from confirmation import confirm
-from receiver.receiver import CollectorOutput
+from receiver.receiver import CollectorOutput, Receiver
 from receiver.registration import baseline
 from registry import Project
 
@@ -119,6 +124,92 @@ class ArchiveProofTests(unittest.TestCase):
             output.drain()
         self.assertFalse(source.exists())
         self.assertEqual(self.read_proof()["status"], "pending")
+
+    def spool_chunk(self, output, endpoint, message):
+        [name] = output.assign(endpoint, message)
+        source = output.directory / name
+        raw = json.dumps(message).encode() + b"\n"
+        source.write_bytes(raw)
+        return source, raw
+
+    def test_missing_registration_logs_once_until_background_recovery(self):
+        output = self.collector_output()
+        receiver = SimpleNamespace(output=output, output_error=False)
+        trace = {
+            "resourceSpans": [{
+                "resource": {"attributes": [attribute("capture.route", ROUTE)]},
+                "scopeSpans": [{"spans": [{
+                    "traceId": "12" * 16, "spanId": "34" * 8, "name": "private span name",
+                    "attributes": [attribute("conversation.id", ROOT_THREAD)],
+                    "startTimeUnixNano": str(AT + 10), "endTimeUnixNano": str(AT + 11),
+                }]}],
+            }],
+        }
+        source, raw = self.spool_chunk(output, "/v1/traces", trace)
+        final = self.logs.with_name(source.name)
+        message = (
+            "Capture background publication failed for traces while attempting to publish Collector output "
+            "(look up the execution registration). No matching execution registration file was found."
+        )
+
+        self.assertFalse(self.registration.exists())
+        with redirect_stderr(io.StringIO()) as errors:
+            Receiver.service_actions(receiver)
+            self.assertEqual(errors.getvalue().splitlines(), [message])
+            Receiver.service_actions(receiver)
+            self.assertEqual(errors.getvalue().splitlines(), [message])
+            self.assertEqual(source.read_bytes(), raw)
+            self.assertFalse(final.exists())
+
+            self.register()
+            Receiver.service_actions(receiver)
+            self.assertEqual(errors.getvalue().splitlines(), [message])
+            self.assertFalse(source.exists())
+            self.assertEqual(final.read_bytes(), raw)
+
+            self.registration.unlink()
+            next_source, next_raw = self.spool_chunk(output, "/v1/traces", trace)
+            self.assertNotEqual(next_source, source)
+            Receiver.service_actions(receiver)
+            self.assertEqual(errors.getvalue().splitlines(), [message, message])
+            self.assertEqual(next_source.read_bytes(), next_raw)
+            self.assertFalse(self.logs.with_name(next_source.name).exists())
+
+    def test_pending_archive_rename_error_logs_system_code_and_retries(self):
+        self.register()
+        output = self.collector_output()
+        receiver = SimpleNamespace(output=output, output_error=False)
+        source, raw = self.spool_chunk(
+            output, "/v1/logs", envelope([log_record(ROOT_THREAD, AT + 10, "private log body")]),
+        )
+        final = self.logs.with_name(source.name)
+        pending = final.with_suffix(".pending")
+
+        def fail_rename(source_path, target_path):
+            self.assertEqual((source_path, target_path), (pending, final))
+            self.assertEqual(source_path.read_bytes(), raw)
+            raise OSError(errno.EIO, "private rename failure", "private filename")
+
+        with (patch.object(Path, "replace", autospec=True, side_effect=fail_rename) as rename,
+              redirect_stderr(io.StringIO()) as errors):
+            Receiver.service_actions(receiver)
+
+        rename.assert_called_once_with(pending, final)
+        self.assertEqual(source.read_bytes(), raw)
+        self.assertFalse(pending.exists())
+        self.assertFalse(final.exists())
+        self.assertEqual(errors.getvalue().splitlines(), [
+            "Capture background publication failed for logs while attempting to publish Collector output "
+            f"(rename the pending archive file). System error EIO (errno {errno.EIO}).",
+        ])
+
+        with redirect_stderr(io.StringIO()) as retry_errors:
+            Receiver.service_actions(receiver)
+
+        self.assertEqual(retry_errors.getvalue(), "")
+        self.assertEqual(final.read_bytes(), raw)
+        self.assertFalse(pending.exists())
+        self.assertFalse(source.exists())
 
     def test_native_only_and_wrong_execution_archives_cannot_confirm(self):
         with self.assertRaisesRegex(CaptureError, "open OTLP registration"):

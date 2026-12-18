@@ -1,6 +1,7 @@
 """Project-scoped OTLP/HTTP admission service."""
 
 from collections import Counter
+import errno
 import gzip
 import hmac
 from http.server import BaseHTTPRequestHandler, HTTPServer
@@ -11,6 +12,7 @@ import secrets
 import stat
 import sys
 import time
+from urllib.error import HTTPError, URLError
 
 from common.archive import CHUNK, MAX_RECORD
 from common.control import (
@@ -30,6 +32,34 @@ PORT = 4318
 MAX_REQUEST = 16 * 1024 * 1024
 OUTPUT_KEY = "capture.output"
 OUTPUT_WAIT_SECONDS = 2
+
+
+class CollectorFailure(OSError):
+    """Report a condition that the Receiver identified without copying input text."""
+
+    def __init__(self, diagnosis):
+        super().__init__(diagnosis)
+        self.diagnosis = diagnosis
+
+
+def report_failure(activity, error, operation, signal=None):
+    # The Receiver records these labels at the operation that failed.
+    operation = getattr(error, "_capture_operation", operation)
+    signal = getattr(error, "_capture_signal", signal)
+    context = f" for {signal}" if signal is not None else ""
+    diagnosis = "Cause unknown"
+    if isinstance(error, CollectorFailure):
+        diagnosis = error.diagnosis
+    elif isinstance(error, HTTPError) and type(error.code) is int and 100 <= error.code <= 599:
+        diagnosis = f"Collector returned HTTP {error.code}"
+    else:
+        cause = error.reason if isinstance(error, URLError) else error
+        if isinstance(cause, OSError) and type(cause.errno) is int:
+            name = errno.errorcode.get(cause.errno)
+            code = f"{name} (errno {cause.errno})" if name else f"errno {cause.errno}"
+            diagnosis = f"System error {code}"
+    print(f"Capture {activity} failed{context} while attempting to {operation}. {diagnosis}.",
+          file=sys.stderr, flush=True)
 
 
 class CollectorOutput:
@@ -92,43 +122,63 @@ class CollectorOutput:
             return None
         registration = self.project.registration_path(task, execution)
         if not registration.is_file():
-            raise OSError("The Collector output no longer has a matching registration.")
+            raise CollectorFailure("No matching execution registration file was found")
         return registration.parent / "otel" / source.name
 
     def promote(self, source):
-        raw = self.read(source)
-        target = self.destination(source, raw)
-        if target is None:
-            return False
-        self.project.require_ignored(target)
-        if target.exists():
-            if safe_file(target, single_link=True).read_bytes() != raw:
-                raise OSError("Collector output conflicts with a published archive file.")
-        else:
-            target.parent.mkdir(exist_ok=True)
-            pending = target.with_suffix(".pending")
-            self.project.require_ignored(pending)
-            pending.unlink(missing_ok=True)
-            try:
-                with pending.open("xb") as stream:
-                    stream.write(raw)
-                    stream.flush()
-                    os.fsync(stream.fileno())
-                # Publish a receiver-owned file. The Collector can still have
-                # its original file open when the completed line is readable.
-                pending.replace(target)
-            finally:
+        operation = "read the Collector spool file"
+        try:
+            raw = self.read(source)
+            operation = "look up the execution registration"
+            target = self.destination(source, raw)
+            if target is None:
+                return False
+            operation = "validate the archive destination"
+            self.project.require_ignored(target)
+            if target.exists():
+                operation = "compare with the published archive file"
+                if safe_file(target, single_link=True).read_bytes() != raw:
+                    raise CollectorFailure("Collector output conflicts with the published archive file")
+            else:
+                operation = "create the archive directory"
+                target.parent.mkdir(exist_ok=True)
+                pending = target.with_suffix(".pending")
+                operation = "validate the pending archive path"
+                self.project.require_ignored(pending)
+                operation = "remove the pending archive file"
                 pending.unlink(missing_ok=True)
-        source.unlink(missing_ok=True)
+                try:
+                    operation = "write the pending archive file"
+                    with pending.open("xb") as stream:
+                        stream.write(raw)
+                        stream.flush()
+                        os.fsync(stream.fileno())
+                    # Publish a receiver-owned file. The Collector can still have
+                    # its original file open when the completed line is readable.
+                    operation = "rename the pending archive file"
+                    pending.replace(target)
+                finally:
+                    try:
+                        pending.unlink(missing_ok=True)
+                    except (OSError, ValueError):
+                        operation = "remove the pending archive file"
+                        raise
+            operation = "remove the published Collector spool file"
+            source.unlink(missing_ok=True)
+        except (OSError, KeyError, TypeError, ValueError) as error:
+            error._capture_operation = f"publish Collector output ({operation})"
+            raise
         return True
 
     def drain(self):
         error = None
         for source in self.directory.iterdir():
-            if CHUNK.fullmatch(source.name):
+            match = CHUNK.fullmatch(source.name)
+            if match:
                 try:
                     self.promote(source)
                 except (OSError, ValueError) as failure:
+                    failure._capture_signal = match[1]
                     error = failure
         if error is not None:
             raise error
@@ -140,7 +190,7 @@ class CollectorOutput:
             pending = {source for source in pending if not self.promote(source)}
             if pending:
                 if time.monotonic() >= expires:
-                    raise OSError("Collector did not write a complete admitted record to the archive.")
+                    raise CollectorFailure(f"No complete usable file arrived within {OUTPUT_WAIT_SECONDS} seconds")
                 time.sleep(0.025)
 
 
@@ -160,20 +210,36 @@ class Receiver(HTTPServer):
         super().__init__(("0.0.0.0", PORT), Handler)
 
     def forward(self, endpoint, message):
-        names = list(self.output.assign(endpoint, message))
-        result = query(f"{UPSTREAM}{endpoint}", message, self.token, timeout=1)
-        partial = result.get("partialSuccess") or {}
-        if any(int(value) for key, value in partial.items() if key.startswith("rejected")):
-            raise OSError("Collector rejected part of an admitted request.")
-        self.output.wait_for(names)
+        operation = "prepare admitted records for the Collector"
+        try:
+            names = list(self.output.assign(endpoint, message))
+            operation = "forward admitted records to the Collector"
+            result = query(f"{UPSTREAM}{endpoint}", message, self.token, timeout=1)
+            partial = result.get("partialSuccess") or {}
+            for key, value in partial.items():
+                if key.startswith("rejected") and (rejected := int(value)):
+                    diagnosis = "Collector rejected part of an admitted request"
+                    # Preserve the rejection decision and report only a valid OTLP count.
+                    if (key in ("rejectedLogRecords", "rejectedSpans") and 0 < rejected < 2**63
+                            and (type(value) is int
+                                 or (type(value) is str and value.isascii() and value.isdecimal()))):
+                        diagnosis += f" ({rejected} rejected records)"
+                    raise CollectorFailure(diagnosis)
+            operation = "wait for complete Collector output"
+            self.output.wait_for(names)
+        except (OSError, KeyError, TypeError, ValueError) as error:
+            # Keep the more specific publication operation, when available.
+            if not hasattr(error, "_capture_operation"):
+                error._capture_operation = operation
+            raise
 
     def service_actions(self):
         # Retry complete files left by an interrupted request or archive write.
         try:
             self.output.drain()
-        except (OSError, ValueError):
+        except (OSError, ValueError) as error:
             if not self.output_error:
-                print("Capture processing failed while publishing Collector output.", file=sys.stderr, flush=True)
+                report_failure("background publication", error, "scan the Collector spool")
             self.output_error = True
         else:
             self.output_error = False
@@ -269,22 +335,26 @@ class Handler(BaseHTTPRequestHandler):
         if self.path not in (*SIGNALS, "/v1/metrics"):
             self.reply(404, {"error": "Unknown capture endpoint."})
             return
+        operation = "read the request body"
         try:
             message = self.read_message()
             if self.path == "/v1/metrics":
                 self.server.counts["metrics_requests_discarded"] += 1
             else:
+                operation = "acquire the capture project lock"
                 with self.server.project.lock():
+                    operation = "select records for admission"
                     admitted = self.server.admission.filter(
                         self.path, message, resolve_common=self.server.project.checkouts(),
                         diagnostic=self.server.diagnostic(self.headers),
                     )
                     if admitted:
                         self.server.forward(self.path, admitted)
+                    operation = "release the capture project lock"
         except (CaptureError, UnicodeError, TimeoutError, json.JSONDecodeError) as error:
             self.reply(400, {"error": str(error)})
-        except (OSError, KeyError, TypeError, ValueError):
-            print("Capture processing failed while admitting or exporting records.", file=sys.stderr, flush=True)
+        except (OSError, KeyError, TypeError, ValueError) as error:
+            report_failure("request", error, operation, self.path)
             self.server.counts["failed_requests"] += 1
             self.reply(503, {"error": "Could not process or export the capture request."})
         else:

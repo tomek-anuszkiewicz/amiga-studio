@@ -1,6 +1,6 @@
 """Exercise startup and registration across the host commands and the receiver."""
 
-from contextlib import redirect_stdout
+from contextlib import redirect_stderr, redirect_stdout
 from datetime import UTC, datetime
 from http.client import HTTPConnection
 import io
@@ -624,6 +624,39 @@ class RegistrationControlTests(RegistrationFixture, unittest.TestCase):
         with self.assertRaisesRegex(CaptureError, "supports HTTP control"):
             self.cli("stop", legacy_installed=True)
         self.exec.assert_not_called()
+
+    def test_missing_collector_output_logs_the_wait_timeout(self):
+        self.receiver()
+        self.cli("start", at=START)
+        before = self.receiver_status()["counts"].get("failed_requests", 0)
+        record = log_record(ROOT_THREAD, AT + 9000, "private log body")
+        client_token = self.service.settings["client_token"]
+        collector_reply = {"partialSuccess": {"rejectedLogRecords": "0", "errorMessage": "private Collector reply"}}
+
+        with (patch("receiver.receiver.query", return_value=collector_reply) as forward,
+              patch("receiver.receiver.time") as clock,
+              redirect_stderr(io.StringIO()) as errors):
+            clock.monotonic.side_effect = [0, 1.975, 2]
+            status_code, reply = self.post("/v1/logs", json.dumps(envelope([record])).encode(), {
+                "X-Amiga-Codex-Capture": client_token,
+            })
+
+        forward.assert_called_once()
+        (url, forwarded, token), options = forward.call_args
+        self.assertEqual((url, token, options),
+                         ("http://collector:4318/v1/logs", self.service.settings["token"], {"timeout": 1}))
+        [group] = forwarded["resourceLogs"]
+        [scope] = group["scopeLogs"]
+        self.assertEqual(scope["logRecords"], [record])
+        self.assertIn(attribute("capture.route", "fixture/a"), group["resource"]["attributes"])
+        self.assertEqual(clock.monotonic.call_count, 3)
+        clock.sleep.assert_called_once_with(0.025)
+        self.assertEqual((status_code, reply), (503, {"error": "Could not process or export the capture request."}))
+        self.assertEqual(self.receiver_status()["counts"]["failed_requests"], before + 1)
+        self.assertEqual(errors.getvalue().splitlines(), [
+            "Capture request failed for /v1/logs while attempting to wait for complete Collector output. "
+            "No complete usable file arrived within 2 seconds.",
+        ])
 
     def test_admission_watermark_and_closed_range_keep_archive_routes_independent(self):
         self.receiver()

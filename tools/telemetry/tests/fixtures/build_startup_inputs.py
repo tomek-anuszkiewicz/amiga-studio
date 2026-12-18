@@ -20,7 +20,7 @@ def proof(case, tree):
     tree.directory(f"{SERVICE.removeprefix('sessions/')}/receiver")
     if case in ("archive_truncation", "native_only", "stale_or_ineligible"):
         tree.file(PROOF + "/otel/logs.jsonl", log_line(ROOT_THREAD, AT + 10))
-    if case in ("new_collector", "spool_recovery"):
+    if case in ("missing_registration", "new_collector", "pending_archive_rename", "spool_recovery"):
         tree.directory(f"{SERVICE.removeprefix('sessions/')}/collector/spool")
     if case in ("native_only", "trace_proof"):
         tree.record(PROOF + "/registration.json", {
@@ -100,7 +100,8 @@ def range_registration(tree, execution, start=START, end=None, **fields):
 
 
 PROOF_CASES = (
-    "archive_truncation", "native_only", "new_collector", "spool_recovery", "stale_or_ineligible", "trace_proof",
+    "archive_truncation", "missing_registration", "native_only", "new_collector", "pending_archive_rename",
+    "spool_recovery", "stale_or_ineligible", "trace_proof",
 )
 UNPROVISIONED = (
     "host_entry_points", "legacy_configuration_or_credential", "missing_ignore_rule", "native_receiver_state",
@@ -126,6 +127,7 @@ CONTROL_ROLLOUTS = {
     "invalid_credentials_identity": (ROOT_THREAD,),
     "live_index_keeps": (ROOT_THREAD, CONTINUATION),
     "live_start_and_confirmation": (ROOT_THREAD,),
+    "missing_collector_output": (ROOT_THREAD,),
     "pre_rest": (),
     "provision_reuses": (),
     "receiver_rejects_retired": (OTHER_THREAD, CONTINUATION),
