@@ -3,6 +3,7 @@
 use crate::presets;
 use crate::storage_banks::{self, StorageBank};
 use crate::{BankKind, BusResult};
+use config::address_map::BANK_INDEX_SHIFT;
 use config::cpu_bus::MASK_PHYSICAL_ADDRESS;
 use config::{A500Config, ChipRamSize, FastRamSize, SlowRamSize};
 use serde::{Deserialize, Serialize};
@@ -214,23 +215,27 @@ impl MemoryState {
 
     /// Reads an 8-bit byte from the 24-bit physical address space, delegating directly to the bank handler.
     pub fn read_byte(&mut self, addr: u32) -> BusResult<u8> {
-        (self.bank_handler(((addr >> 16) & 0xFF) as usize).read_byte)(self, addr)
+        let bank = ((addr & MASK_PHYSICAL_ADDRESS) >> BANK_INDEX_SHIFT) as usize;
+        (self.bank_handler(bank).read_byte)(self, addr)
     }
 
     /// Reads a 16-bit Big-Endian word from the 24-bit physical address space, delegating directly to the bank handler.
     pub fn read_word(&mut self, addr: u32) -> BusResult<u16> {
-        (self.bank_handler(((addr >> 16) & 0xFF) as usize).read_word)(self, addr)
+        let bank = ((addr & MASK_PHYSICAL_ADDRESS) >> BANK_INDEX_SHIFT) as usize;
+        (self.bank_handler(bank).read_word)(self, addr)
     }
 
     /// Writes an 8-bit byte to the 24-bit physical address space, delegating directly to the bank handler.
     pub fn write_byte(&mut self, addr: u32, val: u8) -> BusResult<()> {
-        let write_fn = self.bank_handler(((addr >> 16) & 0xFF) as usize).write_byte;
+        let bank = ((addr & MASK_PHYSICAL_ADDRESS) >> BANK_INDEX_SHIFT) as usize;
+        let write_fn = self.bank_handler(bank).write_byte;
         write_fn(self, addr, val)
     }
 
     /// Writes a 16-bit Big-Endian word to the 24-bit physical address space, delegating directly to the bank handler.
     pub fn write_word(&mut self, addr: u32, val: u16) -> BusResult<()> {
-        let write_fn = self.bank_handler(((addr >> 16) & 0xFF) as usize).write_word;
+        let bank = ((addr & MASK_PHYSICAL_ADDRESS) >> BANK_INDEX_SHIFT) as usize;
+        let write_fn = self.bank_handler(bank).write_word;
         write_fn(self, addr, val)
     }
 
@@ -262,31 +267,27 @@ impl MemoryState {
 
     /// Side-effect-free byte read for debugger inspection and test result assertions
     pub fn read_byte_debug(&self, addr: u32) -> u8 {
-        (self
-            .bank_handler(((addr >> 16) & 0xFF) as usize)
-            .read_byte_debug)(self, addr)
+        let bank = ((addr & MASK_PHYSICAL_ADDRESS) >> BANK_INDEX_SHIFT) as usize;
+        (self.bank_handler(bank).read_byte_debug)(self, addr)
     }
 
     /// Side-effect-free word read for disassemblers, debugger inspection, and test result assertions
     pub fn read_word_debug(&self, addr: u32) -> u16 {
-        (self
-            .bank_handler(((addr >> 16) & 0xFF) as usize)
-            .read_word_debug)(self, addr)
+        let bank = ((addr & MASK_PHYSICAL_ADDRESS) >> BANK_INDEX_SHIFT) as usize;
+        (self.bank_handler(bank).read_word_debug)(self, addr)
     }
 
     /// Side-effect-free byte write for debugger modification
     pub fn write_byte_debug(&mut self, addr: u32, val: u8) {
-        let write_fn = self
-            .bank_handler(((addr >> 16) & 0xFF) as usize)
-            .write_byte_debug;
+        let bank = ((addr & MASK_PHYSICAL_ADDRESS) >> BANK_INDEX_SHIFT) as usize;
+        let write_fn = self.bank_handler(bank).write_byte_debug;
         write_fn(self, addr, val);
     }
 
     /// Side-effect-free word write for debugger modification
     pub fn write_word_debug(&mut self, addr: u32, val: u16) {
-        let write_fn = self
-            .bank_handler(((addr >> 16) & 0xFF) as usize)
-            .write_word_debug;
+        let bank = ((addr & MASK_PHYSICAL_ADDRESS) >> BANK_INDEX_SHIFT) as usize;
+        let write_fn = self.bank_handler(bank).write_word_debug;
         write_fn(self, addr, val);
     }
 

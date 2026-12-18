@@ -1,6 +1,8 @@
 //! Shared motherboard bank bounds for the supported A500 Old Gary map.
 
 pub const MEMORY_BANK_COUNT: usize = 256;
+/// Number of low address bits that select a byte within a 64 KiB bank.
+pub const BANK_INDEX_SHIFT: u32 = 16;
 pub const CHIP_BANK_FIRST: u8 = 0x00;
 pub const CHIP_BANK_LAST: u8 = 0x07;
 pub const FAST_BANK_FIRST: u8 = 0x20;

@@ -2,7 +2,7 @@
 
 use crate::BusResult;
 use crate::MachineBus;
-use config::address_map::{CIA_BANK_FIRST, CIA_BANK_LAST};
+use config::address_map::{BANK_INDEX_SHIFT, CIA_BANK_FIRST, CIA_BANK_LAST};
 use config::{cia_reg, OPEN_BUS_BYTE};
 
 /// Full canonical identities for the two independently selected receivers.
@@ -19,7 +19,7 @@ impl CiaSelection {
     const REGISTER_UNCONNECTED: u32 = 0x0B00;
 
     fn decode(addr: u32) -> Self {
-        let bank = (addr >> 16) as u8;
+        let bank = (addr >> BANK_INDEX_SHIFT) as u8;
         let register = addr & Self::MASK_REGISTER;
         if !(CIA_BANK_FIRST..=CIA_BANK_LAST).contains(&bank)
             || register == Self::REGISTER_UNCONNECTED

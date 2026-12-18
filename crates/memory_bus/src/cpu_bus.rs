@@ -3,6 +3,7 @@
 #[cfg(feature = "cpu-test-support")]
 use crate::test_support::{RecordingBus, TestMemoryBus};
 use crate::{MachineBus, MemoryState, MASK_PHYSICAL_ADDRESS};
+use config::address_map::BANK_INDEX_SHIFT;
 
 #[cfg(feature = "cpu-test-support")]
 #[path = "../test_support/traced_bus.rs"]
@@ -85,7 +86,6 @@ impl<'a> CpuBus<'a> {
         }
     }
 
-    #[inline]
     pub fn read_byte(&mut self, address: u32) -> BusResult<u8> {
         match &mut self.target {
             Target::Machine(bus) => bus.read_byte(address),
@@ -99,7 +99,6 @@ impl<'a> CpuBus<'a> {
         }
     }
 
-    #[inline]
     pub fn read_word(&mut self, address: u32) -> BusResult<u16> {
         match &mut self.target {
             Target::Machine(bus) => bus.read_word(address),
@@ -113,7 +112,6 @@ impl<'a> CpuBus<'a> {
         }
     }
 
-    #[inline]
     pub fn write_byte(&mut self, address: u32, value: u8) -> BusResult<()> {
         match &mut self.target {
             Target::Machine(bus) => bus.write_byte(address, value),
@@ -127,7 +125,6 @@ impl<'a> CpuBus<'a> {
         }
     }
 
-    #[inline]
     pub fn write_word(&mut self, address: u32, value: u16) -> BusResult<()> {
         match &mut self.target {
             Target::Machine(bus) => bus.write_word(address, value),
@@ -141,7 +138,6 @@ impl<'a> CpuBus<'a> {
         }
     }
 
-    #[inline]
     pub fn write_tas_byte(&mut self, address: u32, value: u8) -> BusResult<()> {
         match &mut self.target {
             Target::Machine(bus) => bus.write_tas_byte(address, value),
@@ -155,7 +151,6 @@ impl<'a> CpuBus<'a> {
         }
     }
 
-    #[inline]
     pub fn read_word_untimed(&self, address: u32) -> u16 {
         match &self.target {
             Target::Machine(bus) => bus.read_word_debug(address),
@@ -173,38 +168,40 @@ impl<'a> CpuBus<'a> {
 impl MachineBus {
     fn read_byte(&mut self, address: u32) -> BusResult<u8> {
         let address = address & MASK_PHYSICAL_ADDRESS;
-        let (result, shared_wait) = (self.banks[(address >> 16) as usize].read_byte)(self, address);
+        let bank = (address >> BANK_INDEX_SHIFT) as usize;
+        let (result, shared_wait) = (self.banks[bank].read_byte)(self, address);
         self.agnus.dma.receive_cpu_bus_wait(shared_wait);
         result
     }
 
     fn read_word(&mut self, address: u32) -> BusResult<u16> {
         let address = address & MASK_PHYSICAL_ADDRESS;
-        let (result, shared_wait) = (self.banks[(address >> 16) as usize].read_word)(self, address);
+        let bank = (address >> BANK_INDEX_SHIFT) as usize;
+        let (result, shared_wait) = (self.banks[bank].read_word)(self, address);
         self.agnus.dma.receive_cpu_bus_wait(shared_wait);
         result
     }
 
     fn write_byte(&mut self, address: u32, value: u8) -> BusResult<()> {
         let address = address & MASK_PHYSICAL_ADDRESS;
-        let (result, shared_wait) =
-            (self.banks[(address >> 16) as usize].write_byte)(self, address, value);
+        let bank = (address >> BANK_INDEX_SHIFT) as usize;
+        let (result, shared_wait) = (self.banks[bank].write_byte)(self, address, value);
         self.agnus.dma.receive_cpu_bus_wait(shared_wait);
         result
     }
 
     fn write_tas_byte(&mut self, address: u32, value: u8) -> BusResult<()> {
         let address = address & MASK_PHYSICAL_ADDRESS;
-        let (result, shared_wait) =
-            (self.banks[(address >> 16) as usize].write_tas_byte)(self, address, value);
+        let bank = (address >> BANK_INDEX_SHIFT) as usize;
+        let (result, shared_wait) = (self.banks[bank].write_tas_byte)(self, address, value);
         self.agnus.dma.receive_cpu_bus_wait(shared_wait);
         result
     }
 
     fn write_word(&mut self, address: u32, value: u16) -> BusResult<()> {
         let address = address & MASK_PHYSICAL_ADDRESS;
-        let (result, shared_wait) =
-            (self.banks[(address >> 16) as usize].write_word)(self, address, value);
+        let bank = (address >> BANK_INDEX_SHIFT) as usize;
+        let (result, shared_wait) = (self.banks[bank].write_word)(self, address, value);
         self.agnus.dma.receive_cpu_bus_wait(shared_wait);
         result
     }

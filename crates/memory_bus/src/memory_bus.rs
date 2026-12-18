@@ -3,6 +3,7 @@
 use agnus::Agnus;
 use banks::MemoryBanks;
 use cia::Cia;
+use config::address_map::BANK_INDEX_SHIFT;
 use denise::Denise;
 use paula::Paula;
 
@@ -216,6 +217,7 @@ impl MachineBus {
     /// Inspects the live board without advancing time or applying read effects.
     pub fn read_word_debug(&self, address: u32) -> u16 {
         let address = address & MASK_PHYSICAL_ADDRESS;
-        (self.banks[(address >> 16) as usize].read_word_debug)(self, address)
+        let bank = (address >> BANK_INDEX_SHIFT) as usize;
+        (self.banks[bank].read_word_debug)(self, address)
     }
 }

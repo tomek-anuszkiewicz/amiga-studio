@@ -53,7 +53,6 @@ impl<'a> ChipRamBus<'a> {
     }
 
     /// Reports whether Agnus grants a word in the current CCK.
-    #[inline]
     pub fn report_dma_grant(&mut self, granted: bool) {
         #[cfg(not(feature = "final"))]
         {
@@ -63,7 +62,6 @@ impl<'a> ChipRamBus<'a> {
         let _ = granted;
     }
 
-    #[inline]
     pub fn read_chip_word(&mut self, address: u32) -> u16 {
         #[cfg(not(feature = "final"))]
         self.admit_word("read", address);
@@ -76,7 +74,6 @@ impl<'a> ChipRamBus<'a> {
         word
     }
 
-    #[inline]
     pub fn write_chip_word(&mut self, address: u32, word: u16) {
         #[cfg(not(feature = "final"))]
         self.admit_word("write", address);
@@ -92,7 +89,6 @@ impl<'a> ChipRamBus<'a> {
     }
 
     #[cfg(not(feature = "final"))]
-    #[inline]
     fn admit_word(&mut self, operation: &str, address: u32) {
         if !self.granted {
             crate::fatal_emulation_error(format_args!(
