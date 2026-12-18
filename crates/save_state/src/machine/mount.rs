@@ -51,7 +51,6 @@ pub fn mount_prepared(
             Ok(())
         };
     }
-    machine.floppy.finish_floppy_recording(index);
     let mut drive = machine.floppy.drive_mut(index);
     if let Some(disk) = disk {
         drive.insert_disk(disk.medium);

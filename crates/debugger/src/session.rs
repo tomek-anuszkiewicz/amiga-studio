@@ -2,7 +2,7 @@
 
 use config::A500Config;
 use machine_loop::memory_bus::MemoryState;
-use machine_loop::{floppy::MagneticRecordings, A500Machine, A500State};
+use machine_loop::{floppy::ChangedTrack, A500Machine, A500State};
 use save_state::MediaSources;
 
 use crate::studio::{Studio, StudioControl};
@@ -59,8 +59,8 @@ impl DebuggerSession {
         self.control().reset_tracking(false);
     }
 
-    pub fn take_floppy_recordings(&mut self) -> MagneticRecordings {
-        self.machine.floppy.take_floppy_recordings()
+    pub fn collect_changed_tracks(&mut self, fill: impl FnMut(ChangedTrack<'_>)) {
+        self.machine.floppy.collect_changed_tracks(fill);
     }
 
     /// Direct reference to the machine's physical memory

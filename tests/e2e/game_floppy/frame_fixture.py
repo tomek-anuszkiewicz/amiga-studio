@@ -164,8 +164,8 @@ def check_handoff(evidence, generation):
         assert boundary["generation"] == generation, boundary
         assert boundary["running"] and boundary["game"] and not boundary["interlaced"], boundary
         assert not boundary["gate_open"], boundary
-    assert previous["live_gates"] in (None, 0) and not previous["pending"], previous
-    assert target["live_gates"] == 2 and target["pending"], target
+    assert previous["pending_tracks"] in (None, 0) and not previous["pending"], previous
+    assert target["pending_tracks"] == 2 and target["pending"], target
     gates, tracks, events = evidence["gates"], evidence["ready"], evidence["enqueued"]
     assert [(gate["drive"], gate["surface"]) for gate in gates] == [(0, 0), (1, 0)], gates
     assert len(tracks) == len(events) == len(DISK_IDS), evidence

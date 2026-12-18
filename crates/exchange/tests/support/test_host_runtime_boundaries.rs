@@ -1,15 +1,16 @@
 //! Synchronized worker boundaries for restore, storage and startup failure.
 #![allow(clippy::unwrap_used, clippy::panic)]
 use super::{
-    FrontendEvent, HostCommand, HostEvent, HostReply, MachineOwner, WorkerLoop, HOST_QUEUE_CAPACITY,
+    FrontendEvent, HostCommand, HostEvent, HostReply, MachineOwner, WorkerLoop, WorkerPorts,
+    HOST_QUEUE_CAPACITY,
 };
 use crate::commands::{
     CompletedTrack, DiskWriteFinished, HostObservation, HostValue, MediaPrepared, MediaReadKind,
-    RestoreMedia, ViewMode,
+    RestoreMedia, StorageFailure, ViewMode,
 };
 use crate::host_runtime::{queues, start, EventReceiver, HostRuntimeError, Startup, Wake};
 use crate::machine_config::DeviceKind;
-use crate::media::DiskBindingId;
+use crate::media::{DiskBindingId, PreparedDisk, PreparedTrack};
 use crate::shared::queues::take_matching;
 use crate::test_support::binary_fixture::LoadBinaryFixture;
 use std::time::Duration;
@@ -327,6 +328,403 @@ fn acknowledge(track: &CompletedTrack) -> HostCommand {
     })
 }
 
+fn take_mailbox_tracks(ports: &WorkerPorts) -> Vec<CompletedTrack> {
+    let mut boxes = ports.events.0.mailboxes.lock().unwrap();
+    take_matching(&mut boxes.events, |event| {
+        matches!(event, HostEvent::Frontend(FrontendEvent::CompletedTrack(_)))
+    })
+    .into_iter()
+    .filter_map(|event| match event {
+        HostEvent::Frontend(FrontendEvent::CompletedTrack(track)) => Some(track),
+        _ => None,
+    })
+    .collect()
+}
+
+fn change_surfaces_a_b_a(owner: &mut MachineOwner) {
+    let other_tracks = owner.pending_recording_tracks();
+    owner.index_before_recording(0);
+    // Both sides share the same spindle phase across the switches.
+    owner.record_fixture_pulse(0, 0, 1..=12, 11);
+    assert_eq!(owner.pending_recording_tracks(), other_tracks + 1);
+    owner.close_fixture_gate(0, 1);
+    owner.record_fixture_pulse(0, 1, 14..=18, 16);
+    assert_eq!(owner.pending_recording_tracks(), other_tracks + 2);
+    owner.close_fixture_gate(0, 0);
+    owner.record_fixture_pulse(0, 0, 20..=24, 23);
+    assert_eq!(owner.pending_recording_tracks(), other_tracks + 2);
+}
+
+fn assert_ordered_fixture_track(
+    track: &CompletedTrack,
+    mount_id: u64,
+    sequence: u64,
+    surface: usize,
+    exceptions: &[u32],
+) {
+    assert_eq!(track.mount_id(), mount_id);
+    assert_eq!(track.binding(), Some(DiskBindingId(1)));
+    assert_eq!(track.sequence(), sequence);
+    assert_eq!(
+        (track.disk_id(), track.name()),
+        ("source-id", "original.adf")
+    );
+    assert_eq!((track.drive(), track.surface()), (0, surface));
+    assert_eq!(
+        track.clock_hz(),
+        config::VideoStandard::Pal.color_clock_hz()
+    );
+    assert_eq!(track.turn_cck(), PAL_TURN_CCKS);
+    assert_eq!(track.bit_count(), PAL_SECTOR_CELLS);
+    let mut expected = vec![0; PAL_SECTOR_CELLS.div_ceil(8) as usize];
+    if surface == 0 {
+        // The original pulse at bit 0 was erased; INDEX and its neighbor remain.
+        for bit in [PAL_SECTOR_CELLS - 8, PAL_SECTOR_CELLS - 1] {
+            expected[(bit / 8) as usize] |= 0x80 >> (bit % 8);
+        }
+    }
+    assert_eq!(track.packed_bits(), expected);
+    assert_eq!(track.exceptional_positions(), exceptions);
+}
+
+#[test]
+fn field_end_enqueues_the_latest_complete_versions_of_both_changed_surfaces() {
+    let mut owner = color_owner(0xff00_0000, 7);
+    owner.mount_ordered_recording_fixture();
+    change_surfaces_a_b_a(&mut owner);
+    owner.close_fixture_gate(0, 0);
+    let mut worker = WorkerLoop::new(owner);
+    let (mut front, ends) = queues(Wake::new(|_| {}));
+    let ports = &ends.ports;
+    let initial = worker.owner.status();
+    front
+        .commands
+        .try_send(initial.request(1, HostCommand::Run))
+        .unwrap();
+    worker.tick(ports, 0.0, || 0.0);
+    assert_eq!(worker.owner.status().field_number, initial.field_number);
+    assert!(take_mailbox_tracks(ports).is_empty());
+    assert_eq!(worker.owner.pending_recording_tracks(), 2);
+    let mounts = take_matching(
+        &mut ports.events.0.mailboxes.lock().unwrap().events,
+        |event| matches!(event, HostEvent::Frontend(FrontendEvent::MountAccepted(_))),
+    );
+    let [HostEvent::Frontend(FrontendEvent::MountAccepted(mount))] = mounts.as_slice() else {
+        panic!("Expected one accepted mount");
+    };
+    assert_eq!(
+        (mount.drive, mount.disk_id.as_str(), mount.binding),
+        (0, "source-id", DiskBindingId(1))
+    );
+
+    let save_id = 2;
+    front
+        .commands
+        .try_send(initial.request(save_id, HostCommand::SaveSnapshot))
+        .unwrap();
+    worker.tick(ports, 0.001, || 0.0);
+    assert_eq!(worker.owner.status().field_number, initial.field_number);
+    assert_eq!(
+        worker.pending_request.as_ref().map(|request| request.id),
+        Some(save_id)
+    );
+    assert!(take_mailbox_tracks(ports).is_empty());
+    let mut tick = 1;
+    let mut advance = |worker: &mut WorkerLoop| {
+        tick += 1;
+        worker.tick(ports, f64::from(tick) * 0.001, || 0.0);
+    };
+    for _ in 0..250 {
+        advance(&mut worker);
+        if worker.owner.status().field_number != initial.field_number {
+            break;
+        }
+        assert!(take_mailbox_tracks(ports).is_empty());
+    }
+    assert_eq!(worker.owner.status().field_number, initial.field_number + 1);
+    assert_eq!(worker.owner.pending_recording_tracks(), 0);
+    let tracks = take_mailbox_tracks(ports);
+    let [a, b] = tracks.as_slice() else {
+        panic!("Expected exactly two latest tracks in the mailbox");
+    };
+    assert_ordered_fixture_track(a, mount.mount_id, 1, 0, &[11, 23]);
+    assert_ordered_fixture_track(b, mount.mount_id, 2, 1, &[16]);
+    assert_eq!(
+        worker.pending_request.as_ref().map(|request| request.id),
+        Some(save_id)
+    );
+
+    for _ in 0..250 {
+        advance(&mut worker);
+        assert!(take_mailbox_tracks(ports).is_empty());
+        if worker.owner.status().field_number > initial.field_number + 1 {
+            break;
+        }
+    }
+    assert_eq!(worker.owner.status().field_number, initial.field_number + 2);
+    assert_eq!(
+        worker.pending_request.as_ref().map(|request| request.id),
+        Some(save_id)
+    );
+    let live_before = worker.owner.live_recording_impulses(0);
+    worker.owner.index_before_recording(0);
+    worker.owner.record_fixture_pulse(0, 0, 1..=12, 10);
+    worker.owner.close_fixture_gate(0, 0);
+    assert_ne!(worker.owner.live_recording_impulses(0), live_before);
+    assert_ordered_fixture_track(a, mount.mount_id, 1, 0, &[11, 23]);
+    assert_ordered_fixture_track(b, mount.mount_id, 2, 1, &[16]);
+}
+
+#[test]
+fn pause_collects_an_eligible_surface_and_leaves_the_reopened_surface_pending() {
+    let mut owner = color_owner(0xff00_0000, 7);
+    owner.mount_ordered_recording_fixture();
+    change_surfaces_a_b_a(&mut owner);
+    let mut worker = WorkerLoop::new(owner);
+    let (mut front, ends) = queues(Wake::new(|_| {}));
+    let ports = &ends.ports;
+    let initial = worker.owner.status();
+    assert!(!initial.running && worker.owner.recording_gate_open());
+    front
+        .commands
+        .try_send(initial.request(1, HostCommand::Pause))
+        .unwrap();
+    worker.tick(ports, 0.0, || 0.0);
+    let [b] = take_mailbox_tracks(ports).try_into().unwrap();
+    assert_ordered_fixture_track(&b, 1, 1, 1, &[16]);
+    assert_eq!(worker.owner.pending_recording_tracks(), 1);
+    assert!(worker.owner.recording_gate_open());
+    assert_eq!(worker.owner.status().cck, initial.cck);
+    assert_eq!(worker.owner.status().publication, initial.publication);
+    front
+        .commands
+        .try_send(initial.request(2, HostCommand::Pause))
+        .unwrap();
+    worker.tick(ports, 0.001, || 0.0);
+    assert_eq!(worker.owner.pending_recording_tracks(), 1);
+    assert!(take_mailbox_tracks(ports).is_empty());
+    worker.owner.record_fixture_pulse(0, 0, 25..=28, 27);
+    worker.owner.close_fixture_gate(0, 0);
+    front
+        .commands
+        .try_send(initial.request(3, HostCommand::Pause))
+        .unwrap();
+    worker.tick(ports, 0.002, || 0.0);
+    let [a] = take_mailbox_tracks(ports).try_into().unwrap();
+    assert_ordered_fixture_track(&a, b.mount_id(), 2, 0, &[11, 23, 27]);
+    assert_eq!(worker.owner.pending_recording_tracks(), 0);
+    assert_eq!(worker.owner.status().cck, initial.cck);
+    worker.tick(ports, 0.003, || 0.0);
+    assert!(take_mailbox_tracks(ports).is_empty());
+}
+
+fn replace_recording_disk(replace: bool) -> HostCommand {
+    HostCommand::MountDisk {
+        drive: 0,
+        prepared: replace.then(|| {
+            let mut tracks = vec![PreparedTrack::Empty; machine_loop::floppy::TRACKS_PER_DISK];
+            tracks[0] = PreparedTrack::Raw {
+                bit_count: 7,
+                packed_bits: vec![0x80],
+            };
+            PreparedDisk { tracks, name: None }
+        }),
+        disk_id: replace.then(|| "replacement-id".into()),
+        name: None,
+        file: None,
+        read_only: true,
+    }
+}
+
+fn assert_replacement(owner: &MachineOwner, inserted: bool) {
+    let drive = &owner.status().drives[0];
+    assert_eq!(drive.inserted, inserted);
+    assert!(drive.read_only && !drive.write_access && !drive.write_failed);
+    if inserted {
+        assert_eq!(
+            owner.live_recording_impulses(0),
+            [PAL_TURN_CCKS.div_ceil(7)]
+        );
+    }
+}
+
+#[test]
+fn removing_a_mount_discards_its_live_changes_without_forcing_other_work_out() {
+    for replace in [false, true] {
+        let mut owner = color_owner(0xff00_0000, 7);
+        owner.mount_ordered_recording_fixture();
+        owner.mount_ordered_recording_drive(1);
+        owner.index_before_recording(0);
+        owner.record_fixture_pulse(0, 0, 1..=12, 9);
+        owner.close_fixture_gate(0, 0);
+        owner.collect_fixture_tracks();
+        owner.index_before_recording(1);
+        owner.record_fixture_pulse(1, 0, 1..=12, 11);
+        owner.close_fixture_gate(1, 0);
+        owner.collect_fixture_tracks();
+        owner.close_fixture_gate(1, 1);
+        owner.record_fixture_pulse(1, 1, 15..=18, 16);
+        owner.close_fixture_gate(1, 1);
+        change_surfaces_a_b_a(&mut owner);
+        assert_eq!(owner.pending_recording_tracks(), 3);
+        assert!(owner.recording_gate_open());
+        let [outgoing, control] = owner.ready_fixture_tracks() else {
+            panic!("Expected one ready track from each mount");
+        };
+        assert_ordered_fixture_track(outgoing, 1, 1, 0, &[9]);
+        assert_eq!(control.drive(), 1);
+
+        let mut worker = WorkerLoop::new(owner);
+        let (mut front, ends) = queues(Wake::new(|_| {}));
+        let ports = &ends.ports;
+        let initial = worker.owner.status();
+        front
+            .commands
+            .try_send(initial.request(1, replace_recording_disk(replace)))
+            .unwrap();
+        worker.tick(ports, 0.0, || 0.0);
+        assert_replacement(&worker.owner, replace);
+        assert_eq!(worker.owner.pending_recording_tracks(), 1);
+        let [first] = take_mailbox_tracks(ports).try_into().unwrap();
+        assert_eq!(
+            (
+                first.disk_id(),
+                first.binding(),
+                first.drive(),
+                first.surface(),
+                first.sequence()
+            ),
+            ("control-id", Some(DiskBindingId(2)), 1, 0, 1)
+        );
+        assert_eq!(first.exceptional_positions(), [11]);
+
+        front
+            .commands
+            .try_send(initial.request(0, acknowledge(&first)))
+            .unwrap();
+        front
+            .commands
+            .try_send(initial.request(2, HostCommand::Pause))
+            .unwrap();
+        worker.tick(ports, 0.001, || 0.0);
+        assert_eq!(worker.owner.pending_recording_tracks(), 0);
+        let [second] = take_mailbox_tracks(ports).try_into().unwrap();
+        assert_eq!(first.mount_id(), second.mount_id());
+        assert_eq!(
+            (
+                second.disk_id(),
+                second.binding(),
+                second.drive(),
+                second.surface(),
+                second.sequence()
+            ),
+            ("control-id", Some(DiskBindingId(2)), 1, 1, 2)
+        );
+        assert_eq!(second.exceptional_positions(), [16]);
+        front
+            .commands
+            .try_send(initial.request(0, acknowledge(&second)))
+            .unwrap();
+        front
+            .commands
+            .try_send(initial.request(3, HostCommand::Shutdown))
+            .unwrap();
+        worker.tick(ports, 0.002, || 0.0);
+        assert!(worker.owner.status().shutdown);
+        assert!(take_mailbox_tracks(ports).is_empty());
+    }
+}
+
+#[test]
+fn removing_a_mount_keeps_its_enqueued_prefix_and_discards_its_worker_suffix() {
+    for replace in [false, true] {
+        let mut owner = color_owner(0xff00_0000, 7);
+        owner.mount_ordered_recording_fixture();
+        owner.index_before_recording(0);
+        owner.record_fixture_pulse(0, 0, 1..=12, 11);
+        owner.close_fixture_gate(0, 0);
+        owner.collect_fixture_tracks();
+        let mut worker = WorkerLoop::new(owner);
+        let (mut front, ends) = queues(Wake::new(|_| {}));
+        let ports = &ends.ports;
+        let initial = worker.owner.status();
+        worker.tick(ports, 0.0, || 0.0);
+        {
+            let boxes = ports.events.0.mailboxes.lock().unwrap();
+            let [track] = boxes
+                .events
+                .iter()
+                .filter_map(|event| match event {
+                    HostEvent::Frontend(FrontendEvent::CompletedTrack(track)) => Some(track),
+                    _ => None,
+                })
+                .collect::<Vec<_>>()
+                .try_into()
+                .unwrap();
+            assert_ordered_fixture_track(track, 1, 1, 0, &[11]);
+        }
+
+        worker.owner.record_fixture_pulse(0, 0, 14..=24, 23);
+        worker.owner.close_fixture_gate(0, 0);
+        worker.owner.collect_fixture_tracks();
+        let [second] = worker.owner.ready_fixture_tracks() else {
+            panic!("Expected sequence 2 to remain inside the worker");
+        };
+        assert_ordered_fixture_track(second, 1, 2, 0, &[11, 23]);
+        front
+            .commands
+            .try_send(initial.request(1, replace_recording_disk(replace)))
+            .unwrap();
+        worker.tick(ports, 0.001, || 0.0);
+        assert_replacement(&worker.owner, replace);
+        let [first] = take_mailbox_tracks(ports).try_into().unwrap();
+        assert_ordered_fixture_track(&first, 1, 1, 0, &[11]);
+
+        front
+            .commands
+            .try_send(initial.request(2, HostCommand::Shutdown))
+            .unwrap();
+        worker.tick(ports, 0.002, || 0.0);
+        assert_eq!(
+            worker.pending_request.as_ref().map(|request| request.id),
+            Some(2)
+        );
+        assert!(!worker.owner.status().shutdown);
+        assert!(take_mailbox_tracks(ports).is_empty());
+        let stale = DiskWriteFinished {
+            mount_id: first.mount_id(),
+            binding: first.binding(),
+            drive: first.drive(),
+            sequence: first.sequence(),
+            writable: Some(false),
+            result: Err(StorageFailure::unpublished(
+                "Write disk recording",
+                "The original disk mount is no longer authorized",
+            )),
+        };
+        front
+            .commands
+            .try_send(initial.request(0, HostCommand::DiskWriteFinished(stale)))
+            .unwrap();
+        worker.tick(ports, 0.003, || 0.0);
+        assert!(worker.owner.status().shutdown);
+        assert!(take_mailbox_tracks(ports).is_empty());
+        assert_replacement(&worker.owner, replace);
+        let failures = take_matching(
+            &mut ports.events.0.mailboxes.lock().unwrap().events,
+            |event| matches!(event, HostEvent::Frontend(FrontendEvent::StorageFailure(_))),
+        );
+        let [HostEvent::Frontend(FrontendEvent::StorageFailure(failure))] = failures.as_slice()
+        else {
+            panic!("Expected one storage failure for the enqueued old track");
+        };
+        assert_eq!(
+            failure.cause,
+            "The original disk mount is no longer authorized"
+        );
+    }
+}
+
 #[test]
 fn successful_disk_completion_leaves_a_later_guest_recording_open() {
     use crate::test_support::indexed_sector_write;
@@ -451,7 +849,7 @@ fn successful_disk_completion_leaves_a_later_guest_recording_open() {
 }
 
 #[test]
-fn a_guest_extended_field_keeps_ordered_recordings_until_field_end() {
+fn a_guest_extended_field_keeps_the_latest_changed_track_until_field_end() {
     use machine_loop::emulator_loop::MAX_FRAME_SLICE_CCK;
 
     let mut session = debugger::DebuggerSession::new();
@@ -470,7 +868,7 @@ fn a_guest_extended_field_keeps_ordered_recordings_until_field_end() {
     let mut owner = MachineOwner::from_debugger(session, ViewMode::ScreenOnly);
     owner.mount_ordered_recording_fixture();
     owner.close_two_ordered_recordings();
-    assert_eq!(owner.live_recording_gates(), 2);
+    assert_eq!(owner.pending_recording_tracks(), 1);
     let mut worker = WorkerLoop::new(owner);
     let (mut front, ends) = queues(Wake::new(|_| {}));
     let ports = &ends.ports;
@@ -493,10 +891,10 @@ fn a_guest_extended_field_keeps_ordered_recordings_until_field_end() {
         );
         if status.field_number == initial.field_number {
             assert!(delivered.is_empty());
-            assert_eq!(worker.owner.live_recording_gates(), 2);
+            assert_eq!(worker.owner.pending_recording_tracks(), 1);
             observed_extended_field |= status.cck - initial.cck >= 2 * limit;
         } else if status.field_number == initial.field_number + 1 {
-            assert_eq!(worker.owner.live_recording_gates(), 0);
+            assert_eq!(worker.owner.pending_recording_tracks(), 0);
             events.extend(delivered);
         } else {
             assert!(delivered.is_empty());
@@ -505,22 +903,11 @@ fn a_guest_extended_field_keeps_ordered_recordings_until_field_end() {
     }
     assert!(observed_extended_field);
     assert!(worker.owner.status().field_number >= initial.field_number + 2);
-    let [HostEvent::Frontend(FrontendEvent::CompletedTrack(first)), HostEvent::Frontend(FrontendEvent::CompletedTrack(second))] =
-        events.as_slice()
-    else {
-        panic!("Expected exactly two recording events at the first finished field");
+    let [HostEvent::Frontend(FrontendEvent::CompletedTrack(track))] = events.as_slice() else {
+        panic!("Expected one complete track at the first finished field");
     };
-    assert_eq!(first.mount_id(), second.mount_id());
-    for (index, track) in [first, second].into_iter().enumerate() {
-        assert_eq!(track.binding(), Some(DiskBindingId(1)));
-        assert_eq!(
-            (track.disk_id(), track.drive(), track.surface()),
-            ("source-id", 0, 0)
-        );
-        assert_eq!(track.sequence(), index as u64 + 1);
-    }
-    assert_eq!(impulses(first), [0, 11, FIXTURE_PULSE_BEFORE_INDEX]);
-    assert_eq!(impulses(second), [0, 11, 23, FIXTURE_PULSE_BEFORE_INDEX]);
+    assert_ordered_fixture_track(track, 1, 1, 0, &[11, 23]);
+    assert_eq!(impulses(track), [0, 11, 23, FIXTURE_PULSE_BEFORE_INDEX]);
 }
 
 #[test]
@@ -577,10 +964,11 @@ fn a_dependent_save_keeps_reply_order_while_pause_and_its_picture_finish_before_
         HOST_QUEUE_CAPACITY
     );
 
-    // Physically close two writes on the same live track with both pictures and all
+    // Close writes on two live tracks with both pictures and all
     // correlated reply slots occupied. The firmware continues to the real field boundary.
     let before = worker.owner.status();
-    worker.owner.close_two_ordered_recordings();
+    change_surfaces_a_b_a(&mut worker.owner);
+    worker.owner.close_fixture_gate(0, 0);
     for _ in 0..250 {
         advance(&mut worker);
         if worker.owner.status().field_number > before.field_number {
@@ -606,21 +994,8 @@ fn a_dependent_save_keeps_reply_order_while_pause_and_its_picture_finish_before_
     else {
         panic!("Expected exactly two recording events");
     };
-    for (index, track) in [first, second].into_iter().enumerate() {
-        assert_eq!(track.mount_id(), mount.mount_id);
-        assert_eq!(track.binding(), Some(mount.binding));
-        assert_eq!(
-            (track.disk_id(), track.drive(), track.surface()),
-            ("source-id", 0, 0)
-        );
-        assert_eq!(track.sequence(), index as u64 + 1);
-        assert_eq!(
-            track.clock_hz(),
-            config::VideoStandard::Pal.color_clock_hz()
-        );
-    }
-    assert_eq!(impulses(first), [0, 11, FIXTURE_PULSE_BEFORE_INDEX]);
-    assert_eq!(impulses(second), [0, 11, 23, FIXTURE_PULSE_BEFORE_INDEX]);
+    assert_ordered_fixture_track(first, mount.mount_id, 1, 0, &[11, 23]);
+    assert_ordered_fixture_track(second, mount.mount_id, 2, 1, &[16]);
     // Change the guest background while the held and queued pictures still show
     // the outgoing color. Complete two fields to replace every visible scanline.
     const STOPPED_COLOR: u32 = 0xff33_6699;

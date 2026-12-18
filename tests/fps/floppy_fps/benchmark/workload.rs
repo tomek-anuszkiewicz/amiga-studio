@@ -10,7 +10,7 @@ use floppy_image::{
     SECTOR_DATA_BYTES,
 };
 use machine_loop::config::{mask::dmacon::BIT_DSKEN, A500Config, VideoStandard};
-use machine_loop::floppy::{FloppyDisk, MagneticRecordings, Track};
+use machine_loop::floppy::{FloppyDisk, Track};
 use machine_loop::A500Machine;
 use sample::{observe_guest, Observation, Sampler, READ_MARKER, WRITE_MARKER};
 use serde::Serialize;
@@ -108,10 +108,16 @@ fn prepare(work: Workload) -> Result<A500Machine, String> {
     Ok(machine)
 }
 
-fn field(machine: &mut A500Machine) -> Result<(), String> {
+fn field(
+    machine: &mut A500Machine,
+    mut writes: Option<&mut WriteObservations>,
+) -> Result<(), String> {
     let field_number = machine.memory_bus.denise.frame_builder.frame_number;
     loop {
         machine.step_line();
+        if let Some(writes) = writes.as_deref_mut() {
+            writes.observe_gate(machine);
+        }
         while let Some(sample) = machine.memory_bus.paula.audio.pop_sample() {
             std::hint::black_box(sample);
         }
@@ -230,10 +236,56 @@ fn drive_boundary(machine: &mut A500Machine, work: Workload) -> Result<DriveStat
     })
 }
 
-fn collect(machine: &mut A500Machine, writes: &mut Vec<MagneticRecordings>) {
-    let batch = machine.floppy.take_floppy_recordings();
-    if !batch.is_empty() {
-        writes.push(batch);
+struct RecordedSurface {
+    surface: usize,
+    packed_bits: Vec<u8>,
+    exceptional_positions: Vec<u32>,
+}
+
+struct WriteObservations {
+    gate_high: bool,
+    completed_gates: usize,
+    surfaces: Vec<RecordedSurface>,
+}
+
+impl WriteObservations {
+    fn new(machine: &A500Machine) -> Self {
+        Self {
+            gate_high: machine.floppy.pins.write_enable_high,
+            completed_gates: 0,
+            surfaces: Vec::new(),
+        }
+    }
+
+    fn observe_gate(&mut self, machine: &A500Machine) {
+        // The guest writes 546 words at seven CCKs per cell, then waits for
+        // INDEX and two timer intervals. Both gate states outlast a line.
+        let high = machine.floppy.pins.write_enable_high;
+        self.completed_gates += usize::from(high && !self.gate_high);
+        self.gate_high = high;
+    }
+
+    fn collect(&mut self, machine: &mut A500Machine) -> Result<(), String> {
+        let mut valid = true;
+        machine.floppy.collect_changed_tracks(|change| {
+            let mut snapshot = RecordedSurface {
+                surface: change.surface,
+                packed_bits: Vec::new(),
+                exceptional_positions: Vec::new(),
+            };
+            valid &= change
+                .track
+                .copy_recording_cells(
+                    &mut snapshot.packed_bits,
+                    &mut snapshot.exceptional_positions,
+                )
+                .is_some();
+            self.surfaces.push(snapshot);
+        });
+        if !valid {
+            return Err("No packed recording".into());
+        }
+        Ok(())
     }
 }
 
@@ -245,7 +297,7 @@ fn write_is_idle(machine: &A500Machine) -> bool {
 
 fn verify_write(
     machine: &mut A500Machine,
-    mut writes: Vec<MagneticRecordings>,
+    mut writes: WriteObservations,
     report: &mut Value,
     now: &impl Fn() -> Result<Duration, String>,
 ) -> Result<(), String> {
@@ -255,55 +307,40 @@ fn verify_write(
             return Err("Timed out waiting for the floppy write gate to close".into());
         }
         machine.step_line();
-        collect(machine, &mut writes);
+        writes.observe_gate(machine);
+        writes.collect(machine)?;
     }
-    collect(machine, &mut writes);
+    writes.collect(machine)?;
     let mut adf = WRITE_ADF.to_vec();
     let format = DiskImageFormat::from_bytes(&adf)?;
     let mut interpreted = 0;
-    let mut completed = 0;
-    let mut first_gate = None;
+    let completed = writes.completed_gates;
     const TRACK_BYTES: usize = SECTORS_PER_TRACK * SECTOR_DATA_BYTES;
-    for batch in writes {
-        let gates = batch.map(|gate| (gate.surface(), gate.first_tick(), gate.count()));
-        completed += gates.len();
-        if let Some(&(surface, first_cck, ccks)) = gates.first() {
-            first_gate.get_or_insert_with(|| {
-                json!({
-                    "surface": surface, "first_cck": first_cck, "ccks": ccks,
-                })
-            });
-        }
-        for snapshot in batch.into_snapshots() {
-            let surface = snapshot.surface();
-            let start = surface * TRACK_BYTES;
-            let surface_bytes = start..start + TRACK_BYTES;
-            let original: [u8; TRACK_BYTES] = adf
-                .get(surface_bytes.clone())
-                .and_then(|bytes| bytes.try_into().ok())
-                .ok_or("Recorded surface lies outside the benchmark ADF")?;
-            let (packed_bits, exceptional_positions) = snapshot
-                .track()
-                .recording_cells()
-                .ok_or("No packed recording")?;
-            format.apply_recorded_track(
-                &mut adf,
-                surface,
-                RecordedTrack {
-                    standard: PAL,
-                    packed_bits: &packed_bits,
-                    exceptional_positions: &exceptional_positions,
-                },
-            )?;
-            interpreted += adf[surface_bytes]
-                .chunks_exact(SECTOR_DATA_BYTES)
-                .zip(original.chunks_exact(SECTOR_DATA_BYTES))
-                .filter(|(result, before)| result != before)
-                .count();
-        }
+    for snapshot in writes.surfaces {
+        let surface = snapshot.surface;
+        let start = surface * TRACK_BYTES;
+        let surface_bytes = start..start + TRACK_BYTES;
+        let original: [u8; TRACK_BYTES] = adf
+            .get(surface_bytes.clone())
+            .and_then(|bytes| bytes.try_into().ok())
+            .ok_or("Recorded surface lies outside the benchmark ADF")?;
+        format.apply_recorded_track(
+            &mut adf,
+            surface,
+            RecordedTrack {
+                standard: PAL,
+                packed_bits: &snapshot.packed_bits,
+                exceptional_positions: &snapshot.exceptional_positions,
+            },
+        )?;
+        interpreted += adf[surface_bytes]
+            .chunks_exact(SECTOR_DATA_BYTES)
+            .zip(original.chunks_exact(SECTOR_DATA_BYTES))
+            .filter(|(result, before)| result != before)
+            .count();
     }
     report["writeback"] = json!({
-        "completed_gates": completed, "interpreted_sectors": interpreted, "first_observed_gate": first_gate,
+        "completed_gates": completed, "interpreted_sectors": interpreted, "first_observed_gate": Value::Null,
     });
     let offset = SCRATCH_SECTOR * SECTOR_DATA_BYTES;
     let scratch_end = offset + SECTOR_DATA_BYTES;
@@ -315,7 +352,7 @@ fn verify_write(
     let transfers = usize::from(guest.transfers);
     if completed == 0 || completed != transfers {
         return Err(format!(
-            "Closed recording count {completed} differs from guest DMA completions {transfers}"
+            "Closed write gate count {completed} differs from guest DMA completions {transfers}"
         ));
     }
     if WRITE_ADF.get(offset..scratch_end) == Some(expected.as_slice()) {
@@ -356,16 +393,16 @@ fn run(
 ) -> Result<(), String> {
     let sampler = Sampler::new(work.transfer().then_some(work.marker()));
     let mut sampler = if peak { sampler.with_peak() } else { sampler };
-    let mut writes = Vec::new();
+    let mut writes = (work == Workload::Write).then(|| WriteObservations::new(machine));
     let mut setup_complete = false;
     let mut sample_started = None;
     let setup_deadline = now()? + SETUP_TIMEOUT;
     loop {
-        field(machine)?;
+        field(machine, writes.as_mut())?;
         let boundary_at = if peak { Some(now()?) } else { None };
         let mut point = observe(machine);
-        if work == Workload::Write {
-            collect(machine, &mut writes);
+        if let Some(writes) = &mut writes {
+            writes.collect(machine)?;
         }
         if !setup_complete {
             let wants_ready = work != Workload::InsertedStopped;
@@ -434,7 +471,7 @@ fn run(
             return Err("Timed out while sampling floppy FPS".into());
         }
     }
-    if work == Workload::Write {
+    if let Some(writes) = writes {
         verify_write(machine, writes, report, now)?;
     }
     Ok(())

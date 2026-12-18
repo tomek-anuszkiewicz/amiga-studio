@@ -1051,13 +1051,17 @@ impl MachineOwner {
             write_pin_tick(floppy, 0, true, tick == 11);
         }
         write_pin_tick(floppy, 0, false, false);
+        floppy.rebase_cck(clock);
+        self.collect_disk_writes();
+        assert_eq!(self.disks.ready.len(), 1);
+        let floppy = &mut self.machine.floppy;
         for tick in 14..=24 {
             write_pin_tick(floppy, 0, true, tick == 23);
         }
         write_pin_tick(floppy, 0, false, false);
         floppy.rebase_cck(clock);
-        self.stage_disk_writes();
-        let events = &self.disks.staged;
+        self.collect_disk_writes();
+        let events = &self.disks.ready;
         assert_eq!(events.len(), 2);
         assert_completed_pulses(&events[0], &ordered_pulses(&[11]));
         assert_completed_pulses(&events[1], &ordered_pulses(&[11, 23]));
@@ -1080,8 +1084,6 @@ impl MachineOwner {
 fn ordered_track_fixture(path: &Path) -> (MachineOwner, Vec<u8>, Vec<u8>, Vec<u8>) {
     let (mut owner, original) = MachineOwner::prepare_ordered_track_fixture(path);
     let (first, second) = owner.close_two_test_writes(&original);
-    owner.collect_disk_writes();
-    assert_eq!(owner.disks.ready.len(), 2);
     (owner, original, first, second)
 }
 

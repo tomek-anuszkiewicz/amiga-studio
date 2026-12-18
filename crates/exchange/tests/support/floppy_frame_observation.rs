@@ -2,7 +2,7 @@
 
 use super::MachineOwner;
 use crate::commands::{CompletedTrack, HostStatus};
-use machine_loop::floppy::MagneticTrackSnapshot;
+use machine_loop::floppy::ChangedTrack;
 use serde::Serialize;
 
 const WAITING: u32 = 0x51;
@@ -31,7 +31,7 @@ struct Field {
     phase: u32,
     interlaced: bool,
     gate_open: bool,
-    live_gates: Option<usize>,
+    pending_tracks: Option<usize>,
     pending: bool,
 }
 
@@ -98,14 +98,16 @@ struct Enqueue {
 }
 
 impl Observation {
-    pub(super) fn stage(&mut self, snapshot: &MagneticTrackSnapshot) {
+    pub(super) fn stage(&mut self, changed: &ChangedTrack<'_>) {
         if self.collecting_target && self.gates.len() < TRACK_LIMIT {
-            self.gates.push(Gate {
-                drive: snapshot.drive(),
-                surface: snapshot.surface(),
-                first_tick: snapshot.first_tick(),
-                ticks: snapshot.count(),
-            });
+            if let Some(span) = changed.last_write {
+                self.gates.push(Gate {
+                    drive: changed.drive,
+                    surface: changed.surface,
+                    first_tick: span.first_tick,
+                    ticks: span.count,
+                });
+            }
         } else if self.target.is_none() {
             self.early_collection = true;
         }
@@ -147,7 +149,7 @@ impl MachineOwner {
             phase: self.machine.cpu.state.d_long(2),
             interlaced,
             gate_open: !floppy.pins.write_enable_high,
-            live_gates: floppy.recording_storage().map(|storage| storage.gates),
+            pending_tracks: floppy.pending_track_count(),
             pending: self.has_floppy_recording_work()
                 || (0..config::FLOPPY_DRIVE_COUNT).any(|drive| floppy.recording_pending(drive)),
         };

@@ -1,4 +1,4 @@
-//! Deliver magnetic closures at field and stop boundaries and settle dependent commands.
+//! Deliver changed tracks at field and stop boundaries and settle dependent commands.
 
 use super::{MachineOwner, PlayerDisks};
 use crate::commands::{
@@ -6,7 +6,6 @@ use crate::commands::{
 };
 use crate::media::DiskBindingId;
 use config::{floppy_geometry::nominal_turn_cck, FLOPPY_DRIVE_COUNT};
-use machine_loop::floppy::MagneticRecordings;
 
 #[derive(Debug)]
 pub(super) struct OutstandingWrites {
@@ -29,6 +28,26 @@ pub(super) struct WriteMount {
 impl PlayerDisks {
     pub(super) fn invalidate_mount(&mut self, drive: usize) {
         if let Some(mount) = self.mounts[drive].take() {
+            // These messages form the suffix that has yet to reach the host queue.
+            let mut first_unsent = None;
+            self.ready.retain(|track| {
+                if track.mount_id() != mount.id {
+                    return true;
+                }
+                let sequence = track.sequence();
+                first_unsent =
+                    Some(first_unsent.map_or(sequence, |first: u64| first.min(sequence)));
+                false
+            });
+            if let Some(sequence) = first_unsent {
+                if let Some(pending) = self.outstanding.get_mut(&mount.id) {
+                    if pending.first >= sequence {
+                        self.outstanding.remove(&mount.id);
+                    } else {
+                        pending.last = sequence - 1;
+                    }
+                }
+            }
             if let Some(binding) = mount.binding {
                 self.lifecycle
                     .push(FrontendEvent::MountRetired(MountRetired {
@@ -77,59 +96,57 @@ impl PlayerDisks {
 }
 
 impl MachineOwner {
-    pub(super) fn stage_disk_writes(&mut self) {
-        let batch = self.machine.floppy.take_floppy_recordings();
-        self.stage_recordings(batch);
-    }
-
-    fn stage_recordings(&mut self, batch: MagneticRecordings) {
-        if batch.is_empty() {
-            return;
-        }
-        #[cfg(all(target_arch = "wasm32", feature = "browser-test-observation"))]
-        crate::host_runtime::observe_disk_recording_gates(&batch);
-        for snapshot in batch.into_snapshots() {
+    pub(in crate::worker::machine) fn collect_disk_writes(&mut self) {
+        let disks = &mut self.disks;
+        let sources = &self.sources;
+        let association = &self.association;
+        #[cfg(any(
+            all(not(target_arch = "wasm32"), feature = "native-app-tests"),
+            all(target_arch = "wasm32", feature = "browser-test-observation")
+        ))]
+        let capture = &mut self.floppy_frame_observation;
+        self.machine.floppy.collect_changed_tracks(|changed| {
+            #[cfg(all(target_arch = "wasm32", feature = "browser-test-observation"))]
+            crate::host_runtime::observe_disk_recording_gates(&changed);
             #[cfg(any(
                 all(not(target_arch = "wasm32"), feature = "native-app-tests"),
                 all(target_arch = "wasm32", feature = "browser-test-observation")
             ))]
-            if let Some(capture) = &mut self.floppy_frame_observation {
-                capture.stage(&snapshot);
+            if let Some(capture) = capture {
+                capture.stage(&changed);
             }
-            let drive = snapshot.drive();
-            let locator = self.sources.disks[drive]
+            let drive = changed.drive;
+            let locator = sources.disks[drive]
                 .as_ref()
                 .and_then(|disk| disk.locator.as_deref());
-            let mount = self.disks.mount_for_write(
-                drive,
-                self.association.mounted[drive].as_deref(),
-                locator,
-            );
+            let mount =
+                disks.mount_for_write(drive, association.mounted[drive].as_deref(), locator);
             mount.sequence += 1;
-            let clock_hz = snapshot.clock_hz();
-            let track = snapshot.track();
-            let Some((packed_bits, exceptional_positions)) = track.recording_cells() else {
-                config::fatal_emulation_error(format_args!(
-                    "Changed floppy surface {} on DF{drive} has no recording cell grid",
-                    snapshot.surface()
-                ));
-            };
-            let event = CompletedTrack {
+            let clock_hz = changed.clock_hz;
+            let mut event = CompletedTrack {
                 mount_id: mount.id,
                 binding: mount.binding,
                 sequence: mount.sequence,
                 drive,
                 disk_id: mount.disk_id.clone(),
                 name: mount.name.clone(),
-                surface: snapshot.surface(),
+                surface: changed.surface,
                 clock_hz,
                 turn_cck: nominal_turn_cck(clock_hz),
-                bit_count: config::floppy_geometry::UniformTrackGrid::new(clock_hz).bit_count(),
-                packed_bits,
-                exceptional_positions,
+                bit_count: 0,
+                packed_bits: Vec::new(),
+                exceptional_positions: Vec::new(),
             };
-            let outstanding = self
-                .disks
+            event.bit_count = changed
+                .track
+                .copy_recording_cells(&mut event.packed_bits, &mut event.exceptional_positions)
+                .unwrap_or_else(|| {
+                    config::fatal_emulation_error(format_args!(
+                        "Changed floppy surface {} on DF{drive} has no recording cell grid",
+                        changed.surface
+                    ))
+                });
+            let outstanding = disks
                 .outstanding
                 .entry(event.mount_id())
                 .or_insert_with(|| OutstandingWrites {
@@ -140,13 +157,8 @@ impl MachineOwner {
                     completed: Default::default(),
                 });
             outstanding.last = event.sequence();
-            self.disks.staged.push(event);
-        }
-    }
-
-    pub(in crate::worker::machine) fn collect_disk_writes(&mut self) {
-        self.stage_disk_writes();
-        self.disks.ready.append(&mut self.disks.staged);
+            disks.ready.push(event);
+        });
     }
 
     #[cfg(any(
@@ -154,9 +166,7 @@ impl MachineOwner {
         all(target_arch = "wasm32", feature = "browser-test-observation")
     ))]
     pub(in crate::worker::machine) fn has_floppy_recording_work(&self) -> bool {
-        !self.disks.staged.is_empty()
-            || !self.disks.ready.is_empty()
-            || !self.disks.outstanding.is_empty()
+        !self.disks.ready.is_empty() || !self.disks.outstanding.is_empty()
     }
 
     #[cfg(any(
@@ -303,16 +313,22 @@ impl MachineOwner {
                     self.protect_disk_for_settlement(drive);
                 }
             }
-        } else if drive.is_none()
+        } else if !self.machine.running
+            && drive.is_none()
             && !matches!(command, HostCommand::SaveSnapshot | HostCommand::QuickSave)
         {
             self.machine.floppy.finish_floppy_recordings();
         }
-        self.stage_disk_writes();
         if !self.machine.running {
-            self.disks.ready.append(&mut self.disks.staged);
+            self.collect_disk_writes();
         }
-        if pending(self) {
+        let eligible = |index| self.machine.floppy.has_eligible_track_changes(index);
+        let awaiting_collection = match drive {
+            Some(index) if index < FLOPPY_DRIVE_COUNT => eligible(index),
+            Some(_) => false,
+            None => (0..FLOPPY_DRIVE_COUNT).any(eligible),
+        };
+        if pending(self) || awaiting_collection {
             Err(waiting())
         } else {
             Ok(())

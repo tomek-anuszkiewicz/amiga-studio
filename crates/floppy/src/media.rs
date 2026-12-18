@@ -18,10 +18,12 @@ pub fn get_bit(bytes: &[u8], bit: u32) -> bool {
     bytes[(bit / u8::BITS) as usize] & (BIT_BYTE_MSB >> (bit % u8::BITS)) != 0
 }
 
-pub fn set_bit(bytes: &mut [u8], bit: u32, value: bool) {
+pub fn set_bit(bytes: &mut [u8], bit: u32, value: bool) -> bool {
     let byte = &mut bytes[(bit / u8::BITS) as usize];
     let mask = BIT_BYTE_MSB >> (bit % u8::BITS);
-    *byte = (*byte & !mask) | if value { mask } else { 0 };
+    let previous = *byte;
+    *byte = (previous & !mask) | if value { mask } else { 0 };
+    *byte != previous
 }
 
 fn next_bit(bytes: &[u8], first: u32, end: u32) -> Option<u32> {
@@ -59,8 +61,22 @@ pub enum TrackTiming {
     Grid { clock_hz: u32 },
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub struct Track(TrackEncoding);
+#[derive(Debug, Clone)]
+pub struct Track(TrackEncoding, Option<(u32, Box<[u8]>)>);
+
+impl Serialize for Track {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        self.0.serialize(serializer)
+    }
+}
+
+impl PartialEq for Track {
+    fn eq(&self, other: &Self) -> bool {
+        self.0 == other.0
+    }
+}
+
+impl Eq for Track {}
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 enum TrackEncoding {
@@ -108,16 +124,16 @@ impl GridTrack {
         tick: u32,
         pulse: bool,
         new_exceptions: impl FnOnce(u32) -> Box<[u8]>,
-    ) {
+    ) -> bool {
         match grid.position(tick) {
             Ok(bit) => set_bit(&mut self.data, bit, pulse),
             Err(bit) => {
                 if self.exceptions.is_none() && pulse {
                     self.exceptions = Some(new_exceptions(grid.off_grid_count()));
                 }
-                if let Some(bytes) = &mut self.exceptions {
-                    set_bit(bytes, bit, pulse);
-                }
+                self.exceptions
+                    .as_mut()
+                    .is_some_and(|bytes| set_bit(bytes, bit, pulse))
             }
         }
     }
@@ -172,7 +188,7 @@ impl<'de> Deserialize<'de> for Track {
         if !valid {
             return Err(serde::de::Error::custom("Invalid packed track dimensions"));
         }
-        Ok(Self(encoded))
+        Ok(Self(encoded, None))
     }
 }
 
@@ -184,7 +200,7 @@ fn supported_clock(clock_hz: u32) -> bool {
 
 impl Track {
     pub const fn silent() -> Self {
-        Self(TrackEncoding::Silent)
+        Self(TrackEncoding::Silent, None)
     }
 
     /// Prepare packed cells on the local grid shared by synthesized reads and recording.
@@ -193,10 +209,10 @@ impl Track {
         if !supported_clock(clock_hz) || data.len() != packed_bytes(cells) {
             return Err("Packed track length does not match the video standard".into());
         }
-        Ok(Self(TrackEncoding::Grid(GridTrack::new(
-            clock_hz,
-            data.into_boxed_slice(),
-        ))))
+        Ok(Self(
+            TrackEncoding::Grid(GridTrack::new(clock_hz, data.into_boxed_slice())),
+            None,
+        ))
     }
 
     /// Prepare one packed turn with uniform angular spacing, including at INDEX.
@@ -204,10 +220,13 @@ impl Track {
         if bits == 0 || data.len() != packed_bytes(bits) {
             return Err("Packed revolution length does not match the declared cell count".into());
         }
-        Ok(Self(TrackEncoding::Uniform {
-            bits,
-            data: data.into_boxed_slice(),
-        }))
+        Ok(Self(
+            TrackEncoding::Uniform {
+                bits,
+                data: data.into_boxed_slice(),
+            },
+            None,
+        ))
     }
 
     pub fn timing(&self) -> TrackTiming {
@@ -229,6 +248,37 @@ impl Track {
         }
     }
 
+    pub(super) fn prepare_for_write(&mut self, clock_hz: u32) {
+        let TrackEncoding::Uniform { bits, data } = &self.0 else {
+            return;
+        };
+        let count = UniformTrackGrid::new(clock_hz).bit_count();
+        if *bits == count {
+            self.1 = None;
+            return;
+        }
+        if self.1.as_ref().is_some_and(|(clock, _)| *clock == clock_hz) {
+            return;
+        }
+        let mut cells = empty_bits(count);
+        let retained = count.min(*bits);
+        let bytes = packed_bytes(retained);
+        cells[..bytes].copy_from_slice(&data[..bytes]);
+        if retained % 8 != 0 {
+            cells[bytes - 1] &= u8::MAX << (8 - retained % 8);
+        }
+        if retained < count {
+            let mut first_clock = retained.next_multiple_of(2);
+            if retained % 2 == 0 && get_bit(&cells, retained - 1) {
+                first_clock += 2;
+            }
+            for clock in (first_clock..count).step_by(2) {
+                set_bit(&mut cells, clock, true);
+            }
+        }
+        self.1 = Some((clock_hz, cells));
+    }
+
     /// The meaningful bit count and packed magnetic cells, most significant bit first.
     pub fn packed_cells(&self) -> Option<(u32, &[u8])> {
         match &self.0 {
@@ -246,16 +296,34 @@ impl Track {
         }
     }
 
-    /// Complete recording as packed cells and ordered positions outside their boundaries.
-    /// Call after detaching a recording from the emulated clock loop.
-    pub fn recording_cells(&self) -> Option<(Vec<u8>, Vec<u32>)> {
+    /// Fill a message with the complete packed turn and ordered off-grid positions.
+    pub fn copy_recording_cells(
+        &self,
+        packed: &mut Vec<u8>,
+        exceptional: &mut Vec<u32>,
+    ) -> Option<u32> {
         let TrackEncoding::Grid(track) = &self.0 else {
             return None;
         };
-        Some((
-            track.data.to_vec(),
-            track.off_grid_pulses(track.grid()).collect(),
-        ))
+        let grid = track.grid();
+        packed.clear();
+        packed.reserve_exact(track.data.len());
+        packed.extend_from_slice(&track.data);
+        exceptional.clear();
+        if let Some(bytes) = &track.exceptions {
+            // Reserve the payload once. Ignore unused bits in the last byte.
+            let (whole, tail) = (grid.off_grid_count() / 8, grid.off_grid_count() % 8);
+            let mut count: u32 = bytes[..whole as usize]
+                .iter()
+                .map(|byte| byte.count_ones())
+                .sum();
+            if tail != 0 {
+                count += (bytes[whole as usize] & (u8::MAX << (8 - tail))).count_ones();
+            }
+            exceptional.reserve_exact(count as usize);
+            exceptional.extend(track.off_grid_pulses(grid));
+        }
+        Some(grid.bit_count())
     }
 
     /// Read one angular sample at the drive clock, counting from INDEX.
@@ -313,74 +381,54 @@ impl Track {
         }
     }
 
-    /// Normalize before the first accepted write, moving the old allocation off-clock.
-    pub(super) fn normalize(&mut self, clock_hz: u32, spare: &mut TrackSpare) -> bool {
-        if matches!(self.0, TrackEncoding::Grid(_)) {
-            return false;
-        }
-        let mut cells = take_reserved(&mut spare.cells);
-        let normalized = matches!(self.0, TrackEncoding::Uniform { .. });
-        let previous = core::mem::replace(&mut self.0, TrackEncoding::Silent);
-        if let TrackEncoding::Uniform { bits, data } = previous {
-            let count = UniformTrackGrid::new(clock_hz).bit_count();
-            let retained = count.min(bits);
-            let bytes = packed_bytes(retained);
-            cells[..bytes].copy_from_slice(&data[..bytes]);
-            if retained % 8 != 0 {
-                cells[bytes - 1] &= u8::MAX << (8 - retained % 8);
-            }
-            if retained < count {
-                let mut first_clock = retained.next_multiple_of(2);
-                if retained % 2 == 0 && get_bit(&cells, retained - 1) {
-                    first_clock += 2;
-                }
-                for clock in (first_clock..count).step_by(2) {
-                    set_bit(&mut cells, clock, true);
-                }
-            }
-            // Each normalization consumes a cell buffer and can retire one raw buffer.
-            spare.retired.push(data);
-        }
-        self.0 = TrackEncoding::Grid(GridTrack::new(clock_hz, cells));
-        normalized
-    }
-
-    pub(super) fn write_sample(&mut self, tick: u32, pulse: bool, spare: &mut TrackSpare) {
-        self.set_sample(tick, pulse, |_| take_reserved(&mut spare.exceptions));
-    }
-
-    pub(super) fn replay_sample(&mut self, tick: u32, pulse: bool) {
-        self.set_sample(tick, pulse, empty_bits);
-    }
-
-    fn set_sample(
+    /// Activate the prepared form on the first accepted sample.
+    pub(super) fn write_sample(
         &mut self,
+        clock_hz: u32,
         tick: u32,
         pulse: bool,
-        new_exceptions: impl FnOnce(u32) -> Box<[u8]>,
-    ) {
+        spare: &mut TrackSpare,
+    ) -> bool {
+        let changed = match &self.0 {
+            TrackEncoding::Grid(_) => false,
+            TrackEncoding::Silent if !pulse => return false,
+            TrackEncoding::Silent => {
+                self.0 =
+                    TrackEncoding::Grid(GridTrack::new(clock_hz, take_reserved(&mut spare.cells)));
+                false
+            }
+            TrackEncoding::Uniform { .. } => {
+                if let TrackEncoding::Uniform { bits, mut data } =
+                    core::mem::replace(&mut self.0, TrackEncoding::Silent)
+                {
+                    let cells = if bits == UniformTrackGrid::new(clock_hz).bit_count() {
+                        if bits % 8 != 0 {
+                            let last = data.len() - 1;
+                            data[last] &= u8::MAX << (8 - bits % 8);
+                        }
+                        data
+                    } else {
+                        spare.retired.push(data);
+                        self.1
+                            .take()
+                            .unwrap_or_else(|| {
+                                config::fatal_emulation_error(format_args!(
+                                    "Raw floppy track was not prepared before writing"
+                                ))
+                            })
+                            .1
+                    };
+                    self.0 = TrackEncoding::Grid(GridTrack::new(clock_hz, cells));
+                }
+                true
+            }
+        };
         if let TrackEncoding::Grid(track) = &mut self.0 {
-            track.set_sample(track.grid(), tick, pulse, new_exceptions);
+            return track.set_sample(track.grid(), tick, pulse, |_| {
+                take_reserved(&mut spare.exceptions)
+            }) || changed;
         }
-    }
-
-    pub(super) fn has_exceptions(&self) -> bool {
-        matches!(&self.0, TrackEncoding::Grid(track) if track.exceptions.is_some())
-    }
-
-    pub(super) fn ensure_exceptions(&mut self) {
-        if let TrackEncoding::Grid(track) = &mut self.0 {
-            let grid = track.grid();
-            track
-                .exceptions
-                .get_or_insert_with(|| empty_bits(grid.off_grid_count()));
-        }
-    }
-
-    pub(super) fn remove_exceptions(&mut self) {
-        if let TrackEncoding::Grid(track) = &mut self.0 {
-            track.exceptions = None;
-        }
+        changed
     }
 }
 
@@ -389,19 +437,27 @@ pub struct TrackSpare {
     cells: Vec<Box<[u8]>>,
     exceptions: Vec<Box<[u8]>>,
     retired: Vec<Box<[u8]>>,
+    silent: usize,
+    surfaces: usize,
 }
 
 impl TrackSpare {
-    pub(super) fn prepare(&mut self, clock_hz: u32, surfaces: usize) {
+    pub(super) fn prepare(&mut self, clock_hz: u32, silent: usize, surfaces: usize) {
+        self.silent = silent;
+        self.surfaces = surfaces;
         self.retired.clear();
-        if self.retired.capacity() < surfaces {
-            self.retired.reserve(surfaces);
-        }
+        self.retired
+            .reserve(usize::from(crate::CYLINDERS_PER_DISK) * usize::from(crate::HEADS_PER_DISK));
+        self.refill(clock_hz);
+    }
+
+    pub(super) fn refill(&mut self, clock_hz: u32) {
+        self.retired.clear();
         let grid = UniformTrackGrid::new(clock_hz);
         self.cells
-            .resize_with(surfaces, || empty_bits(grid.bit_count()));
+            .resize_with(self.silent, || empty_bits(grid.bit_count()));
         self.exceptions
-            .resize_with(surfaces, || empty_bits(grid.off_grid_count()));
+            .resize_with(self.surfaces, || empty_bits(grid.off_grid_count()));
     }
 }
 
@@ -411,6 +467,8 @@ impl Clone for TrackSpare {
             cells: self.cells.clone(),
             exceptions: self.exceptions.clone(),
             retired: Vec::with_capacity(self.retired.capacity()),
+            silent: self.silent,
+            surfaces: self.surfaces,
         }
     }
 }
@@ -427,8 +485,7 @@ fn take_reserved(buffers: &mut Vec<Box<[u8]>>) -> Box<[u8]> {
 
 impl FloppyDrive {
     pub(super) fn read_distance(&self) -> Option<u32> {
-        let surface = usize::from(self.cylinder) * usize::from(crate::HEADS_PER_DISK)
-            + usize::from(self.side);
+        let surface = self.surface();
         let track = self.track_data.as_ref()?.get(surface)?;
         track.read_distance(self.motion.angular_tick(), self.motion.clock_hz)
     }
@@ -482,8 +539,9 @@ impl FloppyDrive {
         } else {
             None
         };
+        let surface = self.surface();
         if let Some(observer) = observer.as_deref_mut() {
-            observer.finish_if_head_changed(index_in_controller, self, writing);
+            observer.set_open_track(index_in_controller, writing.then_some(surface));
         }
         if self.motion.writing != writing {
             if !writing {
@@ -501,8 +559,6 @@ impl FloppyDrive {
             return (false, index);
         }
 
-        let surface = usize::from(self.cylinder) * usize::from(crate::HEADS_PER_DISK)
-            + usize::from(self.side);
         let Some(track) = self
             .track_data
             .as_mut()
@@ -513,11 +569,10 @@ impl FloppyDrive {
         let tick = self.motion.angular_tick();
         let hz = self.motion.clock_hz;
         if writing {
-            let normalized = track.normalize(hz, spare);
+            let changed = track.write_sample(hz, tick, pulse, spare);
             if let Some(observer) = observer {
-                observer.sample(index_in_controller, surface, tick, track, normalized);
+                observer.sample(index_in_controller, surface, tick, hz, changed);
             }
-            track.write_sample(tick, pulse, spare);
             *active = true;
             (false, index)
         } else {

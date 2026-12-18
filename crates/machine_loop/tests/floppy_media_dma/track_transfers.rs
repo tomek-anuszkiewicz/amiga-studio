@@ -1,9 +1,11 @@
 use super::patterns::{
     circular_writes, labeled_write_with_mixed_tail, marked_track, trailing_gap_write, zero_track,
 };
-use super::{advance_drive_clock, align_to_index, common, complete, finish_sector, mounted};
+use super::{
+    advance_drive_clock, align_to_index, collect_tracks, common, complete, finish_sector, mounted,
+};
 use super::{sector_dma_phase, start_dma, write_sector, A500Machine, A500State, VideoStandard};
-use machine_loop::floppy::{FloppyDisk, MagneticRecording, Track};
+use machine_loop::floppy::{FloppyDisk, Track};
 
 fn disk_with_tracks(track: impl FnMut(u8) -> Track) -> FloppyDisk {
     FloppyDisk::from_tracks((0..160).map(track).collect()).unwrap()
@@ -24,16 +26,14 @@ fn reading(standard: VideoStandard, side: u8, words: u16) -> A500Machine {
 // The codec tests replay these same cells. Check the actual DMA waveform and
 // the untouched remainder of the track before interpreting the cells as sectors.
 fn assert_recorded_track(
-    gate: &mut MagneticRecording<'_>,
+    track: &Track,
     original: &Track,
+    clock_hz: u32,
     first_tick: u32,
+    count: u32,
     raw: &[u8],
 ) {
-    let clock_hz = gate.clock_hz();
     let lap = clock_hz / 5;
-    let count = raw.len() as u32 * 8 * 7;
-    assert_eq!((gate.first_tick(), gate.count()), (first_tick, count));
-    let track = gate.track();
     for offset in 0..lap {
         let tick = (first_tick + offset) % lap;
         let expected = if offset < count {
@@ -50,14 +50,23 @@ fn assert_recorded_track(
     }
 }
 
+fn observe_write_start(m: &mut A500Machine, origin: u64) -> u64 {
+    for _ in 0..1_000 {
+        let released = m.floppy.pins.write_enable_high;
+        m.step_cck();
+        if released && !m.floppy.pins.write_enable_high {
+            assert_eq!(m.cck - origin, 213);
+            return m.cck;
+        }
+    }
+    panic!("write gate did not open");
+}
+
 #[test]
 fn protected_dma_preserves_raw_media_and_restored_writable_dma_closes_once() {
     let raw = labeled_write_with_mixed_tail();
-    let mut m = mounted(
-        VideoStandard::Pal,
-        0,
-        sector_disk(VideoStandard::Pal, zero_track),
-    );
+    let standard = VideoStandard::Pal;
+    let mut m = mounted(standard, 0, sector_disk(standard, zero_track));
     m.floppy.enable_floppy_recording_observer();
     let mut protected = m.clone();
     protected.floppy.drive_mut(0).write_protected = true;
@@ -68,48 +77,58 @@ fn protected_dma_preserves_raw_media_and_restored_writable_dma_closes_once() {
     finish_sector(&mut protected);
     assert_eq!(protected.memory_bus.agnus.dskpt, 0x2000 + raw.len() as u32);
     assert_ne!(protected.memory_bus.paula.intreqr() & 2, 0);
-    assert!(protected.floppy.take_floppy_recordings().is_empty());
+    assert!(collect_tracks(&mut protected).is_empty());
     assert_eq!(protected.floppy.tracks(0), m.floppy.tracks(0));
 
+    let origin = m.cck;
     write_sector(&mut m, &raw);
     assert_eq!(m.memory_bus.cia_a.pins.port_a_input & 8, 8);
-    m.step_cycles(28_000);
+    let first = observe_write_start(&mut m, origin);
+    m.step_cycles(origin + 28_000 + 6 - m.cck);
     assert!(m.memory_bus.paula.dma_active && !m.floppy.pins.write_enable_high);
     let mut resumed = A500Machine::new(config::A500Config::default());
     resumed.floppy.enable_floppy_recording_observer();
-    let receiving_storage = resumed.floppy.recording_storage().unwrap();
     resumed.load_owned_state(m.save_state());
-    assert_eq!(resumed.floppy.recording_storage(), Some(receiving_storage));
+    assert_eq!(resumed.floppy.pending_track_count(), Some(0));
     resumed
         .floppy
         .restore_floppy_recording_progress(m.floppy.floppy_recording_progress());
-    assert!(resumed.floppy.take_floppy_recordings().is_empty());
+    assert_eq!(resumed.floppy.pending_track_count(), Some(1));
+    assert!(collect_tracks(&mut resumed).is_empty());
     finish_sector(&mut m);
     finish_sector(&mut resumed);
+    let count = raw.len() as u32 * 8 * 7;
+    assert_eq!(m.cck - first, u64::from(count));
+    assert_eq!(resumed.cck, m.cck);
     let after_write = m.save_state();
     assert_eq!(after_write, resumed.save_state());
-    // The receiving observer already has a completed write waiting for collection.
+
+    // Collect the completed write separately from replacing the receiving state.
     let mut stale = resumed.clone();
-    stale.load_state(&after_write);
-    assert_eq!(stale.floppy.recording_storage(), Some(receiving_storage));
-    let written = m.floppy.take_floppy_recordings();
-    assert!(stale.floppy.take_floppy_recordings() == written);
-    assert!(stale.floppy.take_floppy_recordings().is_empty());
-    assert!(written == resumed.floppy.take_floppy_recordings());
-    let original = &protected.floppy.tracks(0).as_ref().unwrap()[0];
-    assert_eq!(
-        written.map(|gate| {
-            assert_recorded_track(gate, original, 213, &raw);
-            gate.drive()
-        }),
-        [0]
+    let written = collect_tracks(&mut m);
+    assert_eq!(written, collect_tracks(&mut resumed));
+    assert_eq!(written.len(), 1);
+    let (drive, surface, track) = &written[0];
+    assert_eq!((*drive, *surface), (0, 0));
+    assert_recorded_track(
+        track,
+        &protected.floppy.tracks(0).as_ref().unwrap()[0],
+        standard.color_clock_hz(),
+        213,
+        count,
+        &raw,
     );
-    assert!(m.floppy.take_floppy_recordings().is_empty());
-    assert!(resumed.floppy.take_floppy_recordings().is_empty());
+    assert!(collect_tracks(&mut m).is_empty());
+    assert!(collect_tracks(&mut resumed).is_empty());
+
+    assert_eq!(stale.floppy.pending_track_count(), Some(1));
+    stale.load_state(&after_write);
+    assert_eq!(stale.floppy.pending_track_count(), Some(0));
+    assert!(collect_tracks(&mut stale).is_empty());
     resumed.load_owned_state(after_write);
     resumed.step_cycles(30);
     assert!(
-        resumed.floppy.take_floppy_recordings().is_empty(),
+        collect_tracks(&mut resumed).is_empty(),
         "restoring does not replay a completed write"
     );
 }
@@ -123,20 +142,26 @@ fn dma_writes_cross_index_and_close_once_on_the_selected_surface() {
     advance_drive_clock(&mut start, standard.color_clock_hz() / 5 - 800);
     for raw in circular_writes() {
         let mut m = start.clone();
+        let origin = m.cck;
         write_sector(&mut m, &raw);
+        let first = observe_write_start(&mut m, origin);
         finish_sector(&mut m);
-        let closed = m.floppy.take_floppy_recordings();
-        assert_eq!(
-            closed.clone().map(|gate| {
-                let original = &start.floppy.tracks(0).as_ref().unwrap()[0];
-                assert_recorded_track(gate, original, standard.color_clock_hz() / 5 - 587, &raw);
-                (gate.drive(), gate.surface())
-            }),
-            [(0, 0)]
+        let count = raw.len() as u32 * 8 * 7;
+        assert_eq!(m.cck - first, u64::from(count));
+        let closed = collect_tracks(&mut m);
+        assert_eq!(closed.len(), 1);
+        let (drive, surface, track) = &closed[0];
+        assert_eq!((*drive, *surface), (0, 0));
+        let clock_hz = standard.color_clock_hz();
+        assert_recorded_track(
+            track,
+            &start.floppy.tracks(0).as_ref().unwrap()[0],
+            clock_hz,
+            clock_hz / 5 - 587,
+            count,
+            &raw,
         );
-        let snapshots = closed.into_snapshots();
-        assert_eq!(snapshots.len(), 1);
-        assert_eq!((snapshots[0].drive(), snapshots[0].surface()), (0, 0));
+        assert!(collect_tracks(&mut m).is_empty());
     }
 }
 
@@ -151,32 +176,63 @@ fn a_quick_slot_inside_the_trailing_gap_restores_only_the_still_open_gate() {
     // Move logical sector zero away from INDEX and destroy three other headers.
     let raw = trailing_gap_write();
     let original = m.floppy.tracks(0).as_ref().unwrap()[0].clone();
+    let origin = m.cck;
     write_sector(&mut m, &raw);
+    let first = observe_write_start(&mut m, origin);
     // Sixteen words into the tail, even the three-word FIFO has emitted the sector.
     while m.memory_bus.agnus.dskpt < 0x2000 + 4 * 1088 + 32 {
         m.step_cck();
         assert!(m.memory_bus.paula.dma_active);
     }
     assert!(!m.floppy.pins.write_enable_high);
-    let quick = m.save_state();
+    let mut quick = m.save_state();
     let progress = m.floppy.floppy_recording_progress();
+    let clock_hz = VideoStandard::Pal.color_clock_hz();
+    let count = raw.len() as u32 * 8 * 7;
     finish_sector(&mut m);
-    let written = m.floppy.take_floppy_recordings();
-    assert_eq!(
-        written.clone().map(|gate| {
-            assert_recorded_track(gate, &original, 213, &raw);
-            (gate.drive(), gate.surface())
-        }),
-        [(0, 0)]
-    );
-    let completed = m.save_state();
+    let written = collect_tracks(&mut m);
+    assert_eq!(written.len(), 1);
+    let (drive, surface, track) = &written[0];
+    assert_eq!((*drive, *surface), (0, 0));
+    assert_recorded_track(track, &original, clock_hz, 213, count, &raw);
 
+    // Rebuild DF0 from a file whose untouched sectors differ from the snapshot.
+    let current = sector_disk(VideoStandard::Pal, |surface| {
+        let mut track = zero_track(surface);
+        let marked = marked_track(surface | 1);
+        let sector = 8 * 1088;
+        track[sector + 64..sector + 1088].copy_from_slice(&marked[64..1088]);
+        track
+    })
+    .into_tracks();
+    let mut current = Some(current);
+    quick.floppy = quick
+        .floppy
+        .with_track_storage(|drive| if drive == 0 { current.take() } else { None });
+    let current_track = quick.floppy.drives[0].tracks().as_ref().unwrap()[0].clone();
+    assert_ne!(current_track, original);
+    let saved_cck = quick.cck;
+    let completed_cck = m.cck;
     m.load_owned_state(quick);
-    m.floppy.restore_floppy_recording_progress(progress);
-    assert!(m.floppy.take_floppy_recordings().is_empty());
+    m.floppy.restore_manual_recording_progress(progress);
+    assert_eq!(m.cck, saved_cck);
+    assert_recorded_track(
+        &m.floppy.tracks(0).as_ref().unwrap()[0],
+        &current_track,
+        clock_hz,
+        213,
+        (saved_cck - first + 1) as u32,
+        &raw,
+    );
+    assert!(collect_tracks(&mut m).is_empty());
     finish_sector(&mut m);
-    assert_eq!(m.save_state(), completed);
-    assert!(m.floppy.take_floppy_recordings() == written);
+    assert_eq!(m.cck, completed_cck);
+    let restored = collect_tracks(&mut m);
+    assert_eq!(restored.len(), 1);
+    let (drive, surface, track) = &restored[0];
+    assert_eq!((*drive, *surface), (0, 0));
+    assert_recorded_track(track, &current_track, clock_hz, 213, count, &raw);
+    assert!(collect_tracks(&mut m).is_empty());
 }
 
 #[test]

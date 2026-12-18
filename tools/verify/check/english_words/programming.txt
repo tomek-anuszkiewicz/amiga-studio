@@ -387,6 +387,7 @@ yaml
 aexternal
 ctr
 enqueued
+enqueues
 loopback
 makefile
 rtl

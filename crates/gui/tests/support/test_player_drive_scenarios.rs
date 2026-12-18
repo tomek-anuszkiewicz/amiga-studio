@@ -115,14 +115,14 @@ fn protection_settles_the_recording_and_keeps_its_reservation() -> Result<(), St
 
 #[cfg(windows)]
 #[test]
-fn eject_invalidates_the_recording_and_releases_its_writer() -> Result<(), String> {
-    run("eject_invalidates_the_recording_and_releases_its_writer")
+fn eject_discards_the_open_recording_and_releases_its_writer() -> Result<(), String> {
+    run("eject_discards_the_open_recording_and_releases_its_writer")
 }
 
 #[cfg(windows)]
 #[test]
-fn replacement_attributes_the_invalidated_recording_to_its_original_disk() -> Result<(), String> {
-    run("replacement_attributes_the_invalidated_recording_to_its_original_disk")
+fn replacement_discards_the_open_recording_and_releases_its_writer() -> Result<(), String> {
+    run("replacement_discards_the_open_recording_and_releases_its_writer")
 }
 
 #[cfg(windows)]

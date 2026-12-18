@@ -366,8 +366,13 @@ fn guest_reset_changes_generation_without_publishing_a_completed_field() {
             assert!(reference.cck - source.machine.cck < 100);
         }
 
-        for pause in [false, true] {
+        for stop in [
+            None,
+            Some(HostCommand::Pause),
+            Some(HostCommand::SwitchView(ViewMode::Developer)),
+        ] {
             let mut owner = MachineOwner::from_debugger(*source.clone(), ViewMode::ScreenOnly);
+            owner.mount_ordered_recording_fixture();
             let video = MachineOwner::new_video_exchange();
             let generation = owner.status().generation;
             request_stopped_picture(&mut owner);
@@ -377,13 +382,17 @@ fn guest_reset_changes_generation_without_publishing_a_completed_field() {
                 VideoRead::Frame(())
             );
             let original_publication = owner.status().publication;
+            owner.close_two_ordered_recordings();
+            assert_eq!(owner.pending_recording_tracks(), 1);
             owner
                 .execute(owner.status().request(1, HostCommand::Run))
                 .value
                 .unwrap();
-            if pause {
+            let switch = matches!(stop, Some(HostCommand::SwitchView(_)));
+            let pause = matches!(stop, Some(HostCommand::Pause));
+            if let Some(command) = stop {
                 owner
-                    .execute(owner.status().request(2, HostCommand::Pause))
+                    .execute(owner.status().request(2, command))
                     .value
                     .unwrap();
             }
@@ -392,9 +401,28 @@ fn guest_reset_changes_generation_without_publishing_a_completed_field() {
             assert_eq!(status.cck, reference.cck);
             assert_eq!(status.generation, generation + 1);
             assert_eq!(status.field_number, 0);
-            let stopped = previous_field != 0 && pause;
+            let stopped = switch || (previous_field != 0 && pause);
             assert_eq!(status.running, !stopped);
             assert_eq!(status.pause_pending, pause && !stopped);
+            if switch {
+                assert_eq!(status.view, ViewMode::Developer);
+                assert!(!status.switch_pending);
+            }
+            let tracks = owner.take_closed_tracks();
+            if stopped {
+                let [track] = tracks.as_slice() else {
+                    panic!("Expected one changed track at the reset stop");
+                };
+                assert_eq!(
+                    (track.disk_id(), track.drive(), track.surface()),
+                    ("source-id", 0, 0)
+                );
+                assert_eq!(track.exceptional_positions(), [11, 23]);
+                assert_eq!(owner.pending_recording_tracks(), 0);
+            } else {
+                assert!(tracks.is_empty());
+                assert_eq!(owner.pending_recording_tracks(), 1);
+            }
             assert!(!owner.publish(&video).unwrap());
             assert_eq!(
                 video.try_consume(status.generation, |_, _| ()).unwrap(),

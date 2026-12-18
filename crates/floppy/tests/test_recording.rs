@@ -1,16 +1,16 @@
 mod common;
-use common::{capture, disk_with_tracks, next_index};
+use common::{
+    capture, disk_with_tracks, expect_no_changes, next_index, prepare_lower_head_write,
+    seek_inward_and_reset, short_raw_disk, spin_to_index, write_both_heads,
+};
 #[path = "support/magnetic_storage.rs"]
 mod magnetic_storage;
-#[path = "support/recording_before.rs"]
-mod recording_before;
 
 use config::floppy_geometry::UniformTrackGrid;
 use config::VideoStandard;
 use drive::{ScheduledFloppy, Track};
 use floppy as drive;
 use magnetic_storage::magnetic_storage_bytes;
-use recording_before::track_before;
 
 fn four_recording_drives(
     standard: VideoStandard,
@@ -33,9 +33,13 @@ fn four_recording_drives(
     Ok(drives)
 }
 
+fn close_write(drive: &mut ScheduledFloppy) {
+    capture(drive, |pins| pins.write_enable_high = true);
+    drive.step_cck();
+}
+
 #[test]
-fn full_turns_and_same_clock_side_change_and_reset_fit_the_atomic_reservation() -> Result<(), String>
-{
+fn full_turns_and_same_clock_side_change_and_reset_collect_both_surfaces() -> Result<(), String> {
     for standard in [VideoStandard::Pal, VideoStandard::Ntsc] {
         let hz = standard.color_clock_hz();
         let turn = hz / 5;
@@ -45,14 +49,9 @@ fn full_turns_and_same_clock_side_change_and_reset_fit_the_atomic_reservation() 
             VideoStandard::Pal => 88_673,
             VideoStandard::Ntsc => 89_489,
         };
-        let angular_bytes = turn.div_ceil(8) as usize;
-        let blank = Track::from_grid_cells(hz, vec![0; packed]).unwrap();
+        let blank = Track::from_grid_cells(hz, vec![0; packed])?;
         let mut drives = four_recording_drives(standard, &blank)?;
-        drives.enable_floppy_recording_observer_with_capacity(8);
-        let reserve = drives.recording_storage().unwrap();
-        assert_eq!(reserve.gate_capacity, 8);
-        assert_eq!(reserve.active_capacity_bytes, 4 * angular_bytes);
-        assert_eq!(reserve.sample_capacity, 4 * angular_bytes + 4);
+        drives.enable_floppy_recording_observer();
 
         capture(&mut drives, |pins| {
             pins.write_enable_high = false;
@@ -61,36 +60,34 @@ fn full_turns_and_same_clock_side_change_and_reset_fit_the_atomic_reservation() 
         for _ in 0..turn {
             drives.step_cck();
         }
-        capture(&mut drives, |pins| pins.write_enable_high = true);
-        drives.step_cck();
-        let full = drives.recording_storage().unwrap();
-        assert_eq!(full.gates, 4);
-        assert_eq!(full.sample_bytes, 4 * angular_bytes);
+        close_write(&mut drives);
+        assert_eq!(drives.pending_track_count(), Some(4));
 
         capture(&mut drives, |pins| pins.control = 0x07);
         drives.step_cck();
-        assert_eq!(drives.recording_storage().unwrap(), full);
-        let filled = drives.take_floppy_recordings().into_snapshots();
-        assert_eq!(filled.len(), 4);
-        for (drive, snapshot) in filled.iter().enumerate() {
+        assert_eq!(drives.pending_track_count(), Some(4));
+        let mut collected = [false; 4];
+        drives.collect_changed_tracks(|change| {
+            assert_eq!(change.surface, 1);
+            assert_eq!(change.clock_hz, hz);
+            assert!(!collected[change.drive]);
+            collected[change.drive] = true;
             assert_eq!(
-                (snapshot.drive(), snapshot.surface(), snapshot.count()),
-                (drive, 1, turn)
-            );
-            assert_eq!(
-                magnetic_storage_bytes(snapshot.track()),
+                magnetic_storage_bytes(change.track),
                 Some((packed, exact_track - packed))
             );
-            assert!(snapshot.impulse_positions().iter().copied().eq(0..turn));
-        }
-        assert_eq!(drives.recording_storage().unwrap(), reserve);
+            assert!(change.track.impulse_positions(hz).into_iter().eq(0..turn));
+        });
+        assert_eq!(collected, [true; 4]);
+        assert_eq!(drives.pending_track_count(), Some(0));
         next_index(&mut drives, standard);
 
         capture(&mut drives, |pins| pins.write_enable_high = false);
         for offset in 0..turn {
             drives.step_cck();
             if offset == turn / 2 {
-                assert!(drives.take_floppy_recordings().is_empty());
+                assert_eq!(drives.pending_track_count(), Some(4));
+                expect_no_changes(&mut drives);
             }
         }
         // Revisit position one after INDEX and cancel its earlier pulse.
@@ -99,47 +96,35 @@ fn full_turns_and_same_clock_side_change_and_reset_fit_the_atomic_reservation() 
         capture(&mut drives, |pins| pins.control = 0x03);
         drives.step_cck();
         drives.reset();
-        let closed = drives.recording_storage().unwrap();
-        assert_eq!(
-            (closed.gates, closed.sample_bytes),
-            (8, 4 * angular_bytes + 4)
-        );
-        let snapshots = drives.take_floppy_recordings().into_snapshots();
-        assert_eq!(snapshots.len(), 8);
-        for (order, snapshot) in snapshots.iter().enumerate() {
-            let surface = order / 4;
-            assert_eq!((snapshot.drive(), snapshot.surface()), (order % 4, surface));
-            let erased = if surface == 0 { 1 } else { 2 };
+
+        assert_eq!(drives.pending_track_count(), Some(8));
+        let mut collected = [[false; 2]; 4];
+        drives.collect_changed_tracks(|change| {
+            assert_eq!(change.clock_hz, hz);
+            let seen = &mut collected[change.drive][change.surface];
+            assert!(!*seen);
+            *seen = true;
+            let erased = if change.surface == 0 { 1 } else { 2 };
             let expected = (0..turn).filter(|tick| *tick != erased);
-            assert!(snapshot.impulse_positions().iter().copied().eq(expected));
+            assert!(change.track.impulse_positions(hz).into_iter().eq(expected));
             assert_eq!(
-                magnetic_storage_bytes(snapshot.track()),
+                magnetic_storage_bytes(change.track),
                 Some((packed, exact_track - packed))
             );
-            if surface == 0 {
-                assert_eq!(
-                    (snapshot.first_tick(), snapshot.count(), snapshot.sample(0)),
-                    (1, turn, (false, false))
-                );
-            } else {
-                assert_eq!(
-                    (snapshot.first_tick(), snapshot.count(), snapshot.sample(0)),
-                    (2, 1, (true, false))
-                );
-            }
-        }
-        assert_eq!(drives.recording_storage().unwrap(), reserve);
-        assert!(drives.take_floppy_recordings().is_empty());
+        });
+        assert_eq!(collected, [[true; 2]; 4]);
+        assert_eq!(drives.pending_track_count(), Some(0));
+        expect_no_changes(&mut drives);
     }
 
     Ok(())
 }
 
 #[test]
-fn detached_gates_keep_their_closure_surfaces_through_wrap_overlap_and_eject() {
+fn reopened_track_collects_only_its_latest_closed_state_after_wrap_and_overlap() {
     let standard = VideoStandard::Pal;
     let hz = standard.color_clock_hz();
-    let turn = hz / 5;
+    let turn = 709_379;
     let mut packed = vec![0; 12_668];
     packed[0] = 0x80; // A pulse at the first trailing boundary, tick +8.
     packed[12_667] = 0x40; // A pulse at the penultimate boundary, tick -7.
@@ -148,7 +133,7 @@ fn detached_gates_keep_their_closure_surfaces_through_wrap_overlap_and_eject() {
     observed
         .drive_mut(0)
         .insert_disk(disk_with_tracks([track]).expect("assemble test disk"));
-    common::spin_to_index(&mut observed, standard);
+    spin_to_index(&mut observed, standard);
     for _ in 1..turn {
         observed.step_cck();
     }
@@ -158,13 +143,15 @@ fn detached_gates_keep_their_closure_surfaces_through_wrap_overlap_and_eject() {
         pins.write_data_high = false;
     });
     observed.step_cck();
-    capture(&mut observed, |pins| pins.write_enable_high = true);
-    observed.step_cck();
+    close_write(&mut observed);
     next_index(&mut observed, standard);
     let mut disabled = observed.clone();
     observed.enable_floppy_recording_observer();
 
     let script = |drive: &mut ScheduledFloppy| {
+        let pulses =
+            |drive: &ScheduledFloppy| drive.tracks(0).as_ref().unwrap()[0].impulse_positions(hz);
+        assert_eq!(pulses(drive), [0, 8, turn - 7]);
         for _ in 0..turn - 2 {
             drive.step_cck();
         }
@@ -175,8 +162,8 @@ fn detached_gates_keep_their_closure_surfaces_through_wrap_overlap_and_eject() {
             });
             drive.step_cck();
         }
-        capture(drive, |pins| pins.write_enable_high = true);
-        drive.step_cck();
+        assert_eq!(pulses(drive), [1, 8, turn - 7]);
+        close_write(drive);
         next_index(drive, standard);
         for pulse in [false, false, true] {
             capture(drive, |pins| {
@@ -185,189 +172,222 @@ fn detached_gates_keep_their_closure_surfaces_through_wrap_overlap_and_eject() {
             });
             drive.step_cck();
         }
+        assert_eq!(pulses(drive), [3, 8, turn - 7]);
     };
     script(&mut observed);
     script(&mut disabled);
-    assert_eq!(disabled.recording_storage(), None);
-    assert!(disabled.take_floppy_recordings().is_empty());
+    assert_eq!(disabled.pending_track_count(), None);
+    expect_no_changes(&mut disabled);
     assert_eq!(observed.tracks(0), disabled.tracks(0));
     assert_eq!(observed.pins, disabled.pins);
 
-    // The second gate has erased the pulse at +1 and recorded a new one at +3.
-    // The first drain must see the earlier surface and leave the erase gate open.
-    let earlier = observed.take_floppy_recordings();
-    assert!(observed.take_floppy_recordings().is_empty());
-    let mut readback = observed.clone();
-    for drive in [&mut readback, &mut disabled] {
-        capture(drive, |pins| pins.write_enable_high = true);
+    assert_eq!(observed.pending_track_count(), Some(1));
+    assert!(observed.recording_pending(0));
+    assert!(!observed.has_eligible_track_changes(0));
+    expect_no_changes(&mut observed);
+    expect_no_changes(&mut observed);
+    assert_eq!(observed.pending_track_count(), Some(1));
+
+    let mut ejected = observed.clone();
+    ejected.drive_mut(0).eject_disk();
+    assert!(ejected.tracks(0).is_none());
+    assert_eq!(ejected.pending_track_count(), Some(0));
+    assert!(!ejected.recording_pending(0));
+    expect_no_changes(&mut ejected);
+
+    for drive in [&mut observed, &mut disabled] {
+        close_write(drive);
     }
+    assert!(observed.has_eligible_track_changes(0));
+    let mut collected = Vec::new();
+    observed.collect_changed_tracks(|change| {
+        assert_eq!((change.drive, change.surface, change.clock_hz), (0, 0, hz));
+        collected.push(change.track.impulse_positions(hz));
+    });
+    assert_eq!(collected, [vec![3, 8, turn - 7]]);
+    assert_eq!(observed.pending_track_count(), Some(0));
+    assert!(!observed.recording_pending(0));
+    expect_no_changes(&mut observed);
     for _ in 0..turn {
-        readback.step_cck();
+        observed.step_cck();
         disabled.step_cck();
-        assert_eq!(disabled.pins, readback.pins);
+        assert_eq!(disabled.pins, observed.pins);
     }
-    assert!(disabled.take_floppy_recordings().is_empty());
-
-    // The host finishes the open gate before ejection detaches its samples.
-    observed.finish_floppy_recording(0);
-    assert_eq!(observed.recording_storage().unwrap().gates, 1);
-    observed.drive_mut(0).eject_disk();
-    assert_eq!(observed.recording_storage().unwrap().gates, 0);
-    assert!(observed.tracks(0).is_none());
-    let later = observed.take_floppy_recordings();
-    assert!(observed.take_floppy_recordings().is_empty());
-
-    let assert_snapshot = |gates: floppy::MagneticRecordings, expected: &[u32]| {
-        let snapshots = gates.into_snapshots();
-        assert_eq!(snapshots.len(), 1);
-        let snapshot = &snapshots[0];
-        assert_eq!(
-            (snapshot.drive(), snapshot.surface(), snapshot.clock_hz()),
-            (0, 0, hz)
-        );
-        assert_eq!(snapshot.impulse_positions(), expected);
-    };
-    assert_snapshot(earlier.clone(), &[1, 8, turn - 7]);
-    assert_snapshot(later.clone(), &[3, 8, turn - 7]);
-
-    let inspect = |gate: &mut floppy::MagneticRecording<'_>| {
-        let header = (
-            gate.drive(),
-            gate.surface(),
-            gate.clock_hz(),
-            gate.first_tick(),
-            gate.count(),
-        );
-        let samples: Vec<_> = (0..gate.count())
-            .map(|offset| gate.sample(offset))
-            .collect();
-        let neighboring_ticks = [turn - 1, 0, 1, 2, 3];
-        let probe_after = || neighboring_ticks.map(|tick| gate.track().pulse_at(tick, hz));
-        let after = probe_after();
-        let before = neighboring_ticks.map(track_before(gate));
-        assert_eq!(probe_after(), after, "re-read the same closure");
-        (header, samples, before, after)
-    };
-    assert_eq!(
-        earlier.map(inspect),
-        [(
-            (0, 0, hz, turn - 1, 4),
-            vec![(false, false), (true, false), (false, true), (false, false)],
-            [false, true, false, false, false],
-            [false, false, true, false, false],
-        )]
-    );
-    assert_eq!(
-        later.map(inspect),
-        [(
-            (0, 0, hz, 1, 3),
-            vec![(true, false), (false, false), (false, true)],
-            [false, false, true, false, false],
-            [false, false, false, false, true],
-        )]
-    );
+    expect_no_changes(&mut disabled);
 }
 
 #[test]
-fn closing_an_unchanged_gate_leaves_no_track_snapshot() {
+fn replaying_equal_samples_on_a_grid_leaves_no_pending_track() {
     let standard = VideoStandard::Ntsc;
+    let hz = standard.color_clock_hz();
     let mut packed = vec![0; 12_784];
     packed[0] = 0x80; // The only pulse is at tick +8 from INDEX in NTSC.
-    let track = Track::from_grid_cells(standard.color_clock_hz(), packed).unwrap();
+    let track = Track::from_grid_cells(hz, packed).unwrap();
     let mut drive = ScheduledFloppy::new(standard);
     drive
         .drive_mut(0)
-        .insert_disk(disk_with_tracks([track]).unwrap());
-    common::spin_to_index(&mut drive, standard);
+        .insert_disk(disk_with_tracks([track.clone(), Track::silent()]).unwrap());
+    spin_to_index(&mut drive, standard);
     drive.enable_floppy_recording_observer();
-    capture(&mut drive, |pins| pins.write_enable_high = false);
+
+    capture(&mut drive, |pins| {
+        pins.write_enable_high = false;
+        pins.write_data_high = true;
+    });
     for tick in 1..=12 {
         capture(&mut drive, |pins| pins.write_data_high = tick != 8);
         drive.step_cck();
+        assert_eq!(drive.pending_track_count(), Some(0));
+        assert_eq!(drive.tracks(0).as_ref().unwrap()[0], track);
     }
-    assert!(drive.take_floppy_recordings().into_snapshots().is_empty());
+    assert!(drive.recording_pending(0));
+    expect_no_changes(&mut drive);
+    close_write(&mut drive);
+    assert!(!drive.recording_pending(0));
 
-    capture(&mut drive, |pins| pins.write_enable_high = true);
+    capture(&mut drive, |pins| {
+        pins.control = 0x73;
+        pins.write_enable_high = false;
+    });
     drive.step_cck();
-    assert_eq!(drive.recording_storage().unwrap().gates, 1);
-    assert!(drive.take_floppy_recordings().into_snapshots().is_empty());
+    assert_eq!(drive.tracks(0).as_ref().unwrap()[1], Track::silent());
+    close_write(&mut drive);
+    assert_eq!(drive.pending_track_count(), Some(0));
+    expect_no_changes(&mut drive);
 }
 
 #[test]
-fn boundary_collection_adopts_detached_versions_first() {
+fn observation_reuse_does_not_republish_outgoing_work() {
     let standard = VideoStandard::Pal;
     let hz = standard.color_clock_hz();
     let blank = Track::from_grid_cells(hz, vec![0; 12_668]).unwrap();
-    let mut tiny = ScheduledFloppy::new(standard);
-    tiny.drive_mut(0)
+    let mut outgoing = ScheduledFloppy::new(standard);
+    outgoing
+        .drive_mut(0)
         .insert_disk(disk_with_tracks([blank]).unwrap());
-    common::spin_to_index(&mut tiny, standard);
-    let mut ample = tiny.clone();
-    tiny.enable_floppy_recording_observer_with_capacity(1);
-    ample.enable_floppy_recording_observer_with_capacity(64);
+    spin_to_index(&mut outgoing, standard);
+    let mut continuous = outgoing.clone();
+    outgoing.enable_floppy_recording_observer();
+    continuous.enable_floppy_recording_observer();
 
-    let pulse = |drive: &mut ScheduledFloppy| {
+    let write = |drive: &mut ScheduledFloppy| {
         capture(drive, |pins| {
             pins.write_data_high = false;
             pins.write_enable_high = false;
         });
-    };
-    let close = |drive: &mut ScheduledFloppy| {
-        capture(drive, |pins| pins.write_enable_high = true);
         drive.step_cck();
+        close_write(drive);
     };
-    for drive in [&mut tiny, &mut ample] {
-        pulse(drive);
-        drive.step_cck();
-        close(drive);
+    for drive in [&mut outgoing, &mut continuous] {
+        write(drive);
     }
-    assert!(tiny.recording_pending(0));
-    let mut adopted =
-        ScheduledFloppy::from_state(tiny.with_track_storage(|i| tiny.tracks(i).clone()), 0);
-    adopted.reuse_floppy_recording_observer(&mut tiny);
-    assert!(tiny.take_floppy_recordings().is_empty());
-    assert_eq!(adopted.recording_storage().unwrap().gates, 0);
-    assert!(adopted.recording_pending(0));
 
-    let mut adopted_versions = Vec::new();
-    for _ in 1..64 {
-        for drive in [&mut adopted, &mut ample] {
-            pulse(drive);
-            drive.step_cck();
-            close(drive);
+    let collect_pulses = |drive: &mut ScheduledFloppy| {
+        let mut pulses = Vec::new();
+        drive.collect_changed_tracks(|change| {
+            assert_eq!((change.drive, change.surface, change.clock_hz), (0, 0, hz));
+            pulses.push(change.track.impulse_positions(hz));
+        });
+        pulses
+    };
+    let first = collect_pulses(&mut outgoing);
+    assert_eq!(first, [vec![1]]);
+    let mut restored = ScheduledFloppy::from_state(
+        outgoing.with_track_storage(|drive| outgoing.tracks(drive).clone()),
+        0,
+    );
+    write(&mut outgoing);
+    assert!(outgoing.has_eligible_track_changes(0));
+    restored.reuse_floppy_recording_observer(&mut outgoing);
+    assert_eq!(outgoing.pending_track_count(), None);
+    expect_no_changes(&mut outgoing);
+    assert_eq!(restored.pending_track_count(), Some(0));
+    assert!(!restored.recording_pending(0));
+    expect_no_changes(&mut restored);
+
+    for writes in 2..=64 {
+        for drive in [&mut restored, &mut continuous] {
+            write(drive);
+            assert_eq!(drive.pending_track_count(), Some(1));
         }
-        adopted_versions.extend(adopted.take_floppy_recordings().into_snapshots());
+        let expected: Vec<_> = (1..=writes * 2 - 1).step_by(2).collect();
+        let continuous_prefix = continuous.tracks(0).as_ref().unwrap()[0].impulse_positions(hz);
+        assert_eq!(continuous_prefix, expected);
+        assert_eq!(collect_pulses(&mut restored), [continuous_prefix]);
     }
-    let ample_versions = ample.take_floppy_recordings().into_snapshots();
-    assert_eq!(adopted_versions, ample_versions);
-    assert_eq!(adopted_versions.len(), 64);
-    for (index, snapshot) in adopted_versions.iter().enumerate() {
-        let expected = (1..=index * 2 + 1).step_by(2).map(|tick| tick as u32);
-        assert!(snapshot.impulse_positions().iter().copied().eq(expected));
-    }
-    assert!(adopted.take_floppy_recordings().is_empty());
+    assert_eq!(
+        collect_pulses(&mut continuous),
+        [(1..=127).step_by(2).collect::<Vec<_>>()]
+    );
+    assert_eq!(first, [vec![1]]);
+    expect_no_changes(&mut restored);
+    expect_no_changes(&mut continuous);
 }
 
 #[test]
-#[should_panic(expected = "Floppy recording queue overflow on DF0: 1 of 1 gates")]
-fn exceeding_the_fixed_reservation_panics_at_the_second_closure() {
+fn thirty_distinct_changed_surfaces_fit_and_the_next_one_panics() -> Result<(), String> {
     let standard = VideoStandard::Pal;
+    let hz = standard.color_clock_hz();
     let mut drive = ScheduledFloppy::new(standard);
-    drive
-        .drive_mut(0)
-        .insert_disk(disk_with_tracks([Track::silent()]).unwrap());
-    common::spin_to_index(&mut drive, standard);
-    drive.enable_floppy_recording_observer_with_capacity(1);
-    for _ in 0..2 {
-        capture(&mut drive, |pins| pins.write_enable_high = false);
-        drive.step_cck();
-        capture(&mut drive, |pins| pins.write_enable_high = true);
-        drive.step_cck();
+    drive.drive_mut(0).insert_disk(short_raw_disk()?);
+    drive.enable_floppy_recording_observer();
+
+    // Deliberately withhold collection across many head moves and resets.
+    for cylinder in 0..15 {
+        write_both_heads(&mut drive);
+        assert_eq!(drive.pending_track_count(), Some(2 * (cylinder + 1)));
+        if cylinder == 14 {
+            drive.reset();
+        } else {
+            seek_inward_and_reset(&mut drive);
+        }
     }
+
+    spin_to_index(&mut drive, standard);
+    assert!(!drive.tracks(0).as_ref().unwrap()[28].pulse_at(1, hz));
+    capture(&mut drive, |pins| {
+        pins.write_enable_high = false;
+        pins.write_data_high = false;
+    });
+    drive.step_cck();
+    assert!(drive.tracks(0).as_ref().unwrap()[28].pulse_at(1, hz));
+    assert_eq!(drive.pending_track_count(), Some(30));
+
+    let mut collected = drive.clone();
+    seek_inward_and_reset(&mut collected);
+    let tracks = collected.tracks(0).as_ref().unwrap()[..30].to_vec();
+    let mut seen = [false; 30];
+    collected.collect_changed_tracks(|change| {
+        assert_eq!((change.drive, change.clock_hz), (0, hz));
+        assert!(!seen[change.surface]);
+        seen[change.surface] = true;
+        assert_eq!(change.track, &tracks[change.surface]);
+    });
+    assert_eq!(seen, [true; 30]);
+    assert_eq!(collected.pending_track_count(), Some(0));
+    expect_no_changes(&mut collected);
+    write_both_heads(&mut collected);
+    collected.reset();
+    let mut reused = Vec::new();
+    collected.collect_changed_tracks(|change| reused.push((change.drive, change.surface)));
+    reused.sort_unstable();
+    assert_eq!(reused, [(0, 30), (0, 31)]);
+    expect_no_changes(&mut collected);
+
+    seek_inward_and_reset(&mut drive);
+    prepare_lower_head_write(&mut drive);
+    assert_eq!(drive.pending_track_count(), Some(30));
+    let failure = std::panic::catch_unwind(move || drive.step_cck())
+        .expect_err("changing surface 30 must overflow the changed-track list");
+    assert_eq!(
+        failure.downcast_ref::<String>().map(String::as_str),
+        Some("Floppy changed-track list overflow on DF0: surface 30 exceeds capacity 30")
+    );
+    Ok(())
 }
 
 #[test]
-fn four_carried_turns_and_two_full_slices_fill_the_reservation_in_order() -> Result<(), String> {
+fn four_carried_turns_and_two_full_slices_collect_only_the_changed_side() -> Result<(), String> {
     const INTERVAL_CCKS: u32 = 144_000;
     let standard = VideoStandard::Ntsc;
     let hz = standard.color_clock_hz();
@@ -375,11 +395,6 @@ fn four_carried_turns_and_two_full_slices_fill_the_reservation_in_order() -> Res
     let blank = Track::from_grid_cells(hz, vec![0; 12_784])?;
     let mut drives = four_recording_drives(standard, &blank)?;
     drives.enable_floppy_recording_observer();
-    let reserved = drives.recording_storage().unwrap();
-    let expected_gates = 4 * (INTERVAL_CCKS as usize + 1);
-    let expected_bytes = 4 * (turn.div_ceil(8) + INTERVAL_CCKS) as usize;
-    assert_eq!(reserved.gate_capacity, expected_gates);
-    assert_eq!(reserved.sample_capacity, expected_bytes);
 
     capture(&mut drives, |pins| {
         pins.write_enable_high = false;
@@ -390,13 +405,14 @@ fn four_carried_turns_and_two_full_slices_fill_the_reservation_in_order() -> Res
     for tick in 2..=turn {
         drives.step_cck();
         if tick % INTERVAL_CCKS == 0 {
-            assert!(drives.take_floppy_recordings().is_empty());
+            assert_eq!(drives.pending_track_count(), Some(4));
+            expect_no_changes(&mut drives);
         }
     }
-    assert!(drives.take_floppy_recordings().is_empty());
+    expect_no_changes(&mut drives);
 
     // Alternate SIDE each clock. Reset closes the final four writes without
-    // advancing the spindle, so every accepted clock contributes a closure.
+    // advancing the spindle.
     for tick in 1..=INTERVAL_CCKS {
         capture(&mut drives, |pins| {
             pins.control = if tick % 2 == 0 { 0x03 } else { 0x07 };
@@ -405,32 +421,19 @@ fn four_carried_turns_and_two_full_slices_fill_the_reservation_in_order() -> Res
         drives.step_cck();
     }
     drives.reset();
-    let occupied = drives.recording_storage().unwrap();
-    assert_eq!(occupied.gates, expected_gates);
-    assert_eq!(occupied.sample_bytes, expected_bytes);
-
-    let records = drives.take_floppy_recordings();
-    assert_eq!(drives.recording_storage().unwrap(), reserved);
-    assert!(drives.take_floppy_recordings().is_empty());
-    let mut order = 0;
-    records.map(|record| {
-        let tick = (order / 4) as u32;
-        let surface = usize::from(tick % 2 == 0);
-        assert_eq!((record.drive(), record.surface()), (order % 4, surface));
-        if tick == 0 {
-            assert_eq!((record.first_tick(), record.count()), (1, turn));
-            assert_eq!(record.sample(0), (false, true));
-        } else {
-            assert_eq!((record.first_tick(), record.count()), (tick, 1));
-            assert_eq!(record.sample(0), (false, tick == INTERVAL_CCKS));
-        }
-        assert_eq!(record.track().pulse_at(1, hz), surface == 1);
-        assert_eq!(
-            record.track().pulse_at(INTERVAL_CCKS, hz),
-            tick == INTERVAL_CCKS
-        );
-        order += 1;
+    assert_eq!(drives.pending_track_count(), Some(4));
+    let mut collected = [false; 4];
+    drives.collect_changed_tracks(|change| {
+        assert_eq!((change.surface, change.clock_hz), (1, hz));
+        assert!(!collected[change.drive]);
+        collected[change.drive] = true;
+        assert_eq!(change.track.impulse_positions(hz), [1, INTERVAL_CCKS]);
     });
-    assert_eq!(order, expected_gates);
+    assert_eq!(collected, [true; 4]);
+    for drive in 0..4 {
+        assert_eq!(drives.tracks(drive).as_ref().unwrap()[0], blank);
+    }
+    assert_eq!(drives.pending_track_count(), Some(0));
+    expect_no_changes(&mut drives);
     Ok(())
 }

@@ -6,7 +6,7 @@ category: "Design"
 subsystem: "floppy"
 status: "active"
 created: 2026-09-06
-updated: 2026-12-15
+updated: 2026-12-18
 related: ["[CIA.md](CIA.md)", "[Paula.md](Paula.md)", "[Agnus.md](Agnus.md)", "[DMA.md](DMA.md)", "[MemoryBus.md](MemoryBus.md)", "[Machine Loop.md](Machine%20Loop.md)"]
 tracked_paths:
   - "crates/floppy"
@@ -275,55 +275,39 @@ sample also qualifies. Opening the gate without an accepted sample leaves
 the track in its original form. The change concerns only the written
 surface and needs no recording observer.
 
-The recording observer closes a write when the physical gate goes inactive,
-the head addresses a different track, or the drive otherwise ceases to be
-eligible to write. Reset closes all open writes. Ejection and loss of write
-access also close the affected write. The controller captures the old track
-before a host command replaces its medium. Paula's DMA can finish before the serializer
-drains. DMA completion, a gap between pulses or a motor-off command alone
-can occur while the write continues. A head change and a subsequent reset
-can each close a write on every selected drive in one CCK.
+A write ends when the physical gate goes inactive, the head addresses a
+different track, or the drive otherwise loses write eligibility. Reset ends
+all open writes and keeps the mounted magnetic data. Paula's DMA can finish
+before the serializer drains. DMA completion, a gap between pulses or a
+motor-off command alone can occur while the write continues.
 
-A write that changes a track produces one immutable version at closure. The
-version contains the actual angular positions of the magnetic impulses over a
-full turn, including the untouched arc. An erased impulse is absent at its
-former position. The snapshot identifies the original mount, disk, drive and
-track. A later write to the same track has its own version. The worker sends
-the waiting snapshots in closure order at field end, even when it skips the
-picture. A stop also sends waiting snapshots before any further
-CCKs. If a command closes a write while execution is stopped, the worker
-sends the snapshot while stopped. An open write may span fields or a Pause and
-contributes a snapshot only when it closes with a changed track.
+A writable mount prepares packed cells and reserves storage for pulses
+between cell crossings before the drive accepts writes. The drive changes
+the mounted surface directly when it accepts a pulse or erasure. An
+observing drive records the first change to each track in a list for that
+mount. Adopting the local cell grid counts as a change for a populated raw
+track. Equal samples on a prepared track leave the list as it is. Returning
+to a track uses its existing entry through a lookup by cylinder and side.
+The list holds 30 distinct tracks per drive. Head travel limits an ordinary
+field to 16 new tracks in PAL or 14 in NTSC, with room for an open track
+carried from the previous field. If a further changed track cannot fit, the
+emulator stops with an error.
 
-An observing session reserves space outside emulated clocks for two runs
-of up to 72,000 CCK each and an open turn carried in on each drive. Each
-drive can start one nonempty recording per CCK. A head change followed
-by reset can close one old and one new recording per drive in the same
-clock. An open recording retains the first former value at each visited
-position, including erasures, equal values and revisits across INDEX.
-The mounted track holds the latest written values.
+At field end or an earlier actual stop, Exchange collects the latest
+complete contents of each changed track whose write has ended. A command
+that ends a write while stopped also triggers collection. A track with an
+open write stays pending, even when it changed during an earlier write
+in the same field. Pause can leave that write open. The worker borrows each
+eligible surface and copies its packed turn and ordered exceptional pulse
+positions directly into an owned message. Collection proceeds when the
+worker skips the picture. Each message identifies the original mount, disk,
+drive and track. An unfinished field keeps its pending changes until an
+existing collection boundary. Direct callers request collection explicitly.
 
-A closure appends the visited interval and its former values to the
-reserved storage. An append that exceeds the reservation stops emulation
-with an error. When a caller collects the closed recordings outside the
-emulated clock loop, the observer works backward from the mounted surface,
-undoing the open write and then each closed write. It retains the values at
-each closure so the consumer can read the exact versions in closure order.
-Exchange requests collection at field end or an earlier stop. In ordinary
-playback, a field extended by the guest keeps its closed recordings attached
-until one of those events. Tests and other direct callers collect explicitly.
-Collection keeps open recordings in place. If playback adopts an observing
-session, previously detached observations arrive first.
-
-Each writable drive also reserves buffers for the surfaces its head
-can reach over the two-field interval used for sizing. SIDE can switch
-immediately. A move to another cylinder takes at least the head travel
-time. Reset can cancel pending travel and clear settling after arrival.
-A first write draws on the reserve if the surface needs local packed cells
-or an off-grid pulse buffer. Explicit collection and host media changes
-refill used buffers and release retired raw storage outside emulated clocks.
-The drive uses these physical buffers when observation is disabled, without
-reserving any observer storage.
+Eject and replacement discard the outgoing mount's open and pending
+changes and any of its messages still held by the worker. A message already
+in the host event queue retains its original identity and is subject to the
+host's authorization and completion rules.
 
 For a writable ordinary ADF, the disk-image adapter decodes sectors from the
 complete circular track. It checks track and sector numbers and both sector
@@ -331,7 +315,10 @@ checksums before changing payloads in the current ADF. The validated sector
 number locates each payload. Invalid or ambiguous sectors leave their file
 data intact, and sectors outside the accepted update keep their file contents.
 The format discards changes to sector labels and physical layout silently.
-If no validated sector payload changes, the ADF stays intact. The drive
+If a later write damages an otherwise valid sector before collection, only
+the latest track reaches the host and the earlier valid sector update may
+never reach the image. If no validated sector payload changes, the ADF
+stays intact. The drive
 retains its mounted raw tracks, labels and recording phases until ejection.
 Reinsertion prepares tracks from the current ADF. [Player disk controls](Application/GUI.md)
 
@@ -417,7 +404,7 @@ still holds the original disk under the same mount, and that the storage
 binding still authorizes the target. An invalid target or mount is refused
 and reported against the original drive and disk. For each valid
 snapshot, it starts one asynchronous attempt as soon as the storage for that
-binding is ready. Attempts for the same source run in closure order. The
+binding is ready. Attempts for the same source run in delivery order. The
 host applies all accepted changes from one snapshot together. It checks the
 original binding again before publication as the storage route permits.
 

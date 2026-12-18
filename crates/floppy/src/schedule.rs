@@ -1,20 +1,11 @@
 //! Physical drive deadlines in the connector's color-clock domain.
 
 use crate::media::TrackSpare;
-use crate::recording::{GATE_CAPACITY, WRITE_RESERVATION_CCKS};
 use crate::{
-    DiskSignalSource, DriveConnector, DriveOutputs, FloppyController, FloppyDrive, FloppyInputs,
-    FloppyRecordingProgress, MagneticRecordings, Track, FLOPPY_DRIVE_COUNT, HEADS_PER_DISK,
-    HEAD_TRAVEL_US,
+    ChangedTrack, DiskSignalSource, DriveConnector, DriveOutputs, FloppyController, FloppyDrive,
+    FloppyInputs, FloppyRecordingProgress, Track, TrackTiming, CHANGED_TRACK_CAPACITY,
+    FLOPPY_DRIVE_COUNT,
 };
-
-const MIN_HEAD_TRAVEL_CCKS: u32 = ((config::VideoStandard::Pal.color_clock_hz() as u64
-    * HEAD_TRAVEL_US as u64)
-    .div_ceil(1_000_000)) as u32;
-// Start on either side of the current cylinder and allow the first arrival on
-// the first CCK. Reset may skip settling after arrival, but never shortens travel.
-const WRITABLE_SURFACES: usize =
-    HEADS_PER_DISK as usize * (2 + (WRITE_RESERVATION_CCKS - 1) / MIN_HEAD_TRAVEL_CCKS) as usize;
 
 #[derive(Debug, Clone, Copy)]
 pub enum PhysicalAction {
@@ -112,6 +103,8 @@ impl std::ops::Deref for ScheduledFloppy {
 pub struct DriveEdit<'a> {
     floppy: &'a mut ScheduledFloppy,
     index: usize,
+    media_revision: u64,
+    was_writable: bool,
 }
 
 impl std::ops::Deref for DriveEdit<'_> {
@@ -126,14 +119,21 @@ impl std::ops::DerefMut for DriveEdit<'_> {
     fn deref_mut(&mut self) -> &mut FloppyDrive {
         // The edit can replace the track or change the write eligibility.
         self.floppy.controller.finish_floppy_recording(self.index);
-        self.floppy.controller.detach_closed_recordings();
         &mut self.floppy.controller.drives[self.index]
     }
 }
 
 impl Drop for DriveEdit<'_> {
     fn drop(&mut self) {
-        self.floppy.prepare_media_spares();
+        let drive = &self.floppy.controller.drives[self.index];
+        let media_changed = drive.media_revision != self.media_revision;
+        let is_writable = drive.needs_track_reserve();
+        if media_changed {
+            self.floppy.controller.discard_floppy_changes(self.index);
+        }
+        if media_changed || self.was_writable != is_writable {
+            self.floppy.prepare_media(self.index);
+        }
         self.floppy.after_host_edit(self.index);
     }
 }
@@ -183,7 +183,9 @@ impl ScheduledFloppy {
                 .unwrap_or(0);
             unit.schedule_media_change(index);
         }
-        unit.prepare_media_spares();
+        for index in 0..FLOPPY_DRIVE_COUNT {
+            unit.prepare_media(index);
+        }
         unit
     }
 
@@ -205,9 +207,11 @@ impl ScheduledFloppy {
     }
 
     pub fn drive_mut(&mut self, index: usize) -> DriveEdit<'_> {
-        self.controller.detach_closed_recordings();
         self.synchronize(index);
+        let drive = &self.controller.drives[index];
         DriveEdit {
+            media_revision: drive.media_revision,
+            was_writable: drive.needs_track_reserve(),
             floppy: self,
             index,
         }
@@ -282,9 +286,9 @@ impl ScheduledFloppy {
             }
         }
         self.controller.set_connections(connected)?;
-        self.prepare_media_spares();
         for (index, changed) in affected.into_iter().enumerate() {
             if changed {
+                self.prepare_media(index);
                 self.after_host_edit(index);
             }
         }
@@ -292,24 +296,17 @@ impl ScheduledFloppy {
     }
 
     pub fn enable_floppy_recording_observer(&mut self) {
-        self.enable_floppy_recording_observer_with_capacity(GATE_CAPACITY);
+        self.controller.start_floppy_recording_observer();
     }
 
-    /// Reserve a fixed number of closed gates. A smaller reserve can test overflow.
-    pub fn enable_floppy_recording_observer_with_capacity(&mut self, gate_capacity: usize) {
-        if self.recording_storage().is_none() {
-            self.controller
-                .start_floppy_recording_observer(gate_capacity);
-        } else {
-            self.controller.detach_closed_recordings();
+    /// Borrow each eligible track once and refill the write reserve outside emulated clocks.
+    pub fn collect_changed_tracks(&mut self, fill: impl FnMut(ChangedTrack<'_>)) {
+        self.controller.collect_changed_tracks(fill);
+        for (drive, spare) in self.controller.drives.iter().zip(&mut self.media_spares) {
+            if drive.needs_track_reserve() {
+                spare.refill(drive.motion.clock_hz);
+            }
         }
-    }
-
-    /// Collect completed versions and refill the write reserve outside emulated clocks.
-    pub fn take_floppy_recordings(&mut self) -> MagneticRecordings {
-        self.prepare_media_spares();
-        self.controller.detach_closed_recordings();
-        self.controller.take_floppy_recordings()
     }
 
     pub fn finish_floppy_recording(&mut self, index: usize) {
@@ -364,12 +361,13 @@ impl ScheduledFloppy {
         self.controller.recording.has_pending(drive)
     }
 
-    /// Inspect live recording storage without decoding or collecting a gate.
-    pub fn recording_storage(&self) -> Option<crate::RecordingStorage> {
-        match &self.controller.recording {
-            crate::Recording::Live(observer) => Some(observer.storage()),
-            _ => None,
-        }
+    pub fn has_eligible_track_changes(&self, drive: usize) -> bool {
+        self.controller.recording.has_eligible(drive)
+    }
+
+    /// Count changed tracks still attached to their mounts.
+    pub fn pending_track_count(&self) -> Option<usize> {
+        self.controller.recording.pending_track_count()
     }
 
     pub fn sample_ciaa_port_a_inputs(&self) -> u8 {
@@ -484,13 +482,24 @@ impl ScheduledFloppy {
         }
     }
 
-    fn prepare_media_spares(&mut self) {
-        for (drive, spare) in self.controller.drives.iter().zip(&mut self.media_spares) {
-            if drive.needs_track_reserve() {
-                spare.prepare(drive.motion.clock_hz, WRITABLE_SURFACES);
-            } else {
-                *spare = TrackSpare::default();
+    fn prepare_media(&mut self, index: usize) {
+        let drive = &mut self.controller.drives[index];
+        let spare = &mut self.media_spares[index];
+        if !drive.needs_track_reserve() {
+            *spare = TrackSpare::default();
+            return;
+        }
+        let clock_hz = drive.motion.clock_hz;
+        if let Some(tracks) = &mut drive.track_data {
+            let mut silent = 0;
+            for track in tracks {
+                track.prepare_for_write(clock_hz);
+                silent += usize::from(track.timing() == TrackTiming::Silent);
             }
+            // Keep one physical buffer available for the write that detects
+            // an overflowing changed-track list, even if every track used one.
+            let surfaces = CHANGED_TRACK_CAPACITY + 1;
+            spare.prepare(clock_hz, silent.min(surfaces), surfaces);
         }
     }
 

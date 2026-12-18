@@ -192,8 +192,8 @@ order from DF0 through DF3. A browser load that finds a competing writer for
 a readable, valid disk installs that drive protected and retains the saved
 unchecked request. A read or validation failure rejects the entire load.
 
-Before capturing a manual or quick save, the frontend settles completed
-recordings relevant to source validation. Capture leaves an open gate active.
+Before capturing a manual or quick save, the frontend settles eligible changes
+relevant to source validation. Capture leaves an open gate active.
 For a load, the frontend settles outstanding recordings relevant to the
 request and reads the current committed sources. The settlement applies to
 the dependent command. While storage is pending, CCKs continue at the normal
@@ -228,10 +228,11 @@ recordings and updates still waiting on disk storage stay with the live session.
 On the next CCK, saved DMA, serializer and connector state deliver the next
 signal at the saved spindle phase. The controller observes the resumed
 recording against the newly prepared source. The drive's current effective
-write protection governs subsequent physical writes. When the resumed write
-changes the track and the gate closes, the worker delivers its complete
-magnetic snapshot at field end or an earlier actual stop. The host can apply
-it once to the restored writable binding using the rules of the image format.
+write protection governs subsequent physical writes. If the
+resumed write changes the track, the track becomes eligible when that write
+ends. At field end or an earlier actual stop, the worker collects the latest
+full track if no write is open on it. The host can apply it once to the
+restored writable binding using the rules of the image format.
 Ordinary ADF keeps validated sector payloads. Extended ADF can keep the raw
 transitions when they fit the track's bit grid. A failed publication preserves
 the latest committed image. [Recording rules](../Floppy.md#spindle-heads-and-magnetic-recording)

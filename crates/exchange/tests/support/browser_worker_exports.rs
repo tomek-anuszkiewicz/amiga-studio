@@ -187,20 +187,18 @@ thread_local! {
     static DISK_RECORDING_GATES: RefCell<Option<Vec<DiskRecordingGate>>> = const { RefCell::new(None) };
 }
 
-pub(crate) fn observe_disk_recording_gates(recordings: &machine_loop::floppy::MagneticRecordings) {
+pub(crate) fn observe_disk_recording_gates(changed: &machine_loop::floppy::ChangedTrack<'_>) {
     DISK_RECORDING_GATES.with_borrow_mut(|capture| {
         let Some(gates) = capture.as_mut() else {
             return;
         };
-        let remaining = 16usize.saturating_sub(gates.len());
-        if remaining > 0 {
-            let observed = recordings.clone().map(|gate| DiskRecordingGate {
-                drive: gate.drive(),
-                surface: gate.surface(),
-                first_tick: gate.first_tick(),
-                ticks: gate.count(),
+        if let Some(span) = changed.last_write.filter(|_| gates.len() < 16) {
+            gates.push(DiskRecordingGate {
+                drive: changed.drive,
+                surface: changed.surface,
+                first_tick: span.first_tick,
+                ticks: span.count,
             });
-            gates.extend(observed.into_iter().take(remaining));
         }
     });
 }

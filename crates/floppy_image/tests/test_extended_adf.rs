@@ -11,13 +11,13 @@ mod track_recording;
 
 use common::capture;
 use config::VideoStandard;
-use drive::ScheduledFloppy;
+use drive::{ScheduledFloppy, TrackTiming};
 use floppy_image::{
     mfm::decode_amiga_sector, prepare_tracks, prepare_tracks_with_format, validate_adf,
     DiskImageFormat, PreparedTrack, RecordedTrack, FORMATTED_DISK_BYTES, MAX_ADF_BYTES,
 };
 use machine_loop::floppy as drive;
-use packed_disk::{apply_snapshot, prepared_disk};
+use packed_disk::{apply_track, collect_tracks, prepared_disk};
 use prepared_tracks::prepared_tracks_match_adf;
 use track_recording::{bit, next_index, nominal_index, read_one_turn, set_bit};
 
@@ -43,6 +43,7 @@ fn a_later_complete_raw_track_includes_an_earlier_uncommitted_change() {
     nominal_index(&mut drive, standard);
 
     let mut at = 0;
+    let mut tracks = Vec::new();
     for pulse_at in [7, 14] {
         for _ in at + 1..pulse_at {
             drive.step_cck();
@@ -55,10 +56,13 @@ fn a_later_complete_raw_track_includes_an_earlier_uncommitted_change() {
         capture(&mut drive, |inputs| inputs.write_enable_high = true);
         drive.step_cck();
         at = pulse_at + 1;
+        let mut collected = collect_tracks(&mut drive);
+        assert_eq!(collected.len(), 1);
+        assert_eq!((collected[0].drive, collected[0].surface), (0, 0));
+        tracks.append(&mut collected);
     }
-
-    let snapshots = drive.take_floppy_recordings().into_snapshots();
-    assert_eq!(snapshots.len(), 2);
+    assert_eq!(tracks[0].exceptional_positions, [7]);
+    assert_eq!(tracks[1].exceptional_positions, [7, 14]);
     let mut expected = vec![0xaa; 12_668];
     expected[..3].copy_from_slice(&[0, 0x09, 0x2a]);
     expected[12_667] = 0xa0;
@@ -72,23 +76,23 @@ fn a_later_complete_raw_track_includes_an_earlier_uncommitted_change() {
     final_pulses.extend_from_slice(&grid_pulses);
     first_pulses.sort_unstable();
     final_pulses.sort_unstable();
-    assert_eq!(snapshots[0].impulse_positions(), first_pulses);
-    assert_eq!(snapshots[1].impulse_positions(), final_pulses);
+    assert_eq!(tracks[0].impulse_positions(), first_pulses);
+    assert_eq!(tracks[1].impulse_positions(), final_pulses);
 
     let format = DiskImageFormat::from_bytes(&original).unwrap();
     let mut first_commit = original.clone();
     expected[0] = 0x80;
-    assert!(apply_snapshot(&format, &mut first_commit, &snapshots[0], standard).unwrap());
+    assert!(apply_track(&format, &mut first_commit, &tracks[0], standard).unwrap());
     assert_eq!(
         first_commit,
         image(&[(1, 101_339, expected.clone()), other.clone()])
     );
 
-    // A later closure carries the earlier pulse even when its publication failed.
+    // The later collection carries the earlier pulse even when its publication failed.
     expected[0] = 0xc0;
     let final_image = image(&[(1, 101_339, expected), other]);
     for mut confirmed in [original, first_commit] {
-        assert!(apply_snapshot(&format, &mut confirmed, &snapshots[1], standard).unwrap());
+        assert!(apply_track(&format, &mut confirmed, &tracks[1], standard).unwrap());
         assert_eq!(confirmed, final_image);
     }
 }
@@ -331,7 +335,16 @@ fn prepared_raw_drive_keeps_the_gate_edge_pulse_when_file_projection_collides() 
 
     // The first accepted sample normalizes the prefix. It records at CCK 7,
     // while the first normalized cell's original pulse survives at CCK 8.
+    let hz = standard.color_clock_hz();
     for pulse in [true, false] {
+        let live_track = &drive.tracks(0).as_ref().unwrap()[0];
+        let before = if pulse {
+            TrackTiming::Uniform
+        } else {
+            TrackTiming::Grid { clock_hz: hz }
+        };
+        assert_eq!(live_track.timing(), before);
+        assert_eq!(live_track.pulse_at(7, hz), !pulse);
         for _ in 1..7 {
             drive.step_cck();
         }
@@ -342,23 +355,21 @@ fn prepared_raw_drive_keeps_the_gate_edge_pulse_when_file_projection_collides() 
         drive.step_cck();
         capture(&mut drive, |inputs| inputs.write_enable_high = true);
         drive.step_cck();
-        let snapshots = drive.take_floppy_recordings().into_snapshots();
-        assert_eq!(snapshots.len(), 1);
-        let snapshot = &snapshots[0];
+        let tracks = collect_tracks(&mut drive);
+        assert_eq!(tracks.len(), 1);
+        let track = &tracks[0];
+        assert_eq!((track.drive, track.surface), (0, 0));
+        let live_track = &drive.tracks(0).as_ref().unwrap()[0];
+        assert_eq!(live_track.timing(), TrackTiming::Grid { clock_hz: hz });
+        assert_eq!(live_track.pulse_at(7, hz), pulse);
         assert_eq!(
-            (snapshot.drive(), snapshot.surface(), snapshot.first_tick()),
-            (0, 0, 7)
-        );
-        assert_eq!(snapshot.normalized(), pulse);
-        assert_eq!(snapshot.sample(0), (!pulse, pulse));
-        assert_eq!(
-            &snapshot.impulse_positions()[..if pulse { 3 } else { 2 }],
+            &track.impulse_positions()[..if pulse { 3 } else { 2 }],
             if pulse { &[0, 7, 8][..] } else { &[0, 8][..] }
         );
 
         let mut current = original.clone();
         if pulse {
-            assert!(apply_snapshot(&format, &mut current, snapshot, standard)
+            assert!(apply_track(&format, &mut current, track, standard)
                 .unwrap_err()
                 .contains("track 0, bit 0"));
             assert_eq!(current, original);
@@ -366,7 +377,7 @@ fn prepared_raw_drive_keeps_the_gate_edge_pulse_when_file_projection_collides() 
             let mut expected = vec![0xaa; 12_668];
             expected[..2].copy_from_slice(&[0x80, 0]);
             expected[12_667] = 0xa0;
-            assert!(apply_snapshot(&format, &mut current, snapshot, standard).unwrap());
+            assert!(apply_track(&format, &mut current, track, standard).unwrap());
             assert_eq!(
                 current,
                 image(&[(1, 101_339, expected.clone()), trailing.clone()])
@@ -432,16 +443,22 @@ fn non_byte_aligned_track_wraps_and_only_recorded_bits_change_in_the_reopened_im
         }
         capture(&mut drive, |inputs| inputs.write_enable_high = true);
         drive.step_cck();
-        let snapshots = drive.take_floppy_recordings().into_snapshots();
-        assert_eq!(snapshots.len(), 1);
-        assert!(drive.take_floppy_recordings().is_empty());
-        let snapshot = &snapshots[0];
-        assert_eq!(
-            (snapshot.drive(), snapshot.surface(), snapshot.count()),
-            (0, 0, 29)
-        );
+        let tracks = collect_tracks(&mut drive);
+        assert_eq!(tracks.len(), 1);
+        assert!(collect_tracks(&mut drive).is_empty());
+        let track = &tracks[0];
+        assert_eq!((track.drive, track.surface), (0, 0));
+        let live_track = &drive.tracks(0).as_ref().unwrap()[0];
+        for t in -10_i32..=18 {
+            let tick = t.rem_euclid(709_379) as u32;
+            assert_eq!(
+                live_track.pulse_at(tick, standard.color_clock_hz()),
+                [-6, 2, 16].contains(&t),
+                "CCK {tick}"
+            );
+        }
         let format = DiskImageFormat::from_bytes(&current).unwrap();
-        let apply = |target: &mut Vec<u8>| apply_snapshot(&format, target, snapshot, standard);
+        let apply = |target: &mut Vec<u8>| apply_track(&format, target, track, standard);
 
         let mut wrong_family = vec![0xe7; FORMATTED_DISK_BYTES];
         assert!(apply(&mut wrong_family)
@@ -502,17 +519,15 @@ fn non_byte_aligned_track_wraps_and_only_recorded_bits_change_in_the_reopened_im
     drive.step_cck();
     capture(&mut drive, |inputs| inputs.write_enable_high = true);
     drive.step_cck();
-    let snapshots = drive.take_floppy_recordings().into_snapshots();
-    assert_eq!(snapshots.len(), 1);
-    assert_eq!(&snapshots[0].impulse_positions()[..3], &[0, 6, 8]);
+    let tracks = collect_tracks(&mut drive);
+    assert_eq!(tracks.len(), 1);
+    assert_eq!(&tracks[0].impulse_positions()[..3], &[0, 6, 8]);
     let format = DiskImageFormat::from_bytes(&current).unwrap();
     let mut preserved = current.clone();
     for _ in 0..2 {
-        assert!(
-            apply_snapshot(&format, &mut preserved, &snapshots[0], standard)
-                .unwrap_err()
-                .contains("track 0, bit 0")
-        );
+        assert!(apply_track(&format, &mut preserved, &tracks[0], standard)
+            .unwrap_err()
+            .contains("track 0, bit 0"));
         assert_eq!(preserved, current);
     }
 }
@@ -561,10 +576,10 @@ fn recording_a_normal_entry_grows_it_and_preserves_the_other_165_descriptors_and
     }
     capture(&mut drive, |inputs| inputs.write_enable_high = true);
     drive.step_cck();
-    let snapshots = drive.take_floppy_recordings().into_snapshots();
-    assert_eq!(snapshots.len(), 1);
-    let snapshot = &snapshots[0];
-    assert_eq!((snapshot.drive(), snapshot.surface()), (0, 0));
+    let tracks = collect_tracks(&mut drive);
+    assert_eq!(tracks.len(), 1);
+    let track = &tracks[0];
+    assert_eq!((track.drive, track.surface), (0, 0));
     let format = DiskImageFormat::from_bytes(&original).unwrap();
     // Descriptor 165 is beyond the drive's two heads. It still participates
     // in validating the whole replacement and the whole publication target.
@@ -574,14 +589,14 @@ fn recording_a_normal_entry_grows_it_and_preserves_the_other_165_descriptors_and
     for failure in [
         validate_adf(&bad).unwrap_err(),
         prepare_tracks(&bad, standard).unwrap_err(),
-        apply_snapshot(&format, &mut bad, snapshot, standard).unwrap_err(),
+        apply_track(&format, &mut bad, track, standard).unwrap_err(),
     ] {
         assert!(failure.contains("unsupported track type"));
     }
     assert_eq!(bad, before);
 
     let mut current = original.clone();
-    assert!(apply_snapshot(&format, &mut current, snapshot, standard).unwrap());
+    assert!(apply_track(&format, &mut current, track, standard).unwrap());
     entries[0] = (1, 101_339, expected_raw);
     assert_eq!(current, image(&entries));
     // On the other side the second allocation still delivers all 21 actual bits.
@@ -627,8 +642,8 @@ fn the_same_magnetic_gap_erasure_publishes_only_to_the_extended_image() {
         capture(drive, |pins| pins.write_enable_high = true);
         drive.step_cck();
     }
-    let ordinary_changes = controllers[0].take_floppy_recordings().into_snapshots();
-    let extended_changes = controllers[1].take_floppy_recordings().into_snapshots();
+    let ordinary_changes = collect_tracks(&mut controllers[0]);
+    let extended_changes = collect_tracks(&mut controllers[1]);
     assert_eq!(ordinary_changes.len(), 1);
     assert_eq!(extended_changes.len(), 1);
     assert_eq!(ordinary_changes[0], extended_changes[0]);
@@ -636,7 +651,7 @@ fn the_same_magnetic_gap_erasure_publishes_only_to_the_extended_image() {
     let ordinary_format = DiskImageFormat::from_bytes(&ordinary).unwrap();
     let extended_format = DiskImageFormat::from_bytes(&extended).unwrap();
     let mut ordinary_output = ordinary.clone();
-    assert!(!apply_snapshot(
+    assert!(!apply_track(
         &ordinary_format,
         &mut ordinary_output,
         &ordinary_changes[0],
@@ -649,7 +664,7 @@ fn the_same_magnetic_gap_erasure_publishes_only_to_the_extended_image() {
     expected.resize(12_668, 0xaa);
     expected[12_667] = 0xa0;
     expected[12_300] = 0x2a;
-    assert!(apply_snapshot(
+    assert!(apply_track(
         &extended_format,
         &mut extended,
         &extended_changes[0],
@@ -695,6 +710,8 @@ fn recording_on_an_omitted_surface_requires_its_descriptor_before_publication() 
     let lap = u64::from(standard.color_clock_hz() / 5);
     let write_tick = ((PULSE_CELL + 1) * lap).div_ceil(u64::from(NOMINAL_CELLS));
     for pulse in [false, true] {
+        assert!(!drive.tracks(0).as_ref().unwrap()[1]
+            .pulse_at(write_tick as u32, standard.color_clock_hz()));
         for _ in 1..write_tick {
             drive.step_cck();
         }
@@ -703,26 +720,26 @@ fn recording_on_an_omitted_surface_requires_its_descriptor_before_publication() 
             pins.write_data_high = !pulse;
         });
         drive.step_cck();
+        assert_eq!(
+            drive.tracks(0).as_ref().unwrap()[1]
+                .pulse_at(write_tick as u32, standard.color_clock_hz()),
+            pulse
+        );
         capture(&mut drive, |pins| pins.write_enable_high = true);
         drive.step_cck();
+        assert_eq!(drive.pending_track_count(), Some(usize::from(pulse)));
         next_index(&mut drive, standard);
     }
 
-    let closed = drive.take_floppy_recordings();
-    let samples = closed.map(|gate| {
-        assert_eq!((gate.drive(), gate.surface()), (0, 1));
-        assert_eq!((gate.first_tick(), gate.count()), (write_tick as u32, 1));
-        gate.sample(0)
-    });
-    assert_eq!(samples, [(false, false), (false, true)]);
-    // The silent gate sends no changed surface for publication.
-    let changes = closed.into_snapshots();
+    // The first erasure left the surface silent, so only the pulse is collected.
+    let changes = collect_tracks(&mut drive);
     assert_eq!(changes.len(), 1);
     let recording = &changes[0];
-    assert_eq!((recording.drive(), recording.surface()), (0, 1));
+    assert_eq!((recording.drive, recording.surface), (0, 1));
+    assert_eq!(recording.impulse_positions(), [write_tick as u32]);
     let mut current = original.clone();
     assert_eq!(
-        apply_snapshot(&format, &mut current, recording, standard).unwrap_err(),
+        apply_track(&format, &mut current, recording, standard).unwrap_err(),
         "The current UAE-1ADF has no descriptor for the recorded surface"
     );
     assert_eq!(current, original);
@@ -737,6 +754,6 @@ fn recording_on_an_omitted_surface_requires_its_descriptor_before_publication() 
     added.extend(padding);
     let mut repaired = image(&[first.clone(), (1, 101_339, added.clone())]);
     added[1] = 0x20; // The pulse projects to cell 10, the third bit of byte 1.
-    assert!(apply_snapshot(&format, &mut repaired, recording, standard).unwrap());
+    assert!(apply_track(&format, &mut repaired, recording, standard).unwrap());
     assert_eq!(repaired, image(&[first, (1, 101_339, added)]));
 }

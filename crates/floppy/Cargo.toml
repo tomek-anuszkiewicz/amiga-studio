@@ -7,6 +7,9 @@ license.workspace = true
 [lib]
 path = "src/floppy.rs"
 
+[features]
+test-observation = []
+
 [dependencies]
 config = { workspace = true }
 serde = { workspace = true, features = ["derive", "alloc"] }

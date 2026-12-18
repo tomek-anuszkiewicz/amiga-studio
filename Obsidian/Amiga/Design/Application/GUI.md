@@ -871,10 +871,10 @@ The GUI host layer owns ADF paths, file handles, reservations and browser
 storage keys. It uses `floppy_image` to prepare the tracks and the command
 queue carries them with their timing and disk identities. The GUI host
 retains the associated storage access under the identity used by the accepted
-mount. When a recording closes, Exchange delivers the changed track with
-the original mount identity independently of picture publication. The GUI
-host layer converts it in memory through the codec and publishes the
-updated image under that mount's access rules.
+mount. When the worker collects a changed track whose write has ended, it
+sends the latest full track with the original mount identity independently
+of picture publication. The GUI host layer converts it in memory through
+the codec and publishes the updated image under that mount's access rules.
 [Disk publication and mount access](../Floppy.md#durable-disk-images)
 
 If the worker accepts a sector track prepared for a different video
@@ -971,14 +971,16 @@ selection and its local save storage. The active machine's ROM filename
 changes after a successful owner reply. The Kickstart import picker directory changes after a
 successful catalog import.
 
-At field end or an earlier confirmed stop, the worker sends the completed
-disk recordings through the reply and event queue. Each changed track is an
-immutable full-turn snapshot of the magnetic impulses at write closure. The
-event identifies the original mount, disk, drive and track. An open write
-continues until the physical write ends. The host receives events even when
+At field end or an earlier confirmed stop, the worker sends the latest
+complete version of each changed track whose write has ended through the
+reply and event queue. A track with an open write stays pending, including
+through a Pause. The event identifies the original mount, disk, drive and
+track. Eject and replacement discard work for the outgoing mount until its
+message enters the host event queue. The host receives events even when
 picture publication is skipped or the GUI is idle. Host storage attempts for
-the same binding proceed in closure order. An outstanding attempt allows the
-machine to keep running or finish a requested Pause at the usual field boundary.
+the same binding proceed in delivery order. The machine can keep running
+or finish a requested Pause at the usual field boundary while storage is
+pending.
 The native host publishes to the bound file. The browser publishes complete
 image revisions through IndexedDB. [Disk publication and mount access](../Floppy.md#durable-disk-images)
 

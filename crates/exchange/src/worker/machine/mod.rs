@@ -347,6 +347,7 @@ impl MachineOwner {
                 | HostCommand::CurrentPicture { .. }
                 | HostCommand::SaveDocument(_)
         );
+        let changes_disk = request.command.selection_drive().is_some();
         let explicit_picture = matches!(&request.command, HostCommand::CurrentPicture { .. });
         let restore = request.command.restores_picture();
         let visual_edit = request.command.refreshes_stopped_picture();
@@ -383,7 +384,7 @@ impl MachineOwner {
         if (was_running && !self.machine.running) || advanced_while_paused {
             self.collect_drive_activity();
         }
-        if !self.machine.running {
+        if !self.machine.running && !changes_disk {
             self.collect_disk_writes();
         }
         if !observing && !self.machine.running {
@@ -704,7 +705,9 @@ impl MachineOwner {
             }
             self.present_image |= slice;
             let frame = &self.machine.memory_bus.denise.frame_builder;
-            if frame.frame_number != previous_field {
+            let field_number_changed = frame.frame_number != previous_field;
+            let field_completed = field_number_changed && frame.completed_field.is_some();
+            if field_number_changed {
                 if let Some(field) = frame.completed_field {
                     let compatible = field.layout == frame.layout && field.uniform;
                     self.pending_image = if compatible && field.interlaced {
@@ -726,11 +729,15 @@ impl MachineOwner {
             }
             if self.playback.reset_seen {
                 self.reset_drive_activity();
+                if self.view_switch_pending() {
+                    self.machine.stop();
+                }
             }
-            if self.machine.memory_bus.denise.frame_builder.frame_number != previous_field
-                || !self.machine.running
-            {
+            let stopped = !self.machine.running;
+            if field_number_changed || stopped {
                 self.collect_drive_activity();
+            }
+            if field_completed || stopped {
                 self.collect_disk_writes();
                 #[cfg(any(
                     all(not(target_arch = "wasm32"), feature = "native-app-tests"),
@@ -739,9 +746,6 @@ impl MachineOwner {
                 self.observe_ready_floppy_frame_tracks();
             }
             if self.playback.reset_seen {
-                if self.view_switch_pending() {
-                    self.machine.stop();
-                }
                 self.new_generation();
             }
             if !self.machine.running {

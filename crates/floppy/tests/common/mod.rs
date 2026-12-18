@@ -76,3 +76,48 @@ pub fn next_index(controller: &mut ScheduledFloppy, standard: config::VideoStand
         high && !controller.pins.index_high
     }));
 }
+
+pub fn expect_no_changes(floppy: &mut ScheduledFloppy) {
+    let mut collected = 0;
+    floppy.collect_changed_tracks(|_| collected += 1);
+    assert_eq!(collected, 0);
+}
+
+/// Present a write to side zero after reset. The caller steps to accept the sample.
+pub fn prepare_lower_head_write(floppy: &mut ScheduledFloppy) {
+    capture(floppy, |pins| pins.control = 0x7d);
+    floppy.step_cck();
+    capture(floppy, |pins| {
+        pins.control = 0x75;
+        pins.write_enable_high = false;
+        pins.write_data_high = false;
+    });
+}
+
+pub fn write_both_heads(floppy: &mut ScheduledFloppy) {
+    prepare_lower_head_write(floppy);
+    floppy.step_cck();
+    capture(floppy, |pins| pins.control = 0x71);
+    floppy.step_cck();
+}
+
+/// Advance the travelling head one cylinder and bypass only its settling delay.
+pub fn seek_inward_and_reset(floppy: &mut ScheduledFloppy) {
+    let cylinder = floppy.drive(0).cylinder;
+    capture(floppy, |pins| {
+        pins.control = 0x74;
+        pins.write_enable_high = true;
+    });
+    floppy.step_cck();
+    capture(floppy, |pins| pins.control = 0x75);
+    for _ in 0..10_641 {
+        floppy.step_cck();
+    }
+    assert_eq!(floppy.drive(0).cylinder, cylinder + 1);
+    floppy.reset();
+}
+
+pub fn short_raw_disk() -> Result<FloppyDisk, String> {
+    let raw = Track::from_packed_revolution(8, vec![0x80])?;
+    disk_with_tracks((0..TRACKS_PER_DISK).map(|_| raw.clone()))
+}

@@ -23,7 +23,7 @@ use crate::commands::{
     GameStartup, HostCommand, HostReply, HostValue, RestoreMedia, StudioCommand, StudioValue,
 };
 #[cfg(not(target_arch = "wasm32"))]
-use crate::host_runtime::{Frontend, Lifecycle, Startup, Wake};
+use crate::host_runtime::{Frontend, Lifecycle, RecordingDelivery, Startup, Wake};
 use crate::media::StartupDisk;
 use crate::test_support::indexed_sector_write;
 use crate::video::VideoExchange;
@@ -394,12 +394,21 @@ struct DiskRuntime {
 }
 
 fn start_floppy_log(owner: MachineOwner, data_directory: &Path) -> DiskRuntime {
+    start_floppy_log_with_delivery(owner, data_directory, None)
+}
+
+fn start_floppy_log_with_delivery(
+    owner: MachineOwner,
+    data_directory: &Path,
+    recording_delivery: Option<RecordingDelivery>,
+) -> DiskRuntime {
     let status = owner.status();
     let (frontend, worker) = crate::queues(Wake::new(|_| {}));
     let startup = Startup {
         view: status.view,
         floppy_log_directory: Some(Some(data_directory.to_owned())),
         prepared: Some(Box::new(owner)),
+        recording_delivery,
         ..Startup::default()
     };
     let lifecycle =
@@ -1120,9 +1129,9 @@ pub fn run_player_disk_scenario(
             #[cfg(windows)]
             "protection_settles_the_recording_and_keeps_its_reservation" => native_write_access::protection_settles_the_recording_and_keeps_its_reservation(),
             #[cfg(windows)]
-            "eject_invalidates_the_recording_and_releases_its_writer" => native_write_access::eject_invalidates_the_recording_and_releases_its_writer(),
+            "eject_discards_the_open_recording_and_releases_its_writer" => native_write_access::eject_discards_the_open_recording_and_releases_its_writer(),
             #[cfg(windows)]
-            "replacement_attributes_the_invalidated_recording_to_its_original_disk" => native_write_access::replacement_attributes_the_invalidated_recording_to_its_original_disk(),
+            "replacement_discards_the_open_recording_and_releases_its_writer" => native_write_access::replacement_discards_the_open_recording_and_releases_its_writer(),
             #[cfg(windows)]
             "replacement_logs_the_old_disks_failed_recording_once" => native_write_access::replacement_logs_the_old_disks_failed_recording_once(),
             #[cfg(windows)]

@@ -18,86 +18,69 @@ use machine_loop::{emulator_loop::MAX_FRAME_SLICE_CCK, A500Machine, A500State};
 use magnetic_storage::magnetic_storage_bytes;
 
 #[test]
-fn headless_slices_advance_every_clock_and_deliver_every_gate_once() {
+fn headless_slices_advance_every_clock_and_deliver_both_latest_tracks_once() {
     let standard = VideoStandard::Pal;
+    let clock_hz = standard.color_clock_hz();
     let empty = floppy::FloppyDisk::from_tracks(vec![floppy::Track::silent(); 160]).unwrap();
     let mut observed = mounted(standard, 0, empty);
     observed.cpu.state.set_stopped(true);
     observed.run();
     let mut unobserved = observed.clone();
     observed.floppy.enable_floppy_recording_observer();
-    let gate_inputs = |machine: &mut A500Machine, tick| {
-        machine.floppy.capture_inputs(floppy::FloppyInputs {
-            control: if tick % 2 == 1 { 0x77 } else { 0x73 },
-            write_enable_high: tick == 25,
-            write_data_high: false,
-        });
-    };
+
     let origin = observed.cck;
-    let run_burst = |machine: &mut A500Machine, start| {
-        for tick in 1..=25 {
-            gate_inputs(machine, tick);
-            assert_eq!(machine.run_slice(1), 0);
-            assert_eq!(machine.cck, origin + u64::from(start + tick));
-        }
-        assert!(machine.running);
-    };
-    run_burst(&mut observed, 0);
-    run_burst(&mut unobserved, 0);
-    let first = observed.floppy.take_floppy_recordings();
-    assert!(unobserved.floppy.take_floppy_recordings().is_empty());
-
     let second_start = 2 * MAX_FRAME_SLICE_CCK as u32 + 25;
-    observed.step_cycles(u64::from(second_start - 25));
-    unobserved.step_cycles(u64::from(second_start - 25));
-    run_burst(&mut observed, second_start);
-    run_burst(&mut unobserved, second_start);
-    assert_eq!(observed.save_state(), unobserved.save_state());
-    let second = observed.floppy.take_floppy_recordings();
-    assert!(observed.floppy.take_floppy_recordings().is_empty());
-    assert!(unobserved.floppy.take_floppy_recordings().is_empty());
-
-    let inspect = |gate: &mut floppy::MagneticRecording<'_>| {
-        let tick = gate.first_tick();
-        let clock_hz = gate.clock_hz();
-        let track = gate.track();
-        (
-            gate.drive(),
-            gate.surface(),
-            tick,
-            gate.count(),
-            gate.sample(0),
+    for start in [0, second_start] {
+        if start != 0 {
+            observed.step_cycles(u64::from(start - 25));
+            unobserved.step_cycles(u64::from(start - 25));
+        }
+        let expected = |surface, tick: u32| {
+            (1..=24)
+                .filter(move |angle| usize::from(angle % 2 == 0) == surface)
+                .filter(move |&angle| start != 0 || angle <= tick)
+                .chain(
+                    (1..=tick.min(24))
+                        .filter(move |angle| start != 0 && usize::from(angle % 2 == 0) == surface)
+                        .map(move |angle| start + angle),
+                )
+                .collect::<Vec<_>>()
+        };
+        let pulses = |track: &floppy::Track| {
             (1..=24)
                 .chain(second_start + 1..=second_start + 24)
                 .filter(|&angle| track.pulse_at(angle, clock_hz))
-                .collect::<Vec<_>>(),
-        )
-    };
-    let first_tick = |tick| (1..=24).filter(move |angle| angle % 2 == tick % 2);
-    let expected_first: Vec<_> = (1..=24)
-        .map(|tick| {
-            let side = usize::from(tick % 2 == 0);
-            let pulses: Vec<_> = first_tick(tick)
-                .take_while(|&angle| angle <= tick)
-                .collect();
-            (0, side, tick, 1, (false, true), pulses)
-        })
-        .collect();
-    let expected_second: Vec<_> = (1..=24)
-        .map(|tick| {
-            let side = usize::from(tick % 2 == 0);
-            let pulses: Vec<_> = first_tick(tick)
-                .chain(
-                    first_tick(tick)
-                        .take_while(|&angle| angle <= tick)
-                        .map(|angle| second_start + angle),
-                )
-                .collect();
-            (0, side, second_start + tick, 1, (false, true), pulses)
-        })
-        .collect();
-    assert_eq!(first.map(inspect), expected_first);
-    assert_eq!(second.map(inspect), expected_second);
+                .collect::<Vec<_>>()
+        };
+        for tick in 1..=25 {
+            let inputs = floppy::FloppyInputs {
+                control: if tick % 2 == 1 { 0x77 } else { 0x73 },
+                write_enable_high: tick == 25,
+                write_data_high: false,
+            };
+            for machine in [&mut observed, &mut unobserved] {
+                machine.floppy.capture_inputs(inputs);
+                assert_eq!(machine.run_slice(1), 0);
+                assert_eq!(machine.cck, origin + u64::from(start + tick));
+                let tracks = machine.floppy.tracks(0).as_ref().unwrap();
+                for surface in [0, 1] {
+                    assert_eq!(pulses(&tracks[surface]), expected(surface, tick));
+                }
+            }
+        }
+        assert!(observed.running && unobserved.running);
+        let collected: Vec<_> = collect_tracks(&mut observed)
+            .into_iter()
+            .map(|(drive, surface, track)| (drive, surface, pulses(&track)))
+            .collect();
+        assert_eq!(
+            collected,
+            [(0, 0, expected(0, 24)), (0, 1, expected(1, 24))]
+        );
+        assert!(collect_tracks(&mut observed).is_empty());
+        assert!(collect_tracks(&mut unobserved).is_empty());
+        assert_eq!(observed.save_state(), unobserved.save_state());
+    }
 }
 
 #[test]
@@ -709,14 +692,13 @@ fn aligned_fast_dma_writes_128_words_and_reads_them_back_before_collection() {
             "{standard:?}"
         );
 
-        let closed = m.floppy.take_floppy_recordings().into_snapshots();
+        let closed = collect_tracks(&mut m);
         assert_eq!(closed.len(), 1);
-        assert_eq!(
-            (closed[0].first_tick(), closed[0].count()),
-            (first_angle as u32, 14_336)
-        );
-        assert!(!closed[0].normalized());
-        assert!(closed[0].track().exceptional_positions().is_empty());
+        let (drive, surface, track) = &closed[0];
+        assert_eq!((*drive, *surface), (0, 0));
+        assert_eq!(track, &m.floppy.tracks(0).as_ref().unwrap()[0]);
+        assert_eq!(track.packed_cells().unwrap().0, cells as u32);
+        assert!(track.exceptional_positions().is_empty());
     }
 }
 

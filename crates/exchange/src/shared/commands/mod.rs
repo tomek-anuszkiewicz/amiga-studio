@@ -123,7 +123,7 @@ pub struct RestoreRomPrepared {
     pub rom: Result<SourceImage, String>,
 }
 
-/// The exact magnetic contents of one track when a recording closes.
+/// The complete magnetic contents of one eligible track at collection.
 #[derive(Debug)]
 pub struct CompletedTrack {
     pub(crate) mount_id: u64,

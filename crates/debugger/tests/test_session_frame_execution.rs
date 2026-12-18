@@ -24,7 +24,7 @@ fn run(session: &mut DebuggerSession, studio_attached: bool, budget: usize) {
 }
 
 #[test]
-fn studio_steps_each_clock_and_delivers_immutable_recordings_in_order() {
+fn studio_steps_each_clock_and_collects_the_latest_track_once() {
     let standard = VideoStandard::Pal;
     let clock_hz = standard.color_clock_hz();
     let mut start = session(standard);
@@ -92,25 +92,20 @@ fn studio_steps_each_clock_and_delivers_immutable_recordings_in_order() {
             start.machine.instructions
         );
         assert_eq!(start.machine.floppy.pins, direct.floppy.pins);
+        let track = &start.machine.floppy.tracks(0).as_ref().unwrap()[0];
+        assert!(track.pulse_at(10, clock_hz));
+        assert_eq!(track.pulse_at(17, clock_hz), tick >= 8);
     }
-    let read = |gate: &mut machine_loop::floppy::MagneticRecording<'_>| {
-        let track = gate.track();
-        (
-            gate.drive(),
-            gate.surface(),
-            gate.first_tick(),
-            gate.count(),
-            gate.sample(0),
-            track.pulse_at(10, clock_hz),
-            track.pulse_at(17, clock_hz),
-        )
-    };
-    let expected = [
-        (0, 0, 10, 1, (false, true), true, false),
-        (0, 0, 17, 1, (false, true), true, true),
-    ];
-    assert_eq!(start.take_floppy_recordings().map(read), expected);
-    assert!(start.take_floppy_recordings().is_empty());
+    let mut collected = Vec::new();
+    start.collect_changed_tracks(|change| {
+        collected.push((change.drive, change.surface, change.track.clone()));
+    });
+    assert_eq!(
+        collected,
+        [(0, 0, direct.floppy.tracks(0).as_ref().unwrap()[0].clone())]
+    );
+    assert_eq!(collected[0].2.exceptional_positions(), [10, 17]);
+    start.collect_changed_tracks(|_| panic!("already collected the changed track"));
     assert_eq!(start.machine.floppy.tracks(0), direct.floppy.tracks(0));
 }
 

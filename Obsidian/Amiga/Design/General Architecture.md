@@ -6,7 +6,7 @@ category: "Design"
 subsystem: "general"
 status: "active"
 created: 2026-08-31
-updated: 2026-12-15
+updated: 2026-12-18
 related: ["[GUI.md](Application/GUI.md)", "[Machine Loop.md](Machine%20Loop.md)", "[Floppy.md](Floppy.md)", "[SaveState.md](Application/SaveState.md)", "[MemoryBus.md](MemoryBus.md)", "[Cross-Chip Signals and Action Dispatch Catalog.md](Cross-Chip%20Signals%20and%20Action%20Dispatch%20Catalog.md)", "[Custom Chip Register Ownership and Access Matrix.md](Custom%20Chip%20Register%20Ownership%20and%20Access%20Matrix.md)"]
 ---
 
@@ -111,18 +111,21 @@ signals to the emulated drive. The drive changes the magnetic track where
 each sample arrives, using the same angular grid for packed cells as
 synthesized reads. It stores pulses that fall between cell crossings at
 their exact positions. A write closes when the effective write gate goes
-inactive or the head changes tracks. During ordinary execution, the worker sends
-completed changes at field end or an earlier stop. Each event carries an
-immutable snapshot of the full track, including the magnetic impulse
-positions, and identifies the original mount, disk, drive and track. An open
-write can span multiple fields and stay open while paused.
+inactive, the head changes tracks or the drive loses write eligibility. At
+field end or an earlier actual stop, the worker collects each changed track
+whose write has ended. The message owns the latest full track, including its
+exact pulse positions, and identifies the original mount, disk, drive and
+track. Collection proceeds even when the worker skips the picture. An open
+write can span multiple fields and stay open while paused. Eject or
+replacement discards the outgoing mount's changes and messages still held by
+the worker.
 [Drive recording](Floppy.md#spindle-heads-and-magnetic-recording),
 [worker collection](../../../crates/exchange/src/worker/machine/disks/writes.rs)
 
 The GUI host layer handles recording events independently of picture
 delivery and draws. It checks the original mount's authorization and uses
 `floppy_image` to apply each complete track to the current disk image in
-closure order for that source. Native storage stages the complete image and
+delivery order for that source. Native storage stages the complete image and
 atomically replaces the bound file. Browser storage checks the expected
 revision and publishes the image
 in one IndexedDB transaction. The completion returns to the worker. A stale

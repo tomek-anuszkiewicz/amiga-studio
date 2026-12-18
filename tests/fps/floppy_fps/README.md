@@ -55,14 +55,18 @@ checks in `raw.state_at_start` and `raw.state_at_end`.
 
 Paula uses a write-enable signal to tell the drive when to write. It activates
 the signal while sending data and turns it off after the last queued data.
-In the engine write cases the sampler uses those changes to mark the start
-and end of each recording. After timing, the test finishes the current write
-and compares the number of captured recordings (`completed_gates`) with
-the guest write count. Both include writes from before timing began.
+In the engine write cases the test samples the drive connector after each
+line. The write and the gap between writes each last longer than a line.
+After timing, the test finishes the current write and compares the number
+of gate closures (`completed_gates`) with the guest write count. Both include
+writes from before timing began. The line samples leave the exact first gate
+coordinates unavailable.
 
-The test decodes each recording and applies sector changes to the in-memory
-disk image. `interpreted_sectors` counts those changes, so a later write can
-count again when it changes the same sector's bytes. In the engine write
+The test collects the latest contents of each changed track whose write has
+ended at each field boundary and during the final drain. After timing, it
+decodes the tracks and applies sector changes to the in-memory disk image.
+`interpreted_sectors` counts those changes, so a sector can count again if
+a later collection changes its bytes. In the engine write
 cases, `raw.writeback.output_adf` identifies the updated image. For native
 Game, `raw.external_adf` identifies the saved file. For browser Game,
 `raw.reopened_adf` records the source and image digests, with the committed

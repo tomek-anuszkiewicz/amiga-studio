@@ -37,6 +37,7 @@ path = "benches/bench_components/cli.rs"
 harness = false
 
 [features]
+floppy-test-observation = ["floppy/test-observation"]
 final = ["agnus/final"]
 
 [dependencies]

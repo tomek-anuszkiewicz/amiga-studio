@@ -9,9 +9,9 @@ license.workspace = true
 path = "src/exchange.rs"
 
 [features]
-browser-test-observation = []
+browser-test-observation = ["machine_loop/floppy-test-observation"]
 native-test-observation = ["dep:tempfile"]
-native-app-tests = []
+native-app-tests = ["machine_loop/floppy-test-observation"]
 fps-benchmark = []
 final = ["machine_loop/final"]
 

@@ -7,16 +7,13 @@ mod common;
 mod dma_fixture;
 #[path = "../../machine_loop/tests/floppy_media_dma/fixture.rs"]
 mod fixture;
-#[path = "../../floppy/tests/support/recording_before.rs"]
-mod recording_before;
 #[path = "support/sector_disk.rs"]
 mod sector_disk;
 
 use config::{custom_reg, VideoStandard};
 use dma_fixture::{labeled_sector, mounted, reading};
-use fixture::{align_to_index, complete, finish_sector, start_dma, write_sector};
-use machine_loop::{floppy as drive, A500Machine};
-use recording_before::track_before;
+use fixture::{align_to_index, collect_tracks, complete, finish_sector, start_dma, write_sector};
+use machine_loop::A500Machine;
 use save_state::machine::PreparedDisk;
 use save_state::{DiskSource, ManualProgress, MediaSources, RestoreSources};
 use sector_disk::DISK_PAYLOAD_BYTES;
@@ -42,30 +39,33 @@ impl FloppyRecording {
     }
 }
 
-fn take_changes(machine: &mut A500Machine) -> Vec<FloppyRecording> {
-    machine.floppy.take_floppy_recordings().map(|gate| {
-        let surface = gate.surface() as u8;
-        let clock_hz = gate.clock_hz();
-        let after = sector_disk::payloads(gate.track(), clock_hz, surface);
-        let before = sector_disk::payloads_from_pulses(clock_hz, surface, track_before(gate));
-        let sectors = after
+fn take_changes(
+    machine: &mut A500Machine,
+    current_images: [Option<&[u8]>; 4],
+) -> Vec<FloppyRecording> {
+    let mut changes = Vec::new();
+    machine.floppy.collect_changed_tracks(|change| {
+        let surface = change.surface as u8;
+        let image = current_images[change.drive].expect("changed drive has current source bytes");
+        let sectors = sector_disk::payloads(change.track, change.clock_hz, surface)
             .into_iter()
-            .zip(before)
             .enumerate()
-            .filter_map(|(number, (current, previous))| {
-                let data = current?;
-                (Some(data) != previous).then_some(RecordedSector {
+            .filter_map(|(number, data)| {
+                let data = data?;
+                let offset = (change.surface * 11 + number) * 512;
+                (data != image[offset..offset + 512]).then_some(RecordedSector {
                     track: surface,
                     sector: number as u8,
                     data,
                 })
             })
             .collect();
-        FloppyRecording {
-            drive: gate.drive(),
+        changes.push(FloppyRecording {
+            drive: change.drive,
             sectors,
-        }
-    })
+        });
+    });
+    changes
 }
 
 fn sources(adfs: [Option<&[u8]>; 4]) -> MediaSources {
@@ -187,10 +187,10 @@ fn resume_tail(
         }
         finish_with_reference(live, &mut original);
         assert_ne!(live.floppy.tracks(0).as_ref().unwrap()[0], track);
-        assert!(take_changes(live)
+        assert!(take_changes(live, [Some(&current_adf), None, None, None])
             .iter()
             .all(|recording| recording.sectors.is_empty()));
-        assert!(live.floppy.take_floppy_recordings().is_empty());
+        assert!(collect_tracks(live).is_empty());
     }
 }
 
@@ -224,7 +224,7 @@ fn manual_restore_continues_queued_paused_and_draining_writes_on_rebuilt_tracks(
     advance_until(&mut m, |m| {
         m.floppy.pins.write_enable_high && !disk_write_in_flight(m)
     });
-    assert!(!m.floppy.take_floppy_recordings().is_empty());
+    assert!(!collect_tracks(&mut m).is_empty());
     m.floppy.drive_mut(0).insert_disk(sector_disk::disk(
         VideoStandard::Pal,
         &vec![0x2b; DISK_PAYLOAD_BYTES],
@@ -245,7 +245,10 @@ fn manual_restore_continues_queued_paused_and_draining_writes_on_rebuilt_tracks(
     let data = [0x61; 512];
     write_sector(&mut m, &labeled_sector(0, &data));
     finish_sector(&mut m);
-    let updates = take_changes(&mut m);
+    let updates = take_changes(
+        &mut m,
+        [Some(&vec![0x65; DISK_PAYLOAD_BYTES]), None, None, None],
+    );
     assert_eq!(updates.len(), 1);
     assert_eq!(updates[0].drive, 0);
     assert_eq!(
@@ -256,7 +259,7 @@ fn manual_restore_continues_queued_paused_and_draining_writes_on_rebuilt_tracks(
             data
         }]
     );
-    assert!(m.floppy.take_floppy_recordings().is_empty());
+    assert!(collect_tracks(&mut m).is_empty());
 }
 
 #[test]
@@ -278,7 +281,7 @@ fn manual_restore_finishes_a_sector_written_across_capture_and_keeps_another_sec
     let saved = capture(&machine, [Some(&original), None, None, None]);
     let mut reference = machine.clone();
     finish_sector(&mut machine);
-    let first = take_changes(&mut machine);
+    let first = take_changes(&mut machine, [Some(&original), None, None, None]);
     assert_eq!(first.len(), 1);
     let mut current = original;
     first[0].apply_to(&mut current);
@@ -287,14 +290,39 @@ fn manual_restore_finishes_a_sector_written_across_capture_and_keeps_another_sec
     current[512..1024].fill(0x39);
     load(&mut machine, &saved, [Some(&current), None, None, None]);
     assert_eq!(machine.cck, saved_cck);
-    assert!(machine.floppy.take_floppy_recordings().is_empty());
+    assert!(collect_tracks(&mut machine).is_empty());
     finish_with_reference(&mut machine, &mut reference);
     let mut unobserved = A500Machine::new(machine.config.clone());
     load(&mut unobserved, &saved, [Some(&current), None, None, None]);
     unobserved.step_cycles(machine.cck - saved_cck);
     assert_eq!(unobserved.save_state(), machine.save_state());
-    assert!(unobserved.floppy.take_floppy_recordings().is_empty());
-    let changes = take_changes(&mut machine);
+    assert!(collect_tracks(&mut unobserved).is_empty());
+
+    // The guest write reaches the next sector's preamble. Check its untouched sync
+    // and body at the PAL grid's crossings, which include an eight-CCK cell here.
+    let neighbor = sector_disk::sector(0, 1, &[0x39; 512], false);
+    let track = &machine.floppy.tracks(0).as_ref().unwrap()[0];
+    let clock = standard.color_clock_hz();
+    let turn = u64::from(clock / 5);
+    let crossing = |cells: u64| (cells * turn).div_ceil(turn / 7) as u32;
+    let sync_cell = (sector_disk::SECTOR_BYTES as u64 + 4) * 8;
+    let mut previous = crossing(sync_cell);
+    let bits = neighbor[4..]
+        .iter()
+        .flat_map(|byte| (0..8).map(move |bit| byte & (0x80 >> bit) != 0));
+    for (bit, pulse) in bits.enumerate() {
+        let tick = crossing(sync_cell + bit as u64 + 1);
+        for sample in previous + 1..=tick {
+            assert_eq!(
+                track.pulse_at(sample, clock),
+                sample == tick && pulse,
+                "neighbor sector at angular CCK {sample}"
+            );
+        }
+        previous = tick;
+    }
+
+    let changes = take_changes(&mut machine, [Some(&current), None, None, None]);
     assert_eq!(changes.len(), 1);
     assert_eq!(changes[0].drive, 0);
     assert_eq!(
@@ -305,7 +333,7 @@ fn manual_restore_finishes_a_sector_written_across_capture_and_keeps_another_sec
             data: payload
         }]
     );
-    assert!(machine.floppy.take_floppy_recordings().is_empty());
+    assert!(collect_tracks(&mut machine).is_empty());
     changes[0].apply_to(&mut current);
     assert_eq!(&current[..512], &payload);
     assert_eq!(&current[512..1024], &[0x39; 512]);

@@ -1,4 +1,7 @@
-use super::{advance_drive_clock, align_to_index, common, A500Machine, A500State, VideoStandard};
+use super::{
+    advance_drive_clock, align_to_index, collect_tracks, common, A500Machine, A500State,
+    VideoStandard,
+};
 use config::cia_reg::cia_b::REGISTER_PRB;
 
 const BOTH: u8 = 0x67;
@@ -143,11 +146,19 @@ fn simultaneous_selection_and_gate_delivery_survives_clone_and_full_snapshot() {
     assert_eq!(observe_delivery(&mut duplicate, false), edges);
     assert_eq!(observe_delivery(&mut repeated, true), edges);
     assert_eq!(observe_delivery(&mut restored, false), edges);
-    let records = observed_gate(&mut original);
+    let records = collect_tracks(&mut original);
     assert_eq!(records.len(), 1);
-    assert_eq!(records[0].0, 0);
+    let (drive, surface, track) = &records[0];
+    assert_eq!((*drive, *surface), (0, 0));
+    assert_eq!(track.exceptional_positions(), [9]);
+    assert_eq!(
+        (8..=7 + OPEN_TICKS as u32)
+            .filter(|&position| track.pulse_at(position, VideoStandard::Pal.color_clock_hz()))
+            .collect::<Vec<_>>(),
+        [9]
+    );
     for m in [&mut duplicate, &mut repeated, &mut restored] {
-        assert_eq!(observed_gate(m), records);
+        assert_eq!(collect_tracks(m), records);
         assert!(m.floppy == original.floppy);
     }
     assert_eq!(original.floppy.tracks(1), &original_df1);
@@ -175,13 +186,4 @@ fn simultaneous_selection_and_gate_delivery_survives_clone_and_full_snapshot() {
             }
         );
     }
-}
-
-fn observed_gate(m: &mut A500Machine) -> Vec<(usize, usize, u32, Vec<(bool, bool)>)> {
-    m.floppy.take_floppy_recordings().map(|gate| {
-        let changes = (0..gate.count())
-            .map(|offset| gate.sample(offset))
-            .collect();
-        (gate.drive(), gate.surface(), gate.first_tick(), changes)
-    })
 }

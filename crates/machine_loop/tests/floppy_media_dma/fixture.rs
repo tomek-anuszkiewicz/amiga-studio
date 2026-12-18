@@ -2,7 +2,10 @@
 
 use super::common::{self, MachineHarness};
 use config::{custom_reg, A500Preset, VideoStandard};
-use machine_loop::{floppy::FloppyDisk, A500Machine};
+use machine_loop::{
+    floppy::{FloppyDisk, Track},
+    A500Machine,
+};
 
 pub fn mounted(standard: VideoStandard, side: u8, disk: FloppyDisk) -> A500Machine {
     let mut harness = MachineHarness::new_with_preset(A500Preset::Standard1Mb);
@@ -105,13 +108,21 @@ pub fn write_sector(m: &mut A500Machine, raw: &[u8]) {
     start_dma(m, 0x2000, 0xc000 | (raw.len() as u16 / 2), 0x4489);
 }
 
+pub fn collect_tracks(m: &mut A500Machine) -> Vec<(usize, usize, Track)> {
+    let mut tracks = Vec::new();
+    m.floppy.collect_changed_tracks(|change| {
+        tracks.push((change.drive, change.surface, change.track.clone()));
+    });
+    tracks
+}
+
 pub fn finish_sector(m: &mut A500Machine) {
     complete(m);
     assert!(
         !m.floppy.pins.write_enable_high,
         "FIFO is still draining after DMA completion"
     );
-    assert!(m.floppy.take_floppy_recordings().is_empty());
+    assert!(collect_tracks(m).is_empty());
     for _ in 0..1_000 {
         m.step_cck();
         if m.floppy.pins.write_enable_high {

@@ -11,10 +11,9 @@ pub use media::{Track, TrackTiming};
 pub use schedule::ScheduledFloppy;
 mod recording;
 use recording::Recording;
-pub use recording::{
-    FloppyRecordingProgress, MagneticRecording, MagneticRecordings, MagneticTrackSnapshot,
-    RecordingStorage,
-};
+#[cfg(feature = "test-observation")]
+pub use recording::WriteSpan;
+pub use recording::{ChangedTrack, FloppyRecordingProgress, CHANGED_TRACK_CAPACITY};
 
 use config::FLOPPY_DRIVE_COUNT;
 use serde::{Deserialize, Serialize};
@@ -105,6 +104,8 @@ pub struct FloppyDrive<Tracks = Option<Vec<Track>>> {
     pub disk_change_flip_flop: bool,
     /// Media storage for the live drives or a snapshot format.
     track_data: Tracks,
+    #[serde(skip)]
+    media_revision: u64,
     #[serde(flatten)]
     motion: DriveMotion,
 }
@@ -186,6 +187,7 @@ impl<Tracks> FloppyDrive<Tracks> {
             write_protected: self.write_protected,
             disk_change_flip_flop: self.disk_change_flip_flop,
             track_data: tracks,
+            media_revision: 0,
             motion: self.motion,
         }
     }
@@ -203,12 +205,17 @@ impl Default for FloppyDrive {
             write_protected: false,
             disk_change_flip_flop: true, // Power-on with no disk inserted
             track_data: None,
+            media_revision: 0,
             motion: DriveMotion::new(config::VideoStandard::Pal),
         }
     }
 }
 
 impl FloppyDrive {
+    fn surface(&self) -> usize {
+        usize::from(self.cylinder) * usize::from(HEADS_PER_DISK) + usize::from(self.side)
+    }
+
     /// Electronic reset stops the motor, retaining physical media and head position.
     pub fn reset(&mut self) {
         self.side = LOWER_SIDE;
@@ -282,6 +289,7 @@ impl FloppyDrive {
             tracks,
             write_protected: self.write_protected,
         });
+        self.media_revision = self.media_revision.wrapping_add(1);
         self.disk_inserted = disk.is_some();
         self.signal_disk_change();
         self.motion.writing = false;
@@ -497,18 +505,13 @@ impl FloppyController {
         if !connected[0] {
             return Err("The internal DF0 drive must remain connected".into());
         }
-        for (index, attached) in connected.iter().enumerate() {
-            if !attached {
-                self.finish_floppy_recording(index);
-            }
-        }
-        self.detach_closed_recordings();
         for (index, connected) in connected.into_iter().enumerate() {
             let drive = &mut self.drives[index];
             drive.connected = connected;
             if !connected {
                 drive.reset();
                 drive.eject_disk();
+                self.discard_floppy_changes(index);
             }
         }
         Ok(())

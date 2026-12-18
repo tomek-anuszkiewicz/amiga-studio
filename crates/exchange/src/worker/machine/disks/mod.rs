@@ -48,7 +48,6 @@ pub(super) struct PlayerDisks {
     mounts: DriveArray<Option<WriteMount>>,
     next_mount: u64,
     outstanding: BTreeMap<u64, OutstandingWrites>,
-    staged: Vec<CompletedTrack>,
     ready: Vec<CompletedTrack>,
     lifecycle: Vec<FrontendEvent>,
 }
@@ -68,7 +67,6 @@ impl PlayerDisks {
             mounts: Default::default(),
             next_mount: 0,
             outstanding: BTreeMap::new(),
-            staged: Vec::new(),
             ready: Vec::new(),
             lifecycle: Vec::new(),
         }
@@ -377,12 +375,6 @@ impl MachineOwner {
     fn eject_for_replacement(&mut self, drive: usize) -> Result<(), String> {
         self.check_disk_drive(drive)?;
         if self.machine.floppy.drive(drive).disk_inserted {
-            self.machine.floppy.finish_floppy_recording(drive);
-            if self.machine.running {
-                self.stage_disk_writes();
-            } else {
-                self.collect_disk_writes();
-            }
             self.disks.invalidate_mount(drive);
             machine::mount_prepared(&mut self.machine, &mut self.sources, drive, None)?;
         } else if !self.machine.floppy.drive(drive).connected {

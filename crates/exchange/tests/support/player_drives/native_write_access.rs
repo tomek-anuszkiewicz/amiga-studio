@@ -11,8 +11,10 @@ use std::{fs, path::Path};
 #[cfg(windows)]
 use super::{
     assert_complete_adf, finish_floppy_log, indexed_sector_write, load_guest_program, run_field,
-    runtime_reply, start_floppy_log,
+    runtime_reply, start_floppy_log_with_delivery,
 };
+#[cfg(windows)]
+use crate::host_runtime::RecordingDelivery;
 
 fn writable_mount(drive: usize, id: &str, path: &Path) -> HostCommand {
     let mut command = file_mount(drive, id, path);
@@ -457,22 +459,38 @@ pub(super) fn protection_settles_the_recording_and_keeps_its_reservation() {
 }
 
 #[cfg(windows)]
-pub(super) fn eject_invalidates_the_recording_and_releases_its_writer() {
-    assert_barrier_finishes_failed_recording(WriteBarrier::Eject);
+pub(super) fn eject_discards_the_open_recording_and_releases_its_writer() {
+    assert_barrier_discards_open_recording(WriteBarrier::Eject);
 }
 
 #[cfg(windows)]
-pub(super) fn replacement_attributes_the_invalidated_recording_to_its_original_disk() {
-    assert_barrier_finishes_failed_recording(WriteBarrier::Replace);
+pub(super) fn replacement_discards_the_open_recording_and_releases_its_writer() {
+    assert_barrier_discards_open_recording(WriteBarrier::Replace);
 }
 
 #[cfg(windows)]
 pub(super) fn replacement_logs_the_old_disks_failed_recording_once() {
     let directory = tempfile::tempdir().unwrap();
     let data_directory = directory.path().join("app-data");
-    let (owner, blocking) = begin_blocked_recording(directory.path());
+    let (mut owner, blocking) = begin_blocked_recording(directory.path());
     assert!(!owner.status().running);
-    let mut runtime = start_floppy_log(owner, &data_directory);
+    owner.machine.floppy.finish_floppy_recording(0);
+    owner.collect_disk_writes();
+
+    let delivery = RecordingDelivery::default();
+    let mut runtime =
+        start_floppy_log_with_delivery(owner, &data_directory, Some(delivery.clone()));
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while delivery.held() == 0 {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "Missing original disk recording"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(1));
+    }
+    assert_eq!(delivery.held(), 1);
+    assert!(!data_directory.join("floppy-errors.log").exists());
+
     let reply = runtime_reply(
         &mut runtime,
         writable_mount(0, "next", &directory.path().join("next.adf")),
@@ -491,9 +509,15 @@ pub(super) fn replacement_logs_the_old_disks_failed_recording_once() {
     let saved = save_state::SaveState::from_json(&snapshot.json).unwrap();
     assert_eq!(saved.header.association.mounted[0].as_deref(), Some("next"));
 
+    assert_eq!(delivery.held(), 1);
+    delivery.release();
     let log = finish_floppy_log(runtime, &data_directory);
+    assert_eq!(delivery.held(), 0);
     let [entry]: [&str; 1] = log.lines().collect::<Vec<_>>().try_into().unwrap();
-    assert_eq!(entry, "Write disk recording | DF0 | recording.adf | The original disk mount is no longer authorized | The update did not reach storage.");
+    assert_eq!(
+        entry,
+        "Write disk recording | DF0 | recording.adf | The original disk mount is no longer authorized | The update did not reach storage."
+    );
     assert_complete_adf(
         &directory.path().join("recording.adf"),
         &vec![0x11; ADF_BYTES],
@@ -507,6 +531,16 @@ pub(super) fn reset_settles_the_recording_and_keeps_its_writer() {
 }
 
 #[cfg(windows)]
+fn assert_barrier_discards_open_recording(barrier: WriteBarrier) {
+    let directory = tempfile::tempdir().unwrap();
+    let mut owner = settle_blocked_recording(barrier, directory.path());
+    assert!(!owner.status().running);
+    assert!(!owner.status().drives[0].write_failed);
+    assert!(!owner.machine.floppy.recording_pending(0));
+    assert!(owner.take_storage_reports().is_empty());
+}
+
+#[cfg(windows)]
 fn assert_barrier_finishes_failed_recording(barrier: WriteBarrier) {
     let directory = tempfile::tempdir().unwrap();
     let mut owner = settle_blocked_recording(barrier, directory.path());
@@ -514,14 +548,9 @@ fn assert_barrier_finishes_failed_recording(barrier: WriteBarrier) {
     assert_eq!(reports.len(), 1);
     assert_eq!(reports[0].drive, Some(0));
     assert_eq!(reports[0].medium.as_deref(), Some("recording.adf"));
-    if matches!(barrier, WriteBarrier::Eject | WriteBarrier::Replace) {
-        assert_eq!(reports[0].operation, "Write disk recording");
-        assert!(reports[0].cause.contains("original disk mount"));
-    } else {
-        assert_eq!(reports[0].operation, "Publish disk recording");
-        let expected = [5, 32].map(|code| std::io::Error::from_raw_os_error(code).to_string());
-        assert!(expected.contains(&reports[0].cause), "{}", reports[0].cause);
-    }
+    assert_eq!(reports[0].operation, "Publish disk recording");
+    let expected = [5, 32].map(|code| std::io::Error::from_raw_os_error(code).to_string());
+    assert!(expected.contains(&reports[0].cause), "{}", reports[0].cause);
     assert_eq!(reports[0].outcome, StorageOutcome::NotPublished);
     assert!(!reports[0].space_exhausted && !reports[0].cause.is_empty());
     assert!(owner.take_storage_reports().is_empty());
@@ -552,6 +581,7 @@ fn begin_blocked_recording(directory: &Path) -> (MachineOwner, fs::File) {
         .open(&original)
         .unwrap();
     start_recording_with_open_write_gate(&mut owner);
+    assert!(owner.machine.floppy.recording_pending(0));
     assert!(owner.status().drives[0].write_access);
     assert!(owner.take_storage_reports().is_empty());
     assert_eq!(fs::read(&original).unwrap(), original_bytes);
@@ -602,6 +632,10 @@ fn settle_blocked_recording(barrier: WriteBarrier, directory: &Path) -> MachineO
         expected
     );
     assert_eq!(competing_writer(&original).is_err(), retains_old);
+    assert_eq!(
+        competing_writer(&later).is_err(),
+        matches!(barrier, WriteBarrier::Replace)
+    );
     owner
 }
 
