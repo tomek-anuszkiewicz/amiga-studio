@@ -1,7 +1,7 @@
 mod common;
 use common::{
     capture, disk_with_tracks, expect_no_changes, nominal_disk, pal_sector_disk,
-    seek_inward_and_reset, short_raw_disk, spin_to_index, write_both_heads,
+    seek_inward_and_reset, short_raw_disk, spin_to_index, track_impulses, write_both_heads,
 };
 #[path = "support/magnetic_storage.rs"]
 mod magnetic_storage;
@@ -128,7 +128,7 @@ fn a_write_pulse_before_angular_advance_is_preserved() {
     assert_eq!(drive.take_activity(), [true, false, false, false]);
     assert!(drive.tracks(1).as_ref().unwrap()[0] == original);
     let recorded = drive.tracks(0).as_ref().unwrap()[0].clone();
-    assert_eq!(recorded.impulse_positions(clock), [0]);
+    assert_eq!(track_impulses(&recorded, clock), [0]);
     assert!(
         recorded != original,
         "the pulse must reach the track during spin-up"
@@ -488,7 +488,7 @@ fn an_off_grid_write_and_erase_preserve_the_adjacent_grid_pulse() {
         let compare = |track: &Track| {
             assert_eq!(track.packed_cells(), original_packed);
             assert_eq!(track.exceptional_positions(), [off_grid]);
-            assert_eq!(track.impulse_positions(hz), [off_grid, on_grid]);
+            assert_eq!(track_impulses(track, hz), [off_grid, on_grid]);
         };
         compare(&drive.tracks(0).as_ref().unwrap()[0]);
         assert_eq!(drive.pending_track_count(), Some(1));
@@ -531,7 +531,7 @@ fn an_off_grid_write_and_erase_preserve_the_adjacent_grid_pulse() {
         let erased = &drive.tracks(0).as_ref().unwrap()[0];
         assert_eq!(erased.packed_cells(), original_packed);
         assert!(erased.exceptional_positions().is_empty());
-        assert_eq!(erased.impulse_positions(hz), [on_grid]);
+        assert_eq!(track_impulses(erased, hz), [on_grid]);
         assert_eq!(drive.pending_track_count(), Some(1));
         capture(&mut drive, |pins| pins.write_enable_high = true);
         drive.step_cck();
@@ -540,7 +540,7 @@ fn an_off_grid_write_and_erase_preserve_the_adjacent_grid_pulse() {
             assert_eq!((change.drive, change.surface, change.clock_hz), (0, 0, hz));
             assert_eq!(change.track.packed_cells(), original_packed);
             assert!(change.track.exceptional_positions().is_empty());
-            assert_eq!(change.track.impulse_positions(hz), [on_grid]);
+            assert_eq!(track_impulses(change.track, hz), [on_grid]);
             collected += 1;
         });
         assert_eq!(collected, 1);

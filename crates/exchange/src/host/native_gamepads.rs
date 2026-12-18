@@ -109,9 +109,9 @@ fn ordered_sample<'a>(
     name: &str,
 ) -> &'a mut GamepadSample {
     let remaining = &mut samples[index..];
-    if !remaining
+    if remaining
         .first()
-        .is_some_and(|sample| sample.identity == identity)
+        .is_none_or(|sample| sample.identity != identity)
     {
         if let Some(position) = remaining
             .iter()
@@ -150,6 +150,6 @@ pub fn listen_gamepads() {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(target_arch = "wasm32")))]
 #[path = "../../tests/host/test_native_gamepads.rs"]
-mod tests;
+mod test_native_gamepads;

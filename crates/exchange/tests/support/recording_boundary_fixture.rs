@@ -91,7 +91,10 @@ impl MachineOwner {
     }
 
     pub(crate) fn live_recording_impulses(&self, surface: usize) -> Vec<u32> {
-        self.machine.floppy.tracks(0).as_ref().unwrap()[surface].impulse_positions(CLOCK_HZ)
+        let track = &self.machine.floppy.tracks(0).as_ref().unwrap()[surface];
+        (0..TURN_CCK)
+            .filter(|&tick| track.pulse_at(tick, CLOCK_HZ))
+            .collect()
     }
 
     pub(crate) fn index_before_recording(&mut self, drive: usize) {

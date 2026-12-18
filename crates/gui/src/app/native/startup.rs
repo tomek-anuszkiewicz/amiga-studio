@@ -83,16 +83,6 @@ impl EmulatorApp {
         Self::with_native_storage(cc, FilePicker::default(), Some(directory))
     }
 
-    #[cfg(feature = "native-app-tests")]
-    pub fn open_e2e_library(&mut self, root: PathBuf) -> Result<(), String> {
-        let (catalog, source) = crate::library_catalog::open(&root, &self.player.catalog.selected)?;
-        if source.is_none() {
-            return Err("The E2E Library requires its authored configuration".into());
-        }
-        self.commit_library_root(root, catalog, source);
-        Ok(())
-    }
-
     /// Initializes the native application with the supplied file picker.
     pub fn with_file_picker(cc: &eframe::CreationContext<'_>, file_picker: FilePicker) -> Self {
         Self::with_native_storage(cc, file_picker, eframe::storage_dir(APPLICATION_ID))

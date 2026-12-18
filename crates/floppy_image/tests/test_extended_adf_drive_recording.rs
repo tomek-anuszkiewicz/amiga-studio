@@ -9,7 +9,7 @@ mod packed_disk;
 #[path = "support/track_recording.rs"]
 mod track_recording;
 
-use common::capture;
+use common::{capture, track_impulses};
 use config::{VideoStandard, FLOPPY_DRIVE_COUNT};
 use drive::ScheduledFloppy;
 use extended_adf::image;
@@ -155,9 +155,7 @@ fn head_changes_and_reset_collect_both_surfaces_of_each_remaining_mount() {
         assert!(collect_tracks(&mut drives).is_empty());
         for drive in 0..4 {
             let surface = &drives.tracks(drive).as_ref().unwrap()[0];
-            assert!(surface
-                .impulse_positions(standard.color_clock_hz())
-                .is_empty());
+            assert!(track_impulses(surface, standard.color_clock_hz()).is_empty());
         }
 
         // The side change closes four erasures and reset closes four new writes.

@@ -7,7 +7,7 @@ mod packed_disk;
 #[path = "../../machine_loop/tests/floppy_media_dma/patterns.rs"]
 mod patterns;
 
-use common::{capture, spin_to_index};
+use common::{capture, spin_to_index, track_impulses};
 use config::VideoStandard;
 use drive::{FloppyDisk, ScheduledFloppy};
 use floppy_image::{mfm::encode_amiga_sector, DiskImageFormat, FORMATTED_DISK_BYTES};
@@ -365,7 +365,7 @@ fn labeled_recording_changes_only_sector_zero_and_keeps_its_exact_final_bytes() 
     expected.sort_unstable();
     let live_track = &drive.tracks(0).as_ref().unwrap()[0];
     assert_eq!(
-        live_track.impulse_positions(standard.color_clock_hz()),
+        track_impulses(live_track, standard.color_clock_hz()),
         expected
     );
     assert_eq!(records[0].bit_count, 101_339);

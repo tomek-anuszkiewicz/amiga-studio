@@ -1,7 +1,7 @@
 mod common;
 use common::{
     capture, disk_with_tracks, expect_no_changes, next_index, prepare_lower_head_write,
-    seek_inward_and_reset, short_raw_disk, spin_to_index, write_both_heads,
+    seek_inward_and_reset, short_raw_disk, spin_to_index, track_impulses, write_both_heads,
 };
 #[path = "support/magnetic_storage.rs"]
 mod magnetic_storage;
@@ -76,7 +76,7 @@ fn full_turns_and_same_clock_side_change_and_reset_collect_both_surfaces() -> Re
                 magnetic_storage_bytes(change.track),
                 Some((packed, exact_track - packed))
             );
-            assert!(change.track.impulse_positions(hz).into_iter().eq(0..turn));
+            assert!(track_impulses(change.track, hz).into_iter().eq(0..turn));
         });
         assert_eq!(collected, [true; 4]);
         assert_eq!(drives.pending_track_count(), Some(0));
@@ -106,7 +106,7 @@ fn full_turns_and_same_clock_side_change_and_reset_collect_both_surfaces() -> Re
             *seen = true;
             let erased = if change.surface == 0 { 1 } else { 2 };
             let expected = (0..turn).filter(|tick| *tick != erased);
-            assert!(change.track.impulse_positions(hz).into_iter().eq(expected));
+            assert!(track_impulses(change.track, hz).into_iter().eq(expected));
             assert_eq!(
                 magnetic_storage_bytes(change.track),
                 Some((packed, exact_track - packed))
@@ -150,7 +150,7 @@ fn reopened_track_collects_only_its_latest_closed_state_after_wrap_and_overlap()
 
     let script = |drive: &mut ScheduledFloppy| {
         let pulses =
-            |drive: &ScheduledFloppy| drive.tracks(0).as_ref().unwrap()[0].impulse_positions(hz);
+            |drive: &ScheduledFloppy| track_impulses(&drive.tracks(0).as_ref().unwrap()[0], hz);
         assert_eq!(pulses(drive), [0, 8, turn - 7]);
         for _ in 0..turn - 2 {
             drive.step_cck();
@@ -202,7 +202,7 @@ fn reopened_track_collects_only_its_latest_closed_state_after_wrap_and_overlap()
     let mut collected = Vec::new();
     observed.collect_changed_tracks(|change| {
         assert_eq!((change.drive, change.surface, change.clock_hz), (0, 0, hz));
-        collected.push(change.track.impulse_positions(hz));
+        collected.push(track_impulses(change.track, hz));
     });
     assert_eq!(collected, [vec![3, 8, turn - 7]]);
     assert_eq!(observed.pending_track_count(), Some(0));
@@ -286,7 +286,7 @@ fn observation_reuse_does_not_republish_outgoing_work() {
         let mut pulses = Vec::new();
         drive.collect_changed_tracks(|change| {
             assert_eq!((change.drive, change.surface, change.clock_hz), (0, 0, hz));
-            pulses.push(change.track.impulse_positions(hz));
+            pulses.push(track_impulses(change.track, hz));
         });
         pulses
     };
@@ -311,7 +311,7 @@ fn observation_reuse_does_not_republish_outgoing_work() {
             assert_eq!(drive.pending_track_count(), Some(1));
         }
         let expected: Vec<_> = (1..=writes * 2 - 1).step_by(2).collect();
-        let continuous_prefix = continuous.tracks(0).as_ref().unwrap()[0].impulse_positions(hz);
+        let continuous_prefix = track_impulses(&continuous.tracks(0).as_ref().unwrap()[0], hz);
         assert_eq!(continuous_prefix, expected);
         assert_eq!(collect_pulses(&mut restored), [continuous_prefix]);
     }
@@ -427,7 +427,7 @@ fn four_carried_turns_and_two_full_slices_collect_only_the_changed_side() -> Res
         assert_eq!((change.surface, change.clock_hz), (1, hz));
         assert!(!collected[change.drive]);
         collected[change.drive] = true;
-        assert_eq!(change.track.impulse_positions(hz), [1, INTERVAL_CCKS]);
+        assert_eq!(track_impulses(change.track, hz), [1, INTERVAL_CCKS]);
     });
     assert_eq!(collected, [true; 4]);
     for drive in 0..4 {

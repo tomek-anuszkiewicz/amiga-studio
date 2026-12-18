@@ -19,6 +19,10 @@ pub use preferences::{UserPreferences, ViewAppearance};
 #[cfg(not(target_arch = "wasm32"))]
 mod screenshot;
 
+#[cfg(all(not(target_arch = "wasm32"), feature = "native-app-tests"))]
+#[path = "../../tests/support/native_e2e_library.rs"]
+mod native_e2e_library;
+
 #[cfg_attr(target_arch = "wasm32", path = "browser/startup.rs")]
 #[cfg_attr(not(target_arch = "wasm32"), path = "native/startup.rs")]
 mod startup;

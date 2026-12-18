@@ -1,6 +1,9 @@
 #![allow(dead_code)]
 
-use super::drive::{FloppyDisk, FloppyInputs, ScheduledFloppy, Track, TRACKS_PER_DISK};
+use super::drive::{
+    FloppyDisk, FloppyInputs, ScheduledFloppy, Track, TrackTiming, TRACKS_PER_DISK,
+};
+use config::floppy_geometry::nominal_turn_cck;
 
 const SECTOR_FIXTURES: [&[u8]; 2] = [
     include_bytes!("../fixtures/zero_sector_surface_0.bin"),
@@ -16,6 +19,18 @@ pub fn capture(floppy: &mut ScheduledFloppy, update: impl FnOnce(&mut FloppyInpu
     });
     update(&mut inputs);
     floppy.capture_inputs(inputs);
+}
+
+/// Sample the mounted track from INDEX through one complete turn.
+pub fn track_impulses(track: &Track, clock_hz: u32) -> Vec<u32> {
+    let clock_hz = match track.timing() {
+        TrackTiming::Silent => return Vec::new(),
+        TrackTiming::Grid { clock_hz } => clock_hz,
+        TrackTiming::Uniform => clock_hz,
+    };
+    (0..nominal_turn_cck(clock_hz))
+        .filter(|&tick| track.pulse_at(tick, clock_hz))
+        .collect()
 }
 
 pub fn spin_to_index(controller: &mut ScheduledFloppy, standard: config::VideoStandard) {

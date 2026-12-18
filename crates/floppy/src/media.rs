@@ -351,23 +351,6 @@ impl Track {
         }
     }
 
-    /// Ordered angular CCK samples over one nominal-speed turn, starting at INDEX.
-    pub fn impulse_positions(&self, clock_hz: u32) -> Vec<u32> {
-        let mut positions: Vec<u32> = match &self.0 {
-            TrackEncoding::Silent => return Vec::new(),
-            TrackEncoding::Uniform { bits, data } => {
-                let turn = nominal_turn_cck(clock_hz);
-                set_bits(data, *bits)
-                    .map(|bit| uniform_boundary(bit, *bits, turn) % turn)
-                    .collect()
-            }
-            TrackEncoding::Grid(track) => track.pulses(track.grid()).collect(),
-        };
-        positions.sort_unstable();
-        positions.dedup();
-        positions
-    }
-
     /// First pulse strictly after this angle, up to the end of the turn.
     fn read_distance(&self, tick: u32, clock_hz: u32) -> Option<u32> {
         match &self.0 {

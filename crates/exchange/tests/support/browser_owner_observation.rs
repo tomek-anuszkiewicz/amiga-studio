@@ -3,6 +3,7 @@
 use super::machine::MachineOwner;
 use crate::commands::HostStatus;
 use crate::video::FrameInfo;
+use config::floppy_geometry::nominal_turn_cck;
 
 #[derive(Default, serde::Serialize)]
 pub(super) struct VideoObservation {
@@ -129,5 +130,7 @@ pub(super) fn df0_track_zero(owner: &MachineOwner) -> Result<Vec<u32>, String> {
     let (track, clock_hz) = owner
         .df0_track_zero()
         .ok_or("DF0 has no surface zero to observe")?;
-    Ok(track.impulse_positions(clock_hz))
+    Ok((0..nominal_turn_cck(clock_hz))
+        .filter(|&tick| track.pulse_at(tick, clock_hz))
+        .collect())
 }
