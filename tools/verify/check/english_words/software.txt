@@ -407,7 +407,6 @@ misc
 mkdir
 mklink
 mm
-mmap
 mnem
 modulo
 modulos
