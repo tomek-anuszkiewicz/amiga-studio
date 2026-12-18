@@ -11,7 +11,7 @@ use std::fs;
 use std::io::BufWriter;
 use std::path::Path;
 
-/// Validate the selected game and write its self-contained compiler input.
+/// Validate the selected game and write the frame embedded in its Wasm package.
 pub fn write_browser_package(
     directory: &Path,
     output: &Path,

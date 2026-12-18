@@ -1,4 +1,4 @@
-//! One validated Library game and the assets compiled into a browser Player.
+//! One validated Library game and the assets embedded in a browser Player.
 
 use exchange::machine_config::FLOPPY_DRIVE_COUNT;
 #[cfg(not(target_arch = "wasm32"))]
@@ -8,10 +8,11 @@ mod builder;
 pub use builder::write_browser_package;
 
 use crate::player_config::{JoystickMapping, NamedConfiguration};
-#[cfg(any(not(target_arch = "wasm32"), amiga_web_package))]
-use serde::{Deserialize, Serialize};
+#[cfg(target_arch = "wasm32")]
+use serde::Deserialize;
+#[cfg(not(target_arch = "wasm32"))]
+use serde::Serialize;
 
-#[cfg(any(not(target_arch = "wasm32"), amiga_web_package))]
 const FRAME_IDENTIFIER: &[u8] = b"AMIGAGAME\x01";
 
 #[derive(Debug)]
@@ -45,8 +46,8 @@ pub struct PackagedStartState {
 
 // JSON names the game and orders the assets. The following length-prefixed
 // byte segments store the source images, cover and snapshots verbatim.
-#[cfg(any(not(target_arch = "wasm32"), amiga_web_package))]
-#[derive(Deserialize, Serialize)]
+#[cfg_attr(target_arch = "wasm32", derive(Deserialize))]
+#[cfg_attr(not(target_arch = "wasm32"), derive(Serialize))]
 struct Manifest {
     id: String,
     title: String,
@@ -59,36 +60,39 @@ struct Manifest {
     description: String,
 }
 
-#[cfg(any(not(target_arch = "wasm32"), amiga_web_package))]
-#[derive(Deserialize, Serialize)]
+#[cfg_attr(target_arch = "wasm32", derive(Deserialize))]
+#[cfg_attr(not(target_arch = "wasm32"), derive(Serialize))]
 struct Disk {
     id: String,
     filename: String,
     allow_writing: bool,
 }
 
-#[cfg(any(not(target_arch = "wasm32"), amiga_web_package))]
-#[derive(Deserialize, Serialize)]
+#[cfg_attr(target_arch = "wasm32", derive(Deserialize))]
+#[cfg_attr(not(target_arch = "wasm32"), derive(Serialize))]
 struct StartState {
     id: String,
     name: String,
 }
 
 #[cfg(target_arch = "wasm32")]
-pub fn compiled_game() -> Result<PackagedGame, String> {
-    #[cfg(amiga_web_package)]
-    return decode(include_bytes!(concat!(
-        env!("OUT_DIR"),
-        "/browser-game.frame"
-    )));
+pub fn embedded_game() -> Result<PackagedGame, String> {
+    use js_sys::{Uint8Array, WebAssembly::Module};
+    use wasm_bindgen::JsCast;
 
-    #[cfg(not(amiga_web_package))]
-    {
-        Err("No Library game was packaged. Build the Player with python tools/web.py build.".into())
+    let module = wasm_bindgen::module();
+    let sections = Module::custom_sections(module.unchecked_ref(), "amiga-game");
+    match sections.length() {
+        0 => Err(
+            "No Library game was packaged. Build the Player with python tools/app.py browser build."
+                .into(),
+        ),
+        1 => decode(&Uint8Array::new(&sections.get(0)).to_vec()),
+        _ => Err("The browser package contains more than one Library game.".into()),
     }
 }
 
-#[cfg(amiga_web_package)]
+#[cfg(target_arch = "wasm32")]
 fn decode(bytes: &[u8]) -> Result<PackagedGame, String> {
     let mut bytes = bytes
         .strip_prefix(FRAME_IDENTIFIER)
@@ -140,7 +144,7 @@ fn decode(bytes: &[u8]) -> Result<PackagedGame, String> {
     })
 }
 
-#[cfg(amiga_web_package)]
+#[cfg(target_arch = "wasm32")]
 fn take_segment<'a>(bytes: &mut &'a [u8]) -> Result<&'a [u8], String> {
     let (size, content) = bytes
         .split_first_chunk::<4>()

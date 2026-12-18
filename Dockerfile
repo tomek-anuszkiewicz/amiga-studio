@@ -44,13 +44,13 @@ RUN apt-get update \
     && rm /tmp/trunk.tar.gz \
     && trunk --version \
     && install -d -m 1777 /workspace/.agent/tmp /workspace/target
-COPY tools/web.py tools/web.py
+COPY tools/web.py tools/application_build_lock.py tools/
 COPY tests/browser_demo/library/ tests/browser_demo/library/
 
 FROM web-tools AS web-build
 RUN --mount=type=cache,target=/usr/local/cargo/registry \
     --mount=type=cache,target=/workspace/target,id=amiga-web \
-    --mount=type=cache,target=/workspace/.agent/tmp/web-package-intermediates,id=amiga-wasm \
+    --mount=type=cache,target=/workspace/.agent/tmp/application-builds/browser,id=amiga-wasm \
     CARGO_TERM_VERBOSE=true python3 tools/web.py build --output /export/web
 
 FROM scratch AS artifacts

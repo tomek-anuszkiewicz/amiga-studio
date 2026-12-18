@@ -1,4 +1,5 @@
 //! Native entry point for Amiga 500 Developer Studio
+#![cfg_attr(windows, windows_subsystem = "windows")]
 
 #[cfg(not(target_arch = "wasm32"))]
 use gui::{
@@ -17,6 +18,26 @@ mod native_vigilante_window;
 
 #[cfg(not(target_arch = "wasm32"))]
 fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let result = run();
+    #[cfg(windows)]
+    if let Err(error) = &result {
+        use std::{io::Write, os::windows::io::AsRawHandle};
+
+        let stderr = std::io::stderr();
+        if stderr.as_raw_handle().is_null() || writeln!(stderr.lock(), "Error: {error}").is_err() {
+            rfd::MessageDialog::new()
+                .set_title(APPLICATION_TITLE)
+                .set_level(rfd::MessageLevel::Error)
+                .set_description(error.to_string())
+                .show();
+        }
+        std::process::exit(1);
+    }
+    result
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn run() -> Result<(), Box<dyn std::error::Error>> {
     #[cfg(all(windows, feature = "native-app-tests"))]
     if std::env::args_os()
         .nth(1)

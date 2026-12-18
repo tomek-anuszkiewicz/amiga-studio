@@ -24,7 +24,18 @@ python tools/app.py native run
 
 Use `python tools/app.py native build` to print the path of the compiled
 executable. Ordinary release builds have link-time optimization (LTO) and
-profile-guided optimization (PGO) off.
+profile-guided optimization (PGO) off. Cargo checks the current build inputs
+on each invocation and skips recompilation while the inputs are compatible.
+The command returns a verified executable snapshot under
+`.agent/tmp/application-builds/native/snapshots/<executable SHA-256>/`.
+Open the returned executable directly
+to start Studio without a console window. The build record printed to
+standard error identifies the source, compiler settings and executable digest.
+
+Use `python tools/app.py native build --test-support` to build the executable
+used by the Native application end-to-end tests. Opening this executable
+directly starts Studio at normal playback speed. Test drivers select their
+controls with explicit startup arguments.
 
 Use `--profile dev` with either command for a debug build.
 Pass application arguments after `--`, as in
@@ -74,13 +85,24 @@ default build packages Disk Patrol from the
 python tools/app.py browser run
 ```
 
-The run command builds the Player once, then serves that build. Add `--final`
+The run command prepares a game package and serves it. Add `--final`
 to build or run with fat LTO. Both Browser modes keep PGO off. Open the
 printed address after the build completes. The local server supplies the
 isolation headers for the machine worker. Press Ctrl+C to stop it. Run the
 command again after changing the game assets or source.
 Use `--port` to choose a loopback port and `--output` to choose the completed
 site directory. The default destination is `.agent/tmp/web-dist`.
+
+The Player bases live under `.agent/tmp/application-builds/browser/`, with
+separate directories for ordinary, Final and verification builds. Cargo
+checks the contents of the Player's source files. If the compiled Wasm and Trunk's inputs
+match a saved base, the command verifies the saved files and uses them to
+package the game. Both `browser build` and `browser run` rebuild the base
+when it is unavailable. The completed site's `.amiga-web-build` record
+identifies the base, the served Wasm, the game and its media. These records
+match across repeated builds from the same inputs. Commands report whether
+they reused the base. For a selected game, `tools/web.py build --receipt`
+also records the preparation times in the requested file outside the site.
 
 Changing the port changes the browser origin, which the browser identifies
 by the URL scheme, host and port. The Player stores progress separately for
@@ -91,11 +113,11 @@ find your earlier progress.
 Pass the native Library game's directory to build its package. It contains
 `game.json`, with `configurations.json` in its parent Library. The builder
 validates the game and reads the selected configuration, Kickstart and
-other declared assets before compiling. It fails the request if any declared
-input is broken.
+other declared assets before adding them to the compiled Wasm. It fails
+the request if any declared input is broken.
 
 ```powershell
-python tools/web.py build "../Amiga Library/My Game" --output ./dist/my-game
+python tools/app.py browser build "../Amiga Library/My Game" --output ./dist/my-game
 ```
 
 Rebuilding the same Library entry preserves its game ID. A player opening

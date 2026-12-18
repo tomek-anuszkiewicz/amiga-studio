@@ -7,7 +7,6 @@
 !crates/*/src/**/*.rs
 !crates/agnus/benches/bench_agnus.rs
 !crates/gui/index.html
-!crates/gui/build.rs
 !tests/browser_demo/library/configurations.json
 !tests/browser_demo/library/kickstarts.json
 !tests/browser_demo/library/kickstarts/Disk Patrol.rom
@@ -21,6 +20,7 @@
 !tools/blep_generator/Cargo.toml
 !tools/blep_generator/src/*.rs
 !tools/web.py
+!tools/application_build_lock.py
 !docs/player.md
 !docs/game-library.md
 !docs/configurations.md

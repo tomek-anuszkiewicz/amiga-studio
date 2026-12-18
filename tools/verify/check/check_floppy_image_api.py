@@ -131,6 +131,10 @@ class Consumer:
         actual = self.selection.package_features(self.directory, self.dependency)
         if expected != actual:
             raise ProbeFailure(f"Production package or feature selection differs for {self.dependency}")
+        build_directory = candidate / ".agent/tmp/verification/floppy-image-api/cargo-intermediates"
+        self.check_selection = CargoSelection(self.selection.target, {
+            **self.selection.environment, "CARGO_BUILD_BUILD_DIR": str(build_directory),
+        })
 
     def check(self, label, source, code=None):
         denial = None
@@ -138,9 +142,10 @@ class Consumer:
             source, coordinates = marked_source(source)
             denial = (code, coordinates)
         self.source.write_text(source, encoding="utf-8", newline="\n")
-        result = self.selection.run(self.directory, ["check", "--lib", "--release", "--locked",
-                                    "--target", self.selection.target, "--target-dir", str(self.target_directory),
-                                    "--message-format=json"], "check")
+        result = self.check_selection.run(self.directory, ["check", "--lib", "--release", "--locked",
+                                          "--target", self.check_selection.target,
+                                          "--target-dir", str(self.target_directory),
+                                          "--message-format=json"], "check")
         check_result(label, result, self.source, denial)
 
 

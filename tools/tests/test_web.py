@@ -3,7 +3,7 @@
 from contextlib import redirect_stderr, redirect_stdout
 import errno
 from hashlib import sha256
-from io import StringIO
+from io import BytesIO, StringIO
 import json
 import os
 from pathlib import Path
@@ -16,6 +16,7 @@ import unittest
 from unittest.mock import patch
 from urllib.request import urlopen
 import venv
+from zipfile import ZipFile
 
 
 TOOLS = Path(__file__).resolve().parents[1]
@@ -25,6 +26,15 @@ import web
 LAUNCHER = TOOLS / "web.py"
 DEMO_LIBRARY = Path("tests/browser_demo/library")
 DEMO_DISK = Path("Disk Patrol/disks/Disk Patrol Board.adf")
+WASM_HEADER = b"\x00asm\x01\x00\x00\x00"
+FRAME_HEADER = b"AMIGAGAME\x01"
+TEST_ROM = b"test ROM"
+FINGERPRINT_SETTINGS = {
+    "CARGO_UNSTABLE_CHECKSUM_FRESHNESS": "true",
+    "CARGO_BUILD_FINGERPRINT": "content",
+    "RUSTC_WRAPPER": "",
+    "RUSTC_WORKSPACE_WRAPPER": "",
+}
 EXPECTED_SETTINGS = {
     "RUSTUP_TOOLCHAIN": "nightly",
     "CARGO_UNSTABLE_BUILD_STD": "std,panic_abort",
@@ -54,6 +64,7 @@ CALLER_SETTINGS = {
     "AMIGA_WEB_PACKAGE": "a different Library game",
 }
 RECORD_TRUNK = dedent("""\
+    from hashlib import sha256
     import json
     import os
     from pathlib import Path
@@ -61,11 +72,36 @@ RECORD_TRUNK = dedent("""\
 
     arguments = sys.argv[1:]
     names = os.environ["WEB_TEST_KEYS"].split()
-    Path(os.environ["WEB_TEST_RECORD"]).write_text(json.dumps({
+    environment = {name: os.environ.get(name) for name in names}
+    invocation = {
         "directory": str(Path.cwd().resolve()),
         "arguments": arguments,
-        "environment": {name: os.environ.get(name) for name in names},
-    }), encoding="utf-8")
+        "environment": environment,
+    }
+    if "--message-format=json-render-diagnostics" in arguments:
+        target = Path(os.environ["CARGO_TARGET_DIR"])
+        target.mkdir(parents=True, exist_ok=True)
+        artifact = target / "gui.wasm"
+        source = Path("crates/gui/src/main.rs").read_bytes()
+        opt_level = os.environ["WEB_TEST_OPT_LEVEL"]
+        identity = sha256(source + str(arguments).encode() + opt_level.encode()).digest()
+        module = b"\\x00asm\\x01\\x00\\x00\\x00\\x00\\x22\\x01s" + identity
+        fresh = artifact.is_file() and artifact.read_bytes() == module
+        if not fresh:
+            pending = target / f"{os.getpid()}.wasm"
+            pending.write_bytes(module)
+            pending.replace(artifact)
+        Path(os.environ["WEB_TEST_COMPILE"]).write_text(json.dumps(invocation), encoding="utf-8")
+        print(json.dumps({
+            "reason": "compiler-artifact",
+            "target": {"name": "gui", "kind": ["bin"]},
+            "executable": str(artifact),
+            "profile": {"opt_level": opt_level},
+            "fresh": fresh,
+        }))
+        sys.exit(0)
+
+    Path(os.environ["WEB_TEST_RECORD"]).write_text(json.dumps(invocation), encoding="utf-8")
     print("Trunk stdout")
     print("Trunk stderr", file=sys.stderr)
     status = int(os.environ["WEB_TEST_EXIT"])
@@ -74,8 +110,11 @@ RECORD_TRUNK = dedent("""\
 
     output = Path(arguments[arguments.index("--dist") + 1])
     output.mkdir()
-    frame = os.environ.get("AMIGA_WEB_PACKAGE")
-    data = Path(frame).read_bytes() if frame else b"engine wasm"
+    if "--example" in arguments:
+        data = b"engine wasm"
+    else:
+        data = (Path(os.environ["CARGO_TARGET_DIR"]) / "gui.wasm").read_bytes()
+        data += b"\\x00\\x03\\x01to"
     (output / "index.html").write_text("<script src='main.js'></script>", encoding="utf-8")
     (output / "main.js").write_text("import './gui.js'", encoding="utf-8")
     (output / "machine_worker.js").write_text("import './gui.js'", encoding="utf-8")
@@ -88,6 +127,7 @@ RECORD_CARGO = dedent("""\
     import os
     from pathlib import Path
     import sys
+    import time
 
     arguments = sys.argv[1:]
     Path(os.environ["WEB_TEST_CARGO"]).write_text(json.dumps({
@@ -97,17 +137,32 @@ RECORD_CARGO = dedent("""\
         "inherited_package": os.environ.get("AMIGA_WEB_PACKAGE"),
     }), encoding="utf-8")
     game, frame, *receipt = map(Path, arguments[arguments.index("--") + 1:])
-    asset = next(game.glob("disks/*.adf"), game / "disks/board.adf")
-    if not asset.is_file():
-        print(f"Disk board (board.adf) is invalid: {asset} is missing", file=sys.stderr)
+    if barrier_directory := os.environ.get("WEB_TEST_PACKAGE_BARRIER"):
+        barrier = Path(barrier_directory)
+        (barrier / (game.name + ".ready")).touch()
+        deadline = time.monotonic() + 10
+        while len(list(barrier.glob("*.ready"))) < 2:
+            if time.monotonic() >= deadline:
+                raise RuntimeError("Both game validations must be able to run together.")
+            time.sleep(0.01)
+    assets = sorted(game.glob("disks/*.adf"))
+    if not assets:
+        print("Disk board (board.adf) is invalid: board.adf is missing", file=sys.stderr)
         sys.exit(17)
-    contents = asset.read_bytes()
-    frame.write_bytes(contents)
+    contents = [asset.read_bytes() for asset in assets]
+    kickstart = game / "kick.rom"
+    rom = kickstart.read_bytes() if kickstart.is_file() else b"test ROM"
+    disks = [{"id": asset.stem, "filename": asset.name} for asset in assets]
+    manifest = {"id": game.name, "disks": disks, "mounted": [disks[0]["id"], None, None, None]}
+    segments = [json.dumps(manifest).encode(), rom, *contents]
+    frame.write_bytes(b"AMIGAGAME\\x01" + b"".join(len(segment).to_bytes(4, "little") + segment
+                                               for segment in segments))
     if receipt:
         receipt[0].write_text(json.dumps({
-            "game_id": "test-board",
-            "rom_sha256": sha256(b"test ROM").hexdigest(),
-            "disks": [{"id": "board", "filename": "board.adf", "sha256": sha256(contents).hexdigest()}],
+            "game_id": game.name,
+            "rom_sha256": sha256(rom).hexdigest(),
+            "disks": [{**disk, "sha256": sha256(data).hexdigest()}
+                      for disk, data in zip(disks, contents)],
         }), encoding="utf-8")
 """)
 RECORDED_COMPILER = "rustc 1.100.0-nightly (fixture)"
@@ -131,6 +186,7 @@ RECORD_CALLER = dedent("""\
 
     launcher, record, *arguments = sys.argv[1:]
     sys.argv = [launcher, *arguments]
+    sys.path.insert(0, str(Path(launcher).parent))
     original_run = subprocess.run
 
     def run(command, **options):
@@ -153,6 +209,16 @@ RECORD_CALLER = dedent("""\
                 "environment_unchanged": os.environ == environment,
             }), encoding="utf-8")
 """)
+
+
+def read_wasm_length(stream):
+    value = 0
+    for shift in range(0, 35, 7):
+        byte = stream.read(1)[0]
+        value |= (byte & 127) << shift
+        if byte < 128:
+            return value
+    raise AssertionError("Invalid fixture Wasm section length")
 
 
 class LocalServerStartup(unittest.TestCase):
@@ -244,16 +310,24 @@ class WebLauncherContracts(unittest.TestCase):
         self.launcher = self.repo / "tools/web.py"
         self.trunk_record = root / "trunk.json"
         self.cargo_record = root / "cargo.json"
+        self.compile_record = root / "compile.json"
+        self.base_root = self.repo / ".agent/tmp/application-builds/browser"
         self.caller_record = root / "caller.json"
         self.distribution = root / "site output"
         self.game = root / "Library outside checkout/Distinct game"
         self.disk = self.game / "disks/board.adf"
         self.demo = self.repo / DEMO_LIBRARY / "Disk Patrol"
-        for path in (self.launcher.parent, self.caller, self.bin_dir, self.disk.parent):
+        self.source = self.repo / "crates/gui/src/main.rs"
+        for path in (self.launcher.parent, self.caller, self.bin_dir, self.disk.parent, self.source.parent):
             path.mkdir(parents=True)
         shutil.copyfile(LAUNCHER, self.launcher)
+        shutil.copyfile(TOOLS / "application_build_lock.py", self.launcher.with_name("application_build_lock.py"))
         shutil.copytree(TOOLS.parent / DEMO_LIBRARY, self.repo / DEMO_LIBRARY)
         self.demo_disk = (TOOLS.parent / DEMO_LIBRARY / DEMO_DISK).read_bytes()
+        self.source.write_bytes(b"fixture source one")
+        for name in ("Cargo.lock", "Trunk.toml", "crates/gui/index.html",
+                     "crates/gui/main.js", "crates/gui/machine_worker.js"):
+            (self.repo / name).write_text(name, encoding="utf-8")
 
     def install_recording_children(self):
         # Python executes the fixture script named by the first argument.
@@ -271,21 +345,24 @@ class WebLauncherContracts(unittest.TestCase):
         (self.repo / "run").write_text(RECORD_CARGO, encoding="utf-8")
         (self.repo / "fixture_rustc.py").write_text(RECORD_RUSTC, encoding="utf-8")
 
-    def invocation(self, arguments, *, status=0, record_caller=False):
+    def invocation(self, arguments, *, status=0, record_caller=False, opt_level="3"):
         keys = {*CALLER_SETTINGS, *EXPECTED_SETTINGS, "WEB_TEST_SENTINEL", "CARGO_TARGET_DIR",
-                "CARGO_BUILD_BUILD_DIR", "RUSTC_WRAPPER", "RUSTC_WORKSPACE_WRAPPER"}
+                "CARGO_BUILD_BUILD_DIR", *FINGERPRINT_SETTINGS}
         env = {name: value for name, value in os.environ.items() if name not in keys}
         env.update(
             PATH=str(self.bin_dir),
             WEB_TEST_KEYS=" ".join(sorted(keys)),
             WEB_TEST_RECORD=str(self.trunk_record),
             WEB_TEST_CARGO=str(self.cargo_record),
+            WEB_TEST_COMPILE=str(self.compile_record),
             WEB_TEST_EXIT=str(status),
+            WEB_TEST_OPT_LEVEL=opt_level,
             WEB_TEST_SENTINEL="caller value",
             **CALLER_SETTINGS,
         )
         self.trunk_record.unlink(missing_ok=True)
         self.cargo_record.unlink(missing_ok=True)
+        self.compile_record.unlink(missing_ok=True)
         record = str(self.caller_record) if record_caller else ""
         command = [sys.executable, "-c", RECORD_CALLER, str(self.launcher), record, *map(str, arguments)]
         return command, {"cwd": self.caller, "env": env, "text": True, "encoding": "utf-8"}
@@ -312,18 +389,39 @@ class WebLauncherContracts(unittest.TestCase):
         self.assertEqual(environment["CARGO_PROFILE_RELEASE_LTO"], lto)
         self.assertEqual(environment["CARGO_PROFILE_RELEASE_OPT_LEVEL"], "3")
         applicable_settings = EXPECTED_SETTINGS.keys() | {
-            "AMIGA_WEB_PACKAGE", "CARGO_PROFILE_RELEASE_LTO", "CARGO_PROFILE_RELEASE_OPT_LEVEL",
+            "CARGO_PROFILE_RELEASE_LTO", "CARGO_PROFILE_RELEASE_OPT_LEVEL",
         }
         for setting in CALLER_SETTINGS.keys() - applicable_settings:
             self.assertIsNone(environment[setting])
         self.assertEqual(environment["WEB_TEST_SENTINEL"], "caller value")
+        self.assert_compile_inputs(environment, features)
 
-    def assert_build_record(self, site, *, module="index.wasm", lto="off", features=()):
+    def assert_compile_inputs(self, environment, features):
+        variant = self.base_root / (features or "ordinary")
+        self.assertEqual(environment["CARGO_TARGET_DIR"], str(variant / "cargo"))
+        self.assertEqual(environment["CARGO_BUILD_BUILD_DIR"], str(self.base_root / "cargo-intermediates"))
+        for name, value in FINGERPRINT_SETTINGS.items():
+            self.assertEqual(environment[name], value)
+        self.assertIsNone(environment["AMIGA_WEB_PACKAGE"])
+
+    def assert_player_compile(self, *, features=None):
+        child = json.loads(self.compile_record.read_text(encoding="utf-8"))
+        self.assertEqual(child["directory"], str(self.repo))
+        arguments = ["--release", "--locked", "--target", "wasm32-unknown-unknown", "--manifest-path",
+                     str(self.repo / "crates/gui/Cargo.toml"), "--bin", "gui",
+                     "--message-format=json-render-diagnostics"]
+        if features:
+            arguments += ["--features", features]
+        self.assertEqual(child["arguments"], arguments)
+        self.assert_compile_inputs(child["environment"], features)
+
+    def assert_build_record(self, site, *, module="index.wasm", lto="off", features=(), opt_level="3"):
         record = json.loads((site / ".amiga-web-build").read_text(encoding="utf-8"))
         digest = sha256((site / module).read_bytes()).hexdigest()
-        self.assertEqual(record, {
+        provenance = {"base", "game"}
+        self.assertEqual({key: value for key, value in record.items() if key not in provenance}, {
             "profile": "release",
-            "opt_level": "3",
+            "opt_level": opt_level,
             "lto": lto,
             "pgo": {
                 "mode": "off",
@@ -339,21 +437,33 @@ class WebLauncherContracts(unittest.TestCase):
             "local_overrides": True,
             "wasm": {module: digest},
         })
+        if module == "index.wasm":
+            self.assertLessEqual(provenance, record.keys())
+            self.assertEqual(set(record["base"]), {
+                "key", "cargo_fingerprint", "cargo_module_sha256", "module_sha256",
+            })
+        else:
+            self.assertTrue(provenance.isdisjoint(record))
+        return record
 
-    def assert_package_build(self, child, game, *, receipt=False):
-        environment = child["environment"]
-        frame = Path(environment["AMIGA_WEB_PACKAGE"])
-        self.assertEqual(frame.parent, Path(child["arguments"][4]).parent)
-        self.assertEqual(environment["CARGO_TARGET_DIR"], str(frame.parent / "target"))
-        self.assertEqual(environment["CARGO_BUILD_BUILD_DIR"],
-                         str(self.repo / ".agent/tmp/web-package-intermediates"))
-        self.assertEqual(environment["RUSTC_WRAPPER"], "")
-        self.assertEqual(environment["RUSTC_WORKSPACE_WRAPPER"], "")
-        arguments = ["--locked", "--quiet", "-p", "gui", "--bin", "browser-package",
-                     "--", str(game), str(frame)]
-        if receipt:
-            arguments.append(str(frame.parent / "receipt.json"))
+    def assert_run_receipt(self, receipt, record):
+        contents = json.loads(receipt.read_text(encoding="utf-8"))
+        preparation = contents.pop("preparation")
+        self.assertEqual(contents, record["game"])
+        base = preparation["base"]
+        packaging = preparation["packaging"]
+        for duration in (base["cargo_seconds"], base["site_seconds"],
+                         packaging["validation_seconds"], packaging["embedding_seconds"]):
+            self.assertIsInstance(duration, (int, float))
+            self.assertGreaterEqual(duration, 0)
+        return base["reuse"], base["cargo_fresh"]
+
+    def assert_package_build(self, game):
         cargo = json.loads(self.cargo_record.read_text(encoding="utf-8"))
+        frame = Path(cargo["arguments"][-2])
+        self.assertEqual(frame.name, "game.frame")
+        arguments = ["--locked", "--quiet", "-p", "gui", "--bin", "browser-package",
+                     "--", str(game), str(frame), str(frame.with_name("receipt.json"))]
         self.assertEqual(cargo, {
             "directory": str(self.repo),
             "arguments": arguments,
@@ -362,45 +472,168 @@ class WebLauncherContracts(unittest.TestCase):
         })
         self.assertFalse(frame.exists())
 
+    def assert_package_contents(self, contents, record, game, disks, *, rom=TEST_ROM):
+        stream = BytesIO(contents)
+        self.assertEqual(stream.read(8), WASM_HEADER)
+        game_sections = []
+        while kind := stream.read(1):
+            start = stream.tell() - 1
+            payload = BytesIO(stream.read(read_wasm_length(stream)))
+            if kind == b"\x00" and payload.read(read_wasm_length(payload)) == b"amiga-game":
+                game_sections.append((start, payload.read()))
+        self.assertEqual(len(game_sections), 1)
+        start, frame = game_sections[0]
+        self.assertEqual(stream.tell(), len(contents))
+        self.assertEqual(record["base"]["module_sha256"], sha256(contents[:start]).hexdigest())
+        self.assertEqual(record["game"]["frame_sha256"], sha256(frame).hexdigest())
+        self.assertEqual(record["game"]["module_sha256"], sha256(contents).hexdigest())
+        self.assertEqual(record["game"]["base_module_sha256"], record["base"]["module_sha256"])
+        frame_stream = BytesIO(frame)
+        self.assertEqual(frame_stream.read(len(FRAME_HEADER)), FRAME_HEADER)
+
+        def segment():
+            return frame_stream.read(int.from_bytes(frame_stream.read(4), "little"))
+
+        manifest = json.loads(segment())
+        self.assertEqual(manifest["id"], game)
+        self.assertEqual(record["game"]["game_id"], game)
+        self.assertEqual(manifest["mounted"], [Path(disks[0][0]).stem, None, None, None])
+        self.assertEqual(segment(), rom)
+        self.assertEqual(record["game"]["rom_sha256"], sha256(rom).hexdigest())
+        identifiers = [{"id": Path(name).stem, "filename": name} for name, _ in disks]
+        self.assertEqual(manifest["disks"], identifiers)
+        for _, expected in disks:
+            self.assertEqual(segment(), expected)
+        self.assertEqual(frame_stream.read(), b"")
+        self.assertEqual(record["game"]["disks"],
+                         [{**disk, "sha256": sha256(data).hexdigest()}
+                          for disk, (_, data) in zip(identifiers, disks)])
+
     def test_build_uses_release_player_and_overrides_conflicting_trunk_settings(self):
         self.install_recording_children()
+        distributions = []
         for directory in (self.repo / ".agent/tmp/web-dist", self.distribution):
             with self.subTest(directory=directory):
                 options = ["--output", "../site output"] if directory == self.distribution else []
                 result = self.invoke(["build", *options], record_caller=True)
                 self.assertEqual(result.returncode, 0, result.stderr)
-                self.assertEqual(result.stdout, f"Trunk stdout\n{directory}\n")
-                self.assertEqual(result.stderr, "Trunk stderr\n")
-                child = self.child_record()
-                self.assert_application_build(child, directory)
-                self.assert_package_build(child, self.demo)
-                self.assertEqual((directory / "index.wasm").read_bytes(), self.demo_disk)
+                if options:
+                    self.assertEqual(result.stdout, f"{directory}\n")
+                    self.assertEqual(result.stderr, "Browser base hit (Cargo fresh).\n")
+                    self.assertFalse(self.trunk_record.exists())
+                else:
+                    self.assertEqual(result.stdout, f"Trunk stdout\n{directory}\n")
+                    self.assertEqual(result.stderr, "Trunk stderr\nBrowser base miss (Cargo built).\n")
+                    self.assert_application_build(self.child_record(), directory)
+                self.assert_player_compile()
+                self.assert_package_build(self.demo)
                 self.assertIn("index.wasm", (directory / "index.js").read_text())
                 self.assertIn("index.js", (directory / "machine_worker.js").read_text())
-                self.assert_build_record(directory)
+                record = self.assert_build_record(directory)
+                self.assert_package_contents((directory / "index.wasm").read_bytes(), record,
+                                             self.demo.name, [(DEMO_DISK.name, self.demo_disk)])
+                distributions.append({
+                    path.relative_to(directory): sha256(path.read_bytes()).hexdigest()
+                    for path in directory.rglob("*") if path.is_file()
+                })
+        self.assertIn(Path(".amiga-web-build"), distributions[0])
+        self.assertEqual(distributions[0], distributions[1])
         caller = json.loads(self.caller_record.read_text(encoding="utf-8"))
         self.assertEqual(caller, {"directory": str(self.caller), "directory_unchanged": True,
                                   "environment_unchanged": True})
 
-    def test_selected_package_rebuilds_changed_bytes_and_records_module_digest(self):
+    def test_selected_packages_reuse_game_free_base_and_record_served_module(self):
         self.install_recording_children()
         receipt = self.game.parent / "build receipt.json"
-        for content in (b"first sector", b"second sector"):
-            with self.subTest(content=content):
-                self.disk.write_bytes(content)
-                result = self.invoke(["build", "../Library outside checkout/Distinct game",
-                                      "--output", self.distribution, "--receipt", receipt,
-                                      "--features", "fps-benchmark"])
-                self.assertEqual(result.returncode, 0, result.stderr)
-                child = self.child_record()
-                self.assert_application_build(child, self.distribution, features="fps-benchmark")
-                self.assert_package_build(child, self.game, receipt=True)
-                self.assertEqual((self.distribution / "index.wasm").read_bytes(), content)
-                evidence = json.loads(receipt.read_text(encoding="utf-8"))
-                self.assertEqual(evidence["disks"], [{"id": "board", "filename": "board.adf",
-                                                     "sha256": sha256(content).hexdigest()}])
-                self.assertEqual(evidence["module_sha256"], sha256(content).hexdigest())
-                self.assert_build_record(self.distribution, features=("fps-benchmark",))
+        first_receipt = self.repo / ".agent/tmp/first receipt.json"
+        demo_site = self.repo / ".agent/tmp/first site"
+        features = "fps-benchmark"
+        result = self.invoke(["build", self.demo, "--output", demo_site, "--features", features,
+                              "--receipt", first_receipt])
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assert_application_build(self.child_record(), demo_site, features=features)
+        self.assert_player_compile(features=features)
+        self.assert_package_build(self.demo)
+        first = self.assert_build_record(demo_site, features=(features,))
+        self.assertEqual(self.assert_run_receipt(first_receipt, first), ("miss", False))
+        self.assert_package_contents((demo_site / "index.wasm").read_bytes(), first, self.demo.name,
+                                     [(DEMO_DISK.name, self.demo_disk)])
+
+        rom = b"distinct fixture kickstart"
+        (self.game / "kick.rom").write_bytes(rom)
+        additional_disk = self.disk.with_name("next.adf")
+        additional_disk.write_bytes(b"second disk")
+        previous = first
+        for content in (b"first sector", b"edited sector"):
+            self.disk.write_bytes(content)
+            result = self.invoke(["build", "../Library outside checkout/Distinct game",
+                                  "--output", self.distribution, "--receipt", receipt, "--features", features])
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertFalse(self.trunk_record.exists())
+            self.assert_player_compile(features=features)
+            self.assert_package_build(self.game)
+            record = self.assert_build_record(self.distribution, features=(features,))
+            self.assertEqual(self.assert_run_receipt(receipt, record), ("hit", True))
+            for key in ("key", "cargo_module_sha256", "module_sha256"):
+                self.assertEqual(record["base"][key], first["base"][key])
+            self.assertNotEqual(record["wasm"], previous["wasm"])
+            self.assert_package_contents((self.distribution / "index.wasm").read_bytes(), record, self.game.name,
+                                         [(self.disk.name, content), (additional_disk.name, b"second disk")], rom=rom)
+            previous = record
+
+        archive = self.base_root / features / (first["base"]["key"] + ".zip")
+        with ZipFile(archive) as base:
+            wasm = base.read("index.wasm")
+            self.assertEqual(sha256(wasm).hexdigest(), first["base"]["module_sha256"])
+            self.assertNotIn(b"amiga-game", wasm)
+            self.assertFalse(any(name.endswith(".frame") for name in base.namelist()))
+
+    def test_rebuilds_missing_or_corrupt_base_and_changed_source(self):
+        self.install_recording_children()
+        arguments = ["build", "--output", self.distribution]
+        result = self.invoke(arguments)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        first = self.assert_build_record(self.distribution)
+        archive = self.base_root / "ordinary" / (first["base"]["key"] + ".zip")
+        archive.unlink()
+        result = self.invoke(arguments)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertTrue(self.trunk_record.exists())
+        recovered = self.assert_build_record(self.distribution)
+        self.assertIn("Browser base miss (Cargo fresh).", result.stderr)
+        self.assertEqual(recovered, first)
+
+        with ZipFile(archive) as base:
+            files = {name: base.read(name) for name in base.namelist()}
+        files["main.js"] = b"changed while stored"
+        with ZipFile(archive, "w") as base:
+            for name, data in files.items():
+                base.writestr(name, data)
+        result = self.invoke(arguments)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertTrue(self.trunk_record.exists())
+        recovered = self.assert_build_record(self.distribution)
+        self.assertIn("Browser base miss (Cargo fresh).", result.stderr)
+        self.assertEqual(recovered, first)
+        self.assertNotEqual((self.distribution / "main.js").read_bytes(), files["main.js"])
+
+        modified = self.source.stat()
+        self.source.write_bytes(b"fixture source two")
+        os.utime(self.source, ns=(modified.st_atime_ns, modified.st_mtime_ns))
+        result = self.invoke(arguments)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertTrue(self.trunk_record.exists())
+        changed = self.assert_build_record(self.distribution)
+        self.assertIn("Browser base miss (Cargo built).", result.stderr)
+        self.assertNotEqual(changed["base"]["cargo_module_sha256"], first["base"]["cargo_module_sha256"])
+        self.assertNotEqual(changed["wasm"], first["wasm"])
+
+        result = self.invoke(arguments, opt_level="1")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertTrue(self.trunk_record.exists())
+        settings = self.assert_build_record(self.distribution, opt_level="1")
+        self.assertIn("Browser base miss (Cargo built).", result.stderr)
+        self.assertNotEqual(settings["base"]["key"], changed["base"]["key"])
 
     def test_engine_build_uses_explicit_config_and_example_without_packing_a_game(self):
         self.install_recording_children()
@@ -417,6 +650,7 @@ class WebLauncherContracts(unittest.TestCase):
         self.assertTrue((self.distribution / "gui_bg.wasm").is_file())
         self.assertFalse((self.distribution / "index.wasm").exists())
         self.assertFalse(self.cargo_record.exists())
+        self.assertFalse(self.compile_record.exists())
         self.assert_build_record(self.distribution, module="gui_bg.wasm")
 
     def test_observation_build_uses_ordinary_release_with_player_observers(self):
@@ -426,12 +660,15 @@ class WebLauncherContracts(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         child = self.child_record()
         self.assert_application_build(child, self.distribution, features=features)
-        self.assert_package_build(child, self.demo)
+        self.assert_player_compile(features=features)
+        self.assert_package_build(self.demo)
         self.assert_build_record(self.distribution, features=(features,))
 
     def test_concurrent_selected_builds_publish_their_own_input_and_site(self):
         self.install_recording_children()
         children = []
+        records = []
+        runs = []
         with tempfile.TemporaryDirectory(prefix="concurrent sites ") as directory:
             root = Path(directory).resolve()
             for name in ("left", "right"):
@@ -441,31 +678,45 @@ class WebLauncherContracts(unittest.TestCase):
                 contents = f"{name} sector".encode()
                 disk.write_bytes(contents)
                 output = root / f"{name} site"
-                command, settings = self.invocation(["build", game, "--output", output])
+                receipt = root / f"{name} receipt.json"
+                command, settings = self.invocation(["build", game, "--output", output, "--receipt", receipt])
                 settings["env"]["WEB_TEST_RECORD"] = str(root / f"{name} trunk.json")
                 settings["env"]["WEB_TEST_CARGO"] = str(root / f"{name} cargo.json")
-                children.append((command, settings, output, contents))
+                settings["env"]["WEB_TEST_COMPILE"] = str(root / f"{name} compile.json")
+                settings["env"]["WEB_TEST_PACKAGE_BARRIER"] = str(root)
+                children.append((command, settings, output, game.name, contents, receipt))
 
             processes = [
                 self.enterContext(subprocess.Popen(command, **settings, stdout=subprocess.PIPE,
                                                    stderr=subprocess.PIPE))
-                for command, settings, _, _ in children
+                for command, settings, _, _, _, _ in children
             ]
-            for process, (_, _, output, contents) in zip(processes, children):
+            for process, (_, _, output, game, contents, receipt) in zip(processes, children):
                 stdout, stderr = process.communicate(timeout=15)
                 self.assertEqual(process.returncode, 0, stderr)
                 self.assertTrue(stdout.endswith(f"{output}\n"))
-                self.assertEqual((output / "index.wasm").read_bytes(), contents)
-                self.assert_build_record(output)
+                record = self.assert_build_record(output)
+                records.append(record)
+                runs.append(self.assert_run_receipt(receipt, record))
+                self.assert_package_contents((output / "index.wasm").read_bytes(), record, game,
+                                             [("board.adf", contents)])
+            self.assertEqual(len(list(root.glob("* trunk.json"))), 1)
+            self.assertEqual(len(list(root.glob("* compile.json"))), 2)
+
+        self.assertCountEqual(runs, [("miss", False), ("hit", True)])
+        self.assertEqual(records[0]["base"]["key"], records[1]["base"]["key"])
+        self.assertEqual(records[0]["base"]["module_sha256"], records[1]["base"]["module_sha256"])
+        self.assertNotEqual(records[0]["wasm"], records[1]["wasm"])
 
     def test_failed_requests_withhold_prior_site_and_preserve_build_status(self):
         self.install_recording_children()
         self.assertEqual(self.invoke(["build", "--output", self.distribution]).returncode, 0)
         build_record = (self.distribution / ".amiga-web-build").read_bytes()
+        module = (self.distribution / "index.wasm").read_bytes()
         cases = [
             (["serve", "missing game"], 0, 1, "Game directory does not exist", False),
             (["serve", str(self.game)], 0, 17, "board.adf", False),
-            (["serve"], 43, 43, "Trunk stderr", True),
+            (["serve", "--final"], 43, 43, "Trunk stderr", True),
         ]
         for arguments, child_exit, expected_exit, text, trunk_started in cases:
             with self.subTest(arguments=arguments):
@@ -475,7 +726,7 @@ class WebLauncherContracts(unittest.TestCase):
                 self.assertNotIn("http://", result.stdout)
                 self.assertIn(text, result.stderr)
                 self.assertEqual(self.trunk_record.exists(), trunk_started)
-                self.assertEqual((self.distribution / "index.wasm").read_bytes(), self.demo_disk)
+                self.assertEqual((self.distribution / "index.wasm").read_bytes(), module)
                 self.assertEqual((self.distribution / ".amiga-web-build").read_bytes(), build_record)
 
     def test_local_server_serves_the_completed_final_site_with_isolation_headers(self):
@@ -494,13 +745,16 @@ class WebLauncherContracts(unittest.TestCase):
                 self.assertTrue(url.startswith("http://127.0.0.1:"), url)
                 child = self.child_record()
                 self.assert_application_build(child, self.distribution, features="final", lto="fat")
-                self.assert_package_build(child, self.game)
-                self.assert_build_record(self.distribution, lto="fat", features=("final",))
+                self.assert_player_compile(features="final")
+                self.assert_package_build(self.game)
+                record = self.assert_build_record(self.distribution, lto="fat", features=("final",))
                 with urlopen(url + "index.wasm", timeout=5) as response:
                     self.assertEqual(response.headers["Cross-Origin-Opener-Policy"], "same-origin")
                     self.assertEqual(response.headers["Cross-Origin-Embedder-Policy"], "require-corp")
                     self.assertEqual(response.headers.get_content_type(), "application/wasm")
-                    self.assertEqual(response.read(), contents)
+                    served = response.read()
+                    self.assertEqual(sha256(served).hexdigest(), record["wasm"]["index.wasm"])
+                    self.assert_package_contents(served, record, self.game.name, [("board.adf", contents)])
             finally:
                 process.terminate()
 

@@ -6,23 +6,34 @@ from functools import partial
 from hashlib import sha256
 from http import HTTPStatus
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+from io import BytesIO
 import json
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 import tempfile
+from time import perf_counter
+from zipfile import BadZipFile, ZipFile
+
+if __package__:
+    from .application_build_lock import application_build_lock
+else:
+    from application_build_lock import application_build_lock
 
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_OUTPUT = REPO_ROOT / ".agent/tmp/web-dist"
 DEFAULT_GAME = REPO_ROOT / "tests/browser_demo/library/Disk Patrol"
-PACKAGE_INTERMEDIATES = REPO_ROOT / ".agent/tmp/web-package-intermediates"
+BUILD_ROOT = REPO_ROOT / ".agent/tmp/application-builds/browser"
 PRODUCTION_HTML = REPO_ROOT / "crates/gui/index.html"
 PRODUCTION_CONFIG = REPO_ROOT / "Trunk.toml"
-PACKED_INPUT = "AMIGA_WEB_PACKAGE"
 OUTPUT_MARKER = ".amiga-web-build"
+BASE_MANIFEST = ".amiga-web-base"
 WASM_TARGET = "wasm32-unknown-unknown"
+GAME_SECTION = b"amiga-game"
+LEGACY_PACKAGE_INPUT = "AMIGA_WEB_PACKAGE"
 WEB_ENVIRONMENT = {
     "RUSTUP_TOOLCHAIN": "nightly",
     "CARGO_UNSTABLE_BUILD_STD": "std,panic_abort",
@@ -60,14 +71,18 @@ def local_web_build_overrides(environment):
                for key in map(str.upper, environment))
 
 
-def trunk_build(destination, *, features=None, engine=None, frame=None, lto="off"):
+def build_environment(lto):
     environment = {
         key: value for key, value in os.environ.items()
         if not key.startswith("TRUNK_BUILD_")
-        and key not in ("TRUNK_CONFIG", "CARGO_ENCODED_RUSTFLAGS", PACKED_INPUT)
+        and key not in ("TRUNK_CONFIG", "CARGO_ENCODED_RUSTFLAGS", LEGACY_PACKAGE_INPUT)
     }
     environment.update(WEB_ENVIRONMENT)
     environment.update(CARGO_PROFILE_RELEASE_LTO=lto, CARGO_PROFILE_RELEASE_OPT_LEVEL="3")
+    return environment
+
+
+def trunk_build(destination, environment, *, features=None, engine=None):
     command = ["trunk", "build", "--release", "--locked", "--no-sri", "--dist", str(destination)]
     if engine:
         config, example = engine
@@ -77,21 +92,13 @@ def trunk_build(destination, *, features=None, engine=None, frame=None, lto="off
         if features:
             command += ["--features", features]
         command += [str(PRODUCTION_HTML)]
-    if frame:
-        # Give every invocation its own final Cargo artifact and Trunk site. A
-        # dedicated local cache reuses dependencies without storing game data
-        # in the ordinary Cargo target or an inherited compiler cache.
-        environment.update({
-            PACKED_INPUT: str(frame),
-            "CARGO_TARGET_DIR": str(frame.parent / "target"),
-            "CARGO_BUILD_BUILD_DIR": str(PACKAGE_INTERMEDIATES),
-            "RUSTC_WRAPPER": "",
-            "RUSTC_WORKSPACE_WRAPPER": "",
-        })
     try:
         run_child(command, env=environment)
     except OSError as error:
         raise OSError(f"Could not start Trunk: {error}") from error
+
+
+def build_settings(environment, features, lto):
     try:
         compiler_output = subprocess.run(
             ["rustc", "-vV"], cwd=REPO_ROOT, env=environment, text=True, stdout=subprocess.PIPE,
@@ -124,7 +131,7 @@ def trunk_build(destination, *, features=None, engine=None, frame=None, lto="off
 def prepare_game(game, frame, receipt):
     environment = {
         key: value for key, value in os.environ.items()
-        if key not in (*WEB_ENVIRONMENT, "CARGO_ENCODED_RUSTFLAGS", "CARGO_BUILD_TARGET", PACKED_INPUT)
+        if key not in (*WEB_ENVIRONMENT, "CARGO_ENCODED_RUSTFLAGS", "CARGO_BUILD_TARGET", LEGACY_PACKAGE_INPUT)
     }
     command = ["cargo", "run", "--locked", "--quiet", "-p", "gui", "--bin", "browser-package",
                "--", str(game), str(frame)]
@@ -148,6 +155,150 @@ def normalize_site(site):
                 source = source.replace(old, new)
             if source != original:
                 entry.write_text(source, encoding="utf-8")
+
+
+def cargo_module(environment, features):
+    # Cargo checks the effective inputs before returning the executable. Its
+    # artifact message distinguishes a fresh result from an actual compile.
+    command = ["cargo", "build", "--release", "--locked", "--target", WASM_TARGET,
+               "--manifest-path", str(PRODUCTION_HTML.with_name("Cargo.toml")),
+               "--bin", "gui", "--message-format=json-render-diagnostics"]
+    if features:
+        command += ["--features", features]
+    result = subprocess.run(command, cwd=REPO_ROOT, env=environment, text=True, stdout=subprocess.PIPE)
+    if result.returncode:
+        raise ChildFailed(result.returncode)
+    for line in result.stdout.splitlines():
+        record = json.loads(line)
+        target = record.get("target", {})
+        if record.get("reason") == "compiler-artifact" and target.get("name") == "gui" and "bin" in target["kind"]:
+            module = Path(record["executable"])
+            return module, file_digest(module), record["fresh"], record["profile"]["opt_level"]
+    raise ValueError("Cargo did not identify the compiled Browser Player.")
+
+
+def base_key(settings, raw_digest, environment):
+    # These are the files the production Trunk recipe reads outside Cargo.
+    recipe = [REPO_ROOT / "Cargo.lock", PRODUCTION_CONFIG, PRODUCTION_HTML, PRODUCTION_HTML.with_name("main.js"),
+              PRODUCTION_HTML.with_name("machine_worker.js"), Path(__file__).resolve()]
+    tools = {}
+    for name in ("trunk", "wasm-bindgen", "wasm-opt"):
+        path = shutil.which(name, path=environment.get("PATH"))
+        tools[name] = file_digest(Path(path)) if path else None
+    inputs = {
+        "settings": settings,
+        "cargo_module": raw_digest,
+        "recipe": {path.name: file_digest(path) for path in recipe},
+        "tools": tools,
+        "tool_options": {key: value for key, value in environment.items()
+                         if key.startswith(("TRUNK_", "BINARYEN_")) and not key.startswith("TRUNK_SERVE_")},
+    }
+    return sha256(json.dumps(inputs, sort_keys=True).encode()).hexdigest()
+
+
+def restore_base(archive_path, site, key):
+    try:
+        with ZipFile(BytesIO(archive_path.read_bytes())) as archive:
+            record = json.loads(archive.read(BASE_MANIFEST))
+            if not isinstance(record, dict) or record.get("key") != key:
+                return False
+            manifest = record.get("files")
+            names = archive.namelist()
+            if (not isinstance(manifest, dict) or set(names) != {BASE_MANIFEST, *manifest}
+                    or len(names) != len(manifest) + 1 or not {"index.html", "index.wasm"} <= manifest.keys()):
+                return False
+            for name, digest in manifest.items():
+                with archive.open(name) as contents:
+                    if sha256_stream(contents) != digest:
+                        return False
+            archive.extractall(site, manifest)
+    except (FileNotFoundError, BadZipFile, KeyError, ValueError):
+        return False
+    return True
+
+
+def save_base(site, archive_path, key):
+    paths = sorted(path for path in site.rglob("*") if path.is_file())
+    with tempfile.TemporaryDirectory(prefix=".base-", dir=archive_path.parent) as scratch:
+        pending = Path(scratch) / archive_path.name
+        with ZipFile(pending, "w") as archive:
+            manifest = {}
+            for path in paths:
+                name = path.relative_to(site).as_posix()
+                manifest[name] = file_digest(path)
+                archive.write(path, name)
+            archive.writestr(BASE_MANIFEST, json.dumps({"key": key, "files": manifest}))
+        pending.replace(archive_path)
+
+
+def player_base(site, features, lto):
+    variant = BUILD_ROOT / (features or "ordinary")
+    variant.mkdir(parents=True, exist_ok=True)
+    environment = build_environment(lto)
+    environment.update({
+        "CARGO_TARGET_DIR": str(variant / "cargo"),
+        "CARGO_BUILD_BUILD_DIR": str(BUILD_ROOT / "cargo-intermediates"),
+        "CARGO_UNSTABLE_CHECKSUM_FRESHNESS": "true",
+        "CARGO_BUILD_FINGERPRINT": "content",
+        "RUSTC_WRAPPER": "",
+        "RUSTC_WORKSPACE_WRAPPER": "",
+    })
+    settings = build_settings(environment, features, lto)
+    # Cargo refreshes one executable path per variant. Keep it stable while
+    # hashing and assembling the base, then package the game in the caller's site.
+    with application_build_lock(variant / "build.lock"):
+        started = perf_counter()
+        module, raw_digest, fresh, settings["opt_level"] = cargo_module(environment, features)
+        cargo_seconds = perf_counter() - started
+        key = base_key(settings, raw_digest, environment)
+        archive_path = variant / (key + ".zip")
+        started = perf_counter()
+        reused = restore_base(archive_path, site, key)
+        if not reused:
+            trunk_build(site, environment, features=features)
+            normalize_site(site)
+            if file_digest(module) != raw_digest or base_key(settings, raw_digest, environment) != key:
+                raise ValueError("Browser build inputs changed while assembling the Player. Run the build again.")
+            if not (site / "index.html").is_file() or not (site / "index.wasm").is_file():
+                raise ValueError("The Browser Player base did not produce index.html and index.wasm.")
+            save_base(site, archive_path, key)
+        site_seconds = perf_counter() - started
+    settings["base"] = {
+        "key": key,
+        "cargo_fingerprint": environment["CARGO_BUILD_FINGERPRINT"],
+        "cargo_module_sha256": raw_digest,
+        "module_sha256": file_digest(site / "index.wasm"),
+    }
+    preparation = {
+        "reuse": "hit" if reused else "miss",
+        "cargo_fresh": fresh,
+        "cargo_seconds": cargo_seconds,
+        "site_seconds": site_seconds,
+    }
+    print(f"Browser base {'hit' if reused else 'miss'} (Cargo {'fresh' if fresh else 'built'}).",
+          file=sys.stderr)
+    return settings, preparation
+
+
+def wasm_length(value):
+    if not 0 <= value <= 0xFFFFFFFF:
+        raise ValueError("The browser game is too large for a Wasm section.")
+    data = bytearray()
+    while value >= 128:
+        data.append((value & 127) | 128)
+        value >>= 7
+    data.append(value)
+    return data
+
+
+def embed_game(module, frame):
+    name = wasm_length(len(GAME_SECTION)) + GAME_SECTION
+    with module.open("r+b") as output, frame.open("rb") as source:
+        if output.read(8) != b"\x00asm\x01\x00\x00\x00":
+            raise ValueError("The Browser Player is not a WebAssembly version 1 module.")
+        output.seek(0, os.SEEK_END)
+        output.write(b"\x00" + wasm_length(len(name) + frame.stat().st_size) + name)
+        shutil.copyfileobj(source, output)
 
 
 def owned_output(path):
@@ -197,15 +348,28 @@ def build_site(destination, *, game=None, features=None, engine=None, receipt=No
     with tempfile.TemporaryDirectory(prefix=f".{destination.name}-", dir=destination.parent) as stage:
         scratch = Path(stage)
         site = scratch / "site"
-        package_receipt = scratch / "receipt.json" if receipt else None
+        document = None
         if engine is not None:
-            settings = trunk_build(site, engine=engine)
+            environment = build_environment("off")
+            trunk_build(site, environment, engine=engine)
+            settings = build_settings(environment, None, "off")
         else:
             frame = scratch / "game.frame"
+            package_receipt = scratch / "receipt.json"
+            started = perf_counter()
             prepare_game(game if game is not None else DEFAULT_GAME, frame, package_receipt)
+            validation_seconds = perf_counter() - started
             lto = "fat" if features == "final" else "off"
-            settings = trunk_build(site, features=features, frame=frame, lto=lto)
-            normalize_site(site)
+            settings, base_preparation = player_base(site, features, lto)
+            started = perf_counter()
+            embed_game(site / "index.wasm", frame)
+            packaging = {"validation_seconds": validation_seconds,
+                         "embedding_seconds": perf_counter() - started}
+            document = json.loads(package_receipt.read_text(encoding="utf-8"))
+            document["frame_sha256"] = file_digest(frame)
+            document["base_module_sha256"] = settings["base"]["module_sha256"]
+            document["module_sha256"] = file_digest(site / "index.wasm")
+            settings["game"] = document
         if not (site / "index.html").is_file():
             raise ValueError("The browser build did not produce index.html.")
         modules = wasm_digests(site)
@@ -213,14 +377,11 @@ def build_site(destination, *, game=None, features=None, engine=None, receipt=No
             raise ValueError("The browser build did not produce a Wasm module.")
         settings["wasm"] = modules
         (site / OUTPUT_MARKER).write_text(json.dumps(settings, indent=2) + "\n", encoding="utf-8")
-        document = None
-        if package_receipt is not None:
-            document = json.loads(package_receipt.read_text(encoding="utf-8"))
-            document["module_sha256"] = modules["index.wasm"]
         publish_site(site, destination)
-        if document is not None:
+        if receipt is not None and document is not None:
             receipt.parent.mkdir(parents=True, exist_ok=True)
-            receipt.write_text(json.dumps(document, indent=2) + "\n", encoding="utf-8")
+            receipt_document = {**document, "preparation": {"base": base_preparation, "packaging": packaging}}
+            receipt.write_text(json.dumps(receipt_document, indent=2) + "\n", encoding="utf-8")
 
 
 def sha256_stream(stream):
@@ -230,12 +391,13 @@ def sha256_stream(stream):
     return digest.hexdigest()
 
 
+def file_digest(path):
+    with path.open("rb") as stream:
+        return sha256_stream(stream)
+
+
 def wasm_digests(site):
-    digests = {}
-    for path in sorted(site.glob("*.wasm")):
-        with path.open("rb") as module:
-            digests[path.name] = sha256_stream(module)
-    return digests
+    return {path.name: file_digest(path) for path in sorted(site.glob("*.wasm"))}
 
 
 def site_build_identity(site):

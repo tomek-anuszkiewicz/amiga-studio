@@ -1,8 +1,10 @@
 """Build and run the native Studio or the browser Player."""
 
 import argparse
+import os
 import subprocess
 import sys
+from threading import Thread
 
 from web import REPO_ROOT, add_package_arguments
 
@@ -17,12 +19,36 @@ def exit_status(returncode):
     return returncode if returncode >= 0 else 128 - returncode
 
 
+def forward_output(source, destination):
+    with source:
+        for line in source:
+            destination.write(line)
+            destination.flush()
+
+
 def native(options, launch_arguments):
-    executable = build_native(REPO_ROOT, profile=options.profile, final=options.final)
+    features = ("native-app-tests",) if options.test_support else ()
+    executable = build_native(REPO_ROOT, profile=options.profile, features=features, final=options.final)
     if options.action == "build":
         print(executable)
         return 0
-    return exit_status(subprocess.run([str(executable), *launch_arguments], cwd=REPO_ROOT).returncode)
+    command = [str(executable), *launch_arguments]
+    if os.name != "nt":
+        return exit_status(subprocess.run(command, cwd=REPO_ROOT).returncode)
+
+    # Windows GUI executables need explicit pipes for output to the calling console.
+    with subprocess.Popen(command, cwd=REPO_ROOT, stdout=subprocess.PIPE,
+                          stderr=subprocess.PIPE, encoding="utf-8", errors="replace") as process:
+        stdout = Thread(target=forward_output, args=(process.stdout, sys.stdout))
+        stdout.start()
+        try:
+            forward_output(process.stderr, sys.stderr)
+        except KeyboardInterrupt:
+            process.terminate()
+            raise
+        finally:
+            stdout.join()
+        return exit_status(process.wait())
 
 
 def browser(options):
@@ -64,6 +90,8 @@ def main(arguments):
                                  help=f"use {optimization} and omit the Chip RAM DMA transfer check")
             if platform == "native":
                 command.add_argument("--profile", default="release", help="Cargo profile (default: release)")
+                command.add_argument("--test-support", action="store_true",
+                                     help="include the Native end-to-end test controls")
             else:
                 add_package_arguments(command)
                 if action == "run":

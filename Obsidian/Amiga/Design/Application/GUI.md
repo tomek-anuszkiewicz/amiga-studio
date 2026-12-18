@@ -195,9 +195,10 @@ served at the same URL.
 The builder validates the game manifest, selected configuration, Kickstart,
 disk assets and startup assignments. It reads the designated named start-state
 files and includes their bytes unchanged. The author tests these states before
-packaging. The builder compiles the ordered disk list, startup assignments,
-controls, title, description, cover and designated states into the Player's
-Wasm module. Omit the directory to package the
+packaging. The builder adds the ordered disk list, startup assignments,
+controls, title, description, cover and designated states to a custom section
+of the compiled Player's Wasm module. The Player reads that section at startup.
+Omit the directory to package the
 interactive demo from the project's example Library. Its synthetic startup ROM
 reads DF0 and draws the board from the sector bytes. The direction keys move a
 sprite and Space fires.

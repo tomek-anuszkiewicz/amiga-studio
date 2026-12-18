@@ -52,6 +52,7 @@ RECORD_SETTINGS = dedent("""\
     print(json.dumps({"reason": "build-script-executed", "out_dir": str(output)}))
 """)
 RECORD_BUILD = dedent("""\
+    import hashlib
     import json
     import os
     from pathlib import Path
@@ -61,6 +62,7 @@ RECORD_BUILD = dedent("""\
     record = {
         "action": action, "options": options, "directory": str(Path.cwd().resolve()),
         "target_dir": os.environ["CARGO_TARGET_DIR"],
+        "build_dir": os.environ.get("CARGO_BUILD_BUILD_DIR"),
         "environment": os.environ["APP_TEST_SENTINEL"],
         "rustflags": os.environ.get("CARGO_ENCODED_RUSTFLAGS"),
         "lto": os.environ.get("CARGO_PROFILE_RELEASE_LTO"),
@@ -73,7 +75,9 @@ RECORD_BUILD = dedent("""\
     if status := int(os.environ["APP_TEST_BUILD_STATUS"]):
         sys.exit(status)
     features = options[options.index("--features") + 1].split(",") if "--features" in options else []
+    profile = options[options.index("--profile") + 1]
     executable = Path(os.environ["APP_TEST_EXECUTABLE"])
+    fresh = False
     if "final" in features:
         output = Path(record["target_dir"])
         output.mkdir()
@@ -93,14 +97,28 @@ RECORD_BUILD = dedent("""\
                 path.write_bytes(b"x" * len(path.read_bytes()))
         print(f"Running `rustc --crate-name amiga_studio --emit=dep-info,link -C lto=fat -C {flags[-1]}`",
               file=sys.stderr)
+    elif profile == "release":
+        executable = Path(record["target_dir"]) / executable.name
+        fresh = (os.environ.get("APP_TEST_CARGO_FRESH") == "1"
+                 and not Path(record["build_dir"]).name.startswith("recovery-"))
+        if not fresh:
+            executable.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(os.environ["APP_TEST_RELEASE_EXECUTABLE"], executable)
+            executable.chmod(0o755)
+            source = Path.cwd() / "native source.rs"
+            payload = hashlib.sha256(source.read_bytes() + ",".join(features).encode()).hexdigest()
+            with executable.open("ab") as stream:
+                stream.write(f"\\n# {payload}\\n".encode())
+            output, dependency = (str(path).replace(" ", "\\\\ ") for path in (executable, source))
+            executable.with_suffix(".d").write_text(f"{output}: {dependency}\\n", encoding="utf-8")
     for name, kind, path in (
         ("amiga-studio", "example", "wrong-example"),
         ("gui-inspector", "bin", "wrong-binary"),
         ("amiga-studio", "bin", str(executable)),
     ):
         print(json.dumps({"reason": "compiler-artifact", "target": {"name": name, "kind": [kind]},
-                          "executable": path, "features": features, "profile": {
-                              "opt_level": "3" if options[options.index("--profile") + 1] == "release" else "0",
+                          "executable": path, "features": features, "fresh": fresh, "profile": {
+                              "opt_level": "3" if profile == "release" else "0",
                           }}))
 """)
 RECORD_TRAINING = dedent("""\
@@ -169,6 +187,8 @@ RECORD_LAUNCH = dedent("""\
         "build_rustflags": os.environ.get("CARGO_ENCODED_RUSTFLAGS"),
         "environment": os.environ["APP_TEST_SENTINEL"],
     }), encoding="utf-8")
+    print("launcher stdout")
+    print("launcher stderr", file=sys.stderr)
     sys.exit(int(os.environ["APP_TEST_LAUNCH_STATUS"]))
 """)
 
@@ -183,10 +203,12 @@ class ApplicationCommands(unittest.TestCase):
         self.app = self.repo / "tools/app.py"
         for path in (self.app.parent, self.caller, self.bin_dir, self.target_dir):
             path.mkdir(parents=True)
-        for name in ("app.py", "native_release.py", "native_pgo.py", "repository.py"):
+        for name in ("app.py", "application_build_lock.py", "native_release.py", "native_pgo.py", "repository.py"):
             shutil.copyfile(ROOT / "tools" / name, self.app.with_name(name))
         self.init_repository()
         (self.repo / "Cargo.lock").write_text("version = 4\n", encoding="ascii")
+        self.native_source = self.repo / "native source.rs"
+        self.native_source.write_text("fn main() {}\n", encoding="ascii")
         trainer = self.app.parent / "verify/native_pgo_training.py"
         trainer.parent.mkdir()
         trainer.write_text(RECORD_TRAINING, encoding="utf-8")
@@ -213,6 +235,7 @@ class ApplicationCommands(unittest.TestCase):
         (self.repo / "check").write_text(RECORD_SETTINGS, encoding="utf-8")
         self.build_record = root / "build.jsonl"
         self.launch_record = root / "launch.json"
+        self.release_executable = Path(sys._base_executable) if os.name == "nt" else self.executable
 
     def init_repository(self):
         environment = {key: value for key, value in os.environ.items() if not key.upper().startswith("GIT_")}
@@ -236,11 +259,12 @@ class ApplicationCommands(unittest.TestCase):
         environment = {key: value for key, value in os.environ.items()
                        if not key.startswith(("TRUNK_", "RUSTFLAGS", "CARGO_ENCODED_RUSTFLAGS", "GIT_", "CARGO_PROFILE_"))}
         environment.update(
-            PATH=os.pathsep.join((str(self.bin_dir), os.environ["PATH"])),
+            PATH=os.pathsep.join((str(self.bin_dir), str(self.release_executable.parent), os.environ["PATH"])),
             CARGO_TARGET_DIR=str(self.target_dir), RUST_LOG="warn",
             APP_TEST_CARGO_SETTINGS=json.dumps(BUILD_SETTINGS), APP_TEST_TRAINING_SETTINGS=json.dumps(BUILD_SETTINGS),
             APP_TEST_SENTINEL="caller value", APP_TEST_BUILD_STATUS=str(build_status),
             APP_TEST_LAUNCH_STATUS=str(launch_status), APP_TEST_EXECUTABLE=str(self.executable),
+            APP_TEST_RELEASE_EXECUTABLE=str(self.release_executable),
             APP_TEST_BUILD_RECORD=str(self.build_record), APP_TEST_LAUNCH_RECORD=str(self.launch_record),
         )
         environment.update(overrides)
@@ -254,7 +278,7 @@ class ApplicationCommands(unittest.TestCase):
     def build_records(self):
         return [json.loads(line) for line in self.build_record.read_text(encoding="utf-8").splitlines()]
 
-    def assert_native_build(self, profile, features=(), *, locked=False, final_directory=None):
+    def assert_native_build(self, profile, features=(), *, locked=False, final_directory=None, snapshot=None):
         options = ["-p", "gui", "--bin", "amiga-studio", "--profile", profile]
         flags = lto = None
         directory = self.target_dir
@@ -274,6 +298,14 @@ class ApplicationCommands(unittest.TestCase):
             flags += f"\x1f-C\x1fprofile-use={final_directory / 'emulator.profdata'}"
             options.append("-vv")
         record, = self.build_records()
+        build_dir = record.pop("build_dir")
+        if profile == "release" and final_directory is None:
+            directory = Path(record["target_dir"])
+            self.assertEqual(directory.parent.parent, self.repo / ".agent/tmp/application-builds/native")
+            self.assertEqual(directory.name, "cargo-target")
+            self.assertEqual(build_dir, str(self.target_dir))
+            if snapshot is not None:
+                self.assertEqual(snapshot.parent.parent, directory.parent.parent / "snapshots")
         if final_directory is not None:
             self.assertEqual(set(record.pop("wrappers").values()), {""})
         else:
@@ -315,12 +347,12 @@ class ApplicationCommands(unittest.TestCase):
     def test_native_build_uses_cargos_release_executable_and_records_ordinary_settings(self):
         result = self.invoke("native", "build")
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(result.stdout.strip(), str(self.executable))
-        self.assert_native_build("release")
+        executable = Path(result.stdout.strip())
+        self.assert_native_build("release", snapshot=executable)
         self.assertFalse(self.launch_record.exists())
         _, receipt = self.read_receipt(result, "Native build record: ")
-        self.assertEqual(receipt["sha256"], hashlib.sha256(self.executable.read_bytes()).hexdigest())
-        self.assertEqual(receipt["executable"], str(self.executable))
+        self.assertEqual(receipt["sha256"], hashlib.sha256(executable.read_bytes()).hexdigest())
+        self.assertEqual(receipt["executable"], executable.relative_to(self.repo).as_posix())
         self.assert_source(receipt)
         self.assertEqual(receipt["lto"], "off")
         self.assertEqual(receipt["profile"], {"opt_level": "3"})
@@ -328,12 +360,103 @@ class ApplicationCommands(unittest.TestCase):
                                           "settings": {**BUILD_SETTINGS, "lto": "off"}})
 
         result = self.invoke("native", "run", "--", "-c", RECORD_LAUNCH, launch_status=29,
-                             RUSTFLAGS="-C link-arg=/STACK:8388608")
+                             RUSTFLAGS="-C link-arg=/STACK:8388608", APP_TEST_CARGO_FRESH="1")
         self.assertEqual(result.returncode, 29, result.stderr)
-        self.assert_native_build("release")
+        self.assertIn("Native executable: fresh in Cargo", result.stderr)
+        self.assertEqual(result.stdout.strip(), "launcher stdout")
+        self.assertIn("launcher stderr", result.stderr)
+        self.assert_native_build("release", snapshot=executable)
         launched = json.loads(self.launch_record.read_text(encoding="utf-8"))
-        self.assertEqual(Path(launched["executable"]).resolve(), self.executable)
+        self.assertEqual(Path(launched["executable"]).resolve(), executable)
+        self.assertEqual(launched["arguments"], [])
         self.assertIsNone(launched["build_rustflags"])
+
+    def test_native_builds_keep_separate_stable_snapshots_for_test_support(self):
+        snapshots = []
+        targets = []
+        expected = []
+        for options, features in (((), ()), (("--test-support",), ("native-app-tests",))):
+            result = self.invoke("native", "build", *options)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            snapshot = Path(result.stdout.strip())
+            self.assert_native_build("release", features, snapshot=snapshot)
+            _, receipt = self.read_receipt(result, "Native build record: ")
+            build_output = Path(self.build_records()[0]["target_dir"]) / snapshot.name
+            self.assertEqual(snapshot.read_bytes(), build_output.read_bytes())
+            self.assertEqual(snapshot.parent.name, hashlib.sha256(snapshot.read_bytes()).hexdigest())
+            self.assertEqual(snapshot.parent.name, receipt["sha256"])
+            self.assertEqual(receipt["pgo"]["settings"]["artifact"]["features"], list(features))
+            snapshots.append(snapshot)
+            targets.append(build_output.parent)
+            expected.append(snapshot.read_bytes())
+        self.assertNotEqual(snapshots[0], snapshots[1])
+        self.assertNotEqual(targets[0], targets[1])
+        self.assertNotEqual(expected[0], expected[1])
+
+        for options, snapshot, original in zip(((), ("--test-support",)), snapshots, expected):
+            result = self.invoke("native", "build", *options, APP_TEST_CARGO_FRESH="1")
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn("Native executable: fresh in Cargo", result.stderr)
+            self.assertEqual(Path(result.stdout.strip()), snapshot)
+            self.assertEqual(len(self.build_records()), 1)
+            self.assertEqual(snapshot.read_bytes(), original)
+
+    def test_native_build_restores_snapshot_from_verified_fresh_cargo_output(self):
+        result = self.invoke("native", "build")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        snapshot = Path(result.stdout.strip())
+        original = snapshot.read_bytes()
+        for replacement in (None, b"x" * len(original)):
+            with self.subTest(missing=replacement is None):
+                if replacement is None:
+                    snapshot.unlink()
+                else:
+                    snapshot.write_bytes(replacement)
+                result = self.invoke("native", "build", APP_TEST_CARGO_FRESH="1")
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertIn("Native executable: fresh in Cargo", result.stderr)
+                self.assertEqual(Path(result.stdout.strip()), snapshot)
+                self.assertEqual(len(self.build_records()), 1)
+                self.assertEqual(snapshot.read_bytes(), original)
+
+    def test_native_build_rebuilds_when_fresh_cargo_output_has_changed_inputs(self):
+        result = self.invoke("native", "build")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        old_snapshot = Path(result.stdout.strip())
+        old_bytes = old_snapshot.read_bytes()
+        original_times = self.native_source.stat()
+        self.native_source.write_text("fn main() { /* changed */ }\n", encoding="ascii")
+        os.utime(self.native_source, ns=(original_times.st_atime_ns, original_times.st_mtime_ns))
+
+        result = self.invoke("native", "build", APP_TEST_CARGO_FRESH="1")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("Native executable: compiled by Cargo", result.stderr)
+        initial, rebuild = self.build_records()
+        self.assertEqual(initial["build_dir"], str(self.target_dir))
+        self.assertEqual(initial["target_dir"], rebuild["target_dir"])
+        self.assertTrue(Path(rebuild["build_dir"]).name.startswith("recovery-"))
+        snapshot = Path(result.stdout.strip())
+        self.assertEqual(old_snapshot.read_bytes(), old_bytes)
+        self.assertNotEqual(snapshot.read_bytes(), old_bytes)
+        expected_payload = hashlib.sha256(self.native_source.read_bytes()).hexdigest().encode()
+        self.assertTrue(snapshot.read_bytes().endswith(b"\n# " + expected_payload + b"\n"))
+        _, receipt = self.read_receipt(result, "Native build record: ")
+        self.assert_source(receipt)
+        self.assertEqual(receipt["sha256"], hashlib.sha256(snapshot.read_bytes()).hexdigest())
+
+    def test_native_build_recovers_fresh_output_when_previous_metadata_is_invalid(self):
+        result = self.invoke("native", "build")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        snapshot = Path(result.stdout.strip())
+        cargo_output = Path(self.build_records()[0]["target_dir"])
+        latest = cargo_output.parent / "latest.json"
+        latest.write_text("null", encoding="utf-8")
+        result = self.invoke("native", "build", APP_TEST_CARGO_FRESH="1")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("Native executable: compiled by Cargo", result.stderr)
+        self.assertEqual(len(self.build_records()), 2)
+        self.assertEqual(Path(result.stdout.strip()), snapshot)
+        self.assertEqual(json.loads(latest.read_text(encoding="utf-8"))["sha256"], snapshot.parent.name)
 
     def test_native_final_build_and_run_use_their_own_fresh_training_output(self):
         outputs = []
@@ -432,8 +555,8 @@ class ApplicationCommands(unittest.TestCase):
         """))
         result = self.invoke(str(helper.parent), launcher=launcher)
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(result.stdout.strip(), str(self.executable))
-        self.assert_native_build("release", ("native-app-tests",), locked=True)
+        executable = Path(result.stdout.strip())
+        self.assert_native_build("release", ("native-app-tests",), locked=True, snapshot=executable)
         _, receipt = self.read_receipt(result, "Native build record: ")
         self.assertEqual(receipt["pgo"]["settings"], {**BUILD_SETTINGS, "lto": "off", "artifact": {
             **BUILD_SETTINGS["artifact"], "features": ["native-app-tests"],

@@ -77,7 +77,7 @@ impl PlayerState {
 
 impl EmulatorApp {
     pub(crate) fn initialize_package(&mut self) -> Result<(), String> {
-        let game = crate::browser_package::compiled_game()?;
+        let game = crate::browser_package::embedded_game()?;
         register_package(&game.id);
         self.player.browser.disk_sources = game
             .disks
