@@ -1,15 +1,25 @@
 //! Transfers observed while testing CPU continuation at each clock boundary.
 
-use crate::BusResult;
+use super::{BusResult, CpuBus, Target};
 use crate::MemoryState;
 
 pub type Transfer = (u64, u32, bool, u16, bool);
 
+pub fn traced_cpu_bus<'a>(
+    memory: &'a mut MemoryState,
+    cck: u64,
+    trace: &'a mut Vec<Transfer>,
+) -> CpuBus<'a> {
+    CpuBus {
+        target: Target::Traced(TracedBus { memory, cck, trace }),
+    }
+}
+
 #[derive(Debug)]
-pub struct TracedBus<'a> {
-    pub memory: &'a mut MemoryState,
-    pub cck: u64,
-    pub trace: &'a mut Vec<Transfer>,
+pub(super) struct TracedBus<'a> {
+    memory: &'a mut MemoryState,
+    cck: u64,
+    trace: &'a mut Vec<Transfer>,
 }
 
 impl TracedBus<'_> {

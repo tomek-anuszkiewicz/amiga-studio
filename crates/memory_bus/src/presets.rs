@@ -7,10 +7,9 @@ use crate::storage_banks::{
     StorageBank, CHIP_RAM_HANDLER, CIA_HANDLER, CUSTOM_CHIPS_HANDLER, FAST_RAM_HANDLER,
     KICKSTART_ROM_HANDLER, OPEN_BUS_HANDLER, RTC_HANDLER, SLOW_RAM_HANDLER,
 };
+use crate::MachineBus;
 use config::address_map::{CIA_BANK_FIRST, CIA_BANK_LAST, CUSTOM_BANK_FIRST, CUSTOM_BANK_LAST};
 use config::{A500Config, A500Preset};
-
-const RTC_BANK: usize = 0xDC;
 
 /// Precalculates the 256-entry 64 KB memory bank dispatch table for a given preset at compile time
 pub const fn build_preset_bank_map(
@@ -58,7 +57,7 @@ pub const fn build_preset_bank_map(
         preset,
         A500Preset::Standard1Mb | A500Preset::ExpandedPowerUser
     ) {
-        map[RTC_BANK] = RTC_HANDLER;
+        map[MachineBus::BANK_RTC as usize] = RTC_HANDLER;
     }
 
     // 6. Both custom banks share the low 512-byte register window.

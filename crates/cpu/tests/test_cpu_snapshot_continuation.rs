@@ -1,7 +1,7 @@
 #![allow(clippy::unwrap_used)]
 
 use cpu::Cpu;
-use memory_bus::MemoryState;
+use memory_bus::{test_support::traced_cpu_bus, MemoryState};
 
 // Continuation is a relative invariant: restoring at T must preserve every future
 // CPU value and memory write, independently of absolute instruction timing.
@@ -162,7 +162,7 @@ fn accepted_interrupt_entry_restores_with_waits_and_exact_future_transfers() {
 }
 impl TracedBus {
     fn cpu_bus(&mut self) -> cpu::CpuBus<'_> {
-        cpu::CpuBus::traced(&mut self.memory, self.cck, &mut self.trace)
+        traced_cpu_bus(&mut self.memory, self.cck, &mut self.trace)
     }
 
     fn new() -> Self {

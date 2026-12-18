@@ -1,8 +1,15 @@
 //! Byte and big-endian word transfers in the CPU's 24-bit address space.
 
 #[cfg(feature = "cpu-test-support")]
-use crate::test_support::{RecordingBus, TestMemoryBus, TracedBus, Transfer};
+use crate::test_support::{RecordingBus, TestMemoryBus};
 use crate::{MachineBus, MemoryState, MASK_PHYSICAL_ADDRESS};
+
+#[cfg(feature = "cpu-test-support")]
+#[path = "../test_support/traced_bus.rs"]
+mod traced_bus;
+
+#[cfg(feature = "cpu-test-support")]
+pub use traced_bus::{traced_cpu_bus, Transfer};
 
 /// Result of a physical bus access attempt (read or write)
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -48,7 +55,7 @@ enum Target<'a> {
     #[cfg(feature = "cpu-test-support")]
     Recording(&'a mut RecordingBus),
     #[cfg(feature = "cpu-test-support")]
-    Traced(TracedBus<'a>),
+    Traced(traced_bus::TracedBus<'a>),
 }
 
 impl<'a> CpuBus<'a> {
@@ -75,13 +82,6 @@ impl<'a> CpuBus<'a> {
     pub(crate) fn recording(bus: &'a mut RecordingBus) -> Self {
         Self {
             target: Target::Recording(bus),
-        }
-    }
-
-    #[cfg(feature = "cpu-test-support")]
-    pub fn traced(memory: &'a mut MemoryState, cck: u64, trace: &'a mut Vec<Transfer>) -> Self {
-        Self {
-            target: Target::Traced(TracedBus { memory, cck, trace }),
         }
     }
 

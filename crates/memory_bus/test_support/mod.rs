@@ -2,9 +2,7 @@
 
 mod linear_memory;
 mod recording_bus;
-mod traced_bus;
 
+pub use crate::cpu_bus::{traced_cpu_bus, Transfer};
 pub use linear_memory::{BusAccessSize, RecordedTransaction, TestMemoryBus};
 pub use recording_bus::{Access, RecordingBus};
-pub(super) use traced_bus::TracedBus;
-pub use traced_bus::Transfer;
