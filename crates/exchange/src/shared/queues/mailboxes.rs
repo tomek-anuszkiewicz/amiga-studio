@@ -4,6 +4,7 @@ use super::{
     Mailboxes,
 };
 use crate::commands::HostReply;
+use crate::input_mapping::{GamepadInfo, GamepadSample};
 use std::collections::VecDeque;
 
 impl Mailboxes {
@@ -222,25 +223,40 @@ impl Mailboxes {
 
     pub(crate) fn sample_gamepads(
         &mut self,
-        samples: Vec<crate::input_mapping::GamepadSample>,
+        submitted_samples: Option<Vec<GamepadSample>>,
         active: bool,
         frontend_allowed: bool,
     ) -> bool {
         let actions_before = self.mapping.actions.len();
-        let devices = samples
-            .iter()
-            .map(|pad| crate::input_mapping::GamepadInfo {
-                identity: pad.identity.clone(),
-                name: pad.name.clone(),
-            })
-            .collect();
+        // The native listener updates the retained samples under this mailbox lock.
+        let reuse_devices = submitted_samples.is_none();
+        let samples =
+            submitted_samples.unwrap_or_else(|| std::mem::take(&mut self.gamepad_samples));
+        let available = &self.mapping.available;
+        let devices = (!reuse_devices
+            || available.len() != samples.len()
+            || available.iter().zip(&samples).any(|(device, sample)| {
+                device.identity != sample.identity || device.name != sample.name
+            }))
+        .then(|| {
+            samples
+                .iter()
+                .map(|pad| GamepadInfo {
+                    identity: pad.identity.clone(),
+                    name: pad.name.clone(),
+                })
+                .collect()
+        });
         let recording_change = self
             .gamepad_recorder
             .as_mut()
             .is_some_and(|recorder| recorder.sample(&samples, frontend_allowed));
-        let devices_changed = self.mapping.available != devices;
-        for event in self.mapping.update_devices(devices) {
-            self.push_input(event);
+        let mut devices_changed = false;
+        if let Some(devices) = devices {
+            devices_changed = self.mapping.available != devices;
+            for event in self.mapping.update_devices(devices) {
+                self.push_input(event);
+            }
         }
         for sample in &samples {
             self.mapping.frontend_gamepad(

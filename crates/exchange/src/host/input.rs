@@ -53,7 +53,7 @@ impl HostInputSender {
             return true;
         }
         let active = focused && mailboxes.gamepads_active();
-        if mailboxes.sample_gamepads(samples, active, focused) {
+        if mailboxes.sample_gamepads(Some(samples), active, focused) {
             self.repaint.request_repaint();
         }
         true

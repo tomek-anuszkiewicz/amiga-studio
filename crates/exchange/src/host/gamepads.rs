@@ -17,7 +17,8 @@ pub fn collect_native_gamepad(
     };
     let fresh = observed >= mailboxes.gamepads_started_at;
     let active = mailboxes.gamepads_active();
-    if mailboxes.sample_gamepads(gamepads.samples(), active, fresh) {
+    gamepads.update_samples(&mut mailboxes.gamepad_samples);
+    if mailboxes.sample_gamepads(None, active, fresh) {
         sender.repaint.request_repaint();
     }
 }
