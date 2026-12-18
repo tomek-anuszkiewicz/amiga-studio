@@ -45,6 +45,8 @@ BROWSER_COMMANDS = (
      [sys.executable, 'tests/e2e/browser_disk_write_back/test_disk_write_back.py', '--visible']),
     ('worker-runtime Browser worker runtime',
      [sys.executable, 'tests/e2e/browser_worker_runtime/test_worker_runtime.py', '--visible']),
+    ('browser-game-floppy-01 Browser Game floppy writes',
+     [sys.executable, 'tests/e2e/game_floppy/test_browser_game_floppy.py']),
 )
 NATIVE_CASES = (
     ('APP-01 Workbench', 'workbench/test_workbench_file_copy.py', 'workbench'),

@@ -416,6 +416,10 @@ pub enum HostObservation {
     DiskSettlement {
         drive: usize,
     },
+    #[cfg(all(not(target_arch = "wasm32"), feature = "native-app-tests"))]
+    StartFloppyFrame,
+    #[cfg(all(not(target_arch = "wasm32"), feature = "native-app-tests"))]
+    FloppyFrame,
     #[cfg(feature = "fps-benchmark")]
     Fps(crate::fps::FpsObservation),
 }
@@ -518,6 +522,8 @@ pub enum HostValue {
         recordings: u64,
         pending: bool,
     },
+    #[cfg(all(not(target_arch = "wasm32"), feature = "native-app-tests"))]
+    FloppyFrame(String),
     #[cfg(feature = "fps-benchmark")]
     Fps(crate::fps::FpsValue),
     #[cfg(not(target_arch = "wasm32"))]

@@ -43,12 +43,16 @@ NATIVE_E2E = {
                                  ("--launch", "library"), "Restore Studio edits in a Library game"),
     "native-diagnostic-quicksave": ("Diagnostic quicksave", "native_quicksave/test_native_quicksave.py",
                                     ("--launch", "diagnostic"), "Restore Studio edits after a diagnostic launch"),
+    "native-game-floppy-01": ("Native Game floppy writes", "game_floppy/test_native_game_floppy.py",
+                              (), "Persist both floppy writes from one Game frame"),
 }
 BROWSER_E2E = {
     "disk-write-back": ("Browser disk write-back", "browser_disk_write_back/test_disk_write_back.py",
                         ("--visible",), "Write and reopen guest disks and restore saved progress"),
     "worker-runtime": ("Browser worker runtime", "browser_worker_runtime/test_worker_runtime.py",
                        ("--visible",), "Check machine-worker startup and scheduling"),
+    "browser-game-floppy-01": ("Browser Game floppy writes", "game_floppy/test_browser_game_floppy.py",
+                               (), "Commit both floppy writes from one Game frame in IndexedDB"),
 }
 MILESTONE_NATIVE_IDS = ("APP-01", "APP-02", "EXT-06")
 

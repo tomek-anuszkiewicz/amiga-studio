@@ -10,6 +10,7 @@ import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 from tools.artifacts.tests.test_verification_case_report import case_report, init_repository
+from verification_profile_fixtures import BROWSER_COMMANDS
 from verifier_fixtures import copy_verifier_cli
 
 
@@ -44,8 +45,8 @@ class MilestonePublicProbeTests(unittest.TestCase):
         self.write("tools/app.py", "import sys\nraise SystemExit(sys.argv[1:] != ['browser', 'build'])\n")
         self.write("tests/e2e/browser_support.py",
                    "import sys\nraise SystemExit(sys.argv[1:] != ['build'])\n")
-        for script in ("browser_disk_write_back/test_disk_write_back", "browser_worker_runtime/test_worker_runtime"):
-            self.write(f"tests/e2e/{script}.py", "import sys\nraise SystemExit(sys.argv[1:] != ['--visible'])\n")
+        for _, (_, script, *arguments) in BROWSER_COMMANDS:
+            self.write(script, f"import sys\nraise SystemExit(sys.argv[1:] != {arguments!r})\n")
         # A mistaken automatic vector launch leaves a marker and fails.
         self.write("tools/verify/run_singlestep.py", "from pathlib import Path\n"
                    "Path('.agent/singlestep-launched').touch()\nraise SystemExit(9)\n")

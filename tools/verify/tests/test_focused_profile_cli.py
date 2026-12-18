@@ -25,6 +25,7 @@ from cli import parse_args
 
 
 NATIVE_INPUT_COMMAND = [sys.executable, "tests/e2e/native_player_input/test_right_arrow.py"]
+NATIVE_GAME_FLOPPY_COMMAND = [sys.executable, "tests/e2e/game_floppy/test_native_game_floppy.py"]
 
 
 class FocusedProfileTests(unittest.TestCase):
@@ -56,8 +57,8 @@ class FocusedProfileTests(unittest.TestCase):
         self.assertFalse((self.root / ".agent").exists())
 
     def test_browser_default_and_each_case_start_with_both_profile_builds(self):
-        cases = dict(zip(("disk-write-back", "worker-runtime"),
-                         (command for _, command in BROWSER_COMMANDS)))
+        cases = dict(zip(("disk-write-back", "worker-runtime", "browser-game-floppy-01"),
+                         (command for _, command in BROWSER_COMMANDS), strict=True))
         for selector in ([], *([key] for key in cases)):
             with self.subTest(selector=selector):
                 expected = [cases[selector[0]]] if selector and selector[0] in cases else list(cases.values())
@@ -83,6 +84,7 @@ class FocusedProfileTests(unittest.TestCase):
             cases[f"native-{launch}-quicksave"] = [
                 sys.executable, "tests/e2e/native_quicksave/test_native_quicksave.py", "--launch", launch,
             ]
+        cases["native-game-floppy-01"] = NATIVE_GAME_FLOPPY_COMMAND
         with patch.object(sys, "platform", "win32"):
             for selector in ([], *([key] for key in cases)):
                 with self.subTest(selector=selector):
@@ -95,6 +97,7 @@ class FocusedProfileTests(unittest.TestCase):
         windows_commands.append(NATIVE_INPUT_COMMAND)
         windows_commands.extend([sys.executable, "tests/e2e/native_quicksave/test_native_quicksave.py",
                                  "--launch", launch] for launch in ("library", "diagnostic"))
+        windows_commands.append(NATIVE_GAME_FLOPPY_COMMAND)
         for host in ("win32", "linux", "darwin"):
             with self.subTest(host=host), patch.object(sys, "platform", host):
                 actual = self.selected_commands(["test", "e2e", "run"])
@@ -105,8 +108,9 @@ class FocusedProfileTests(unittest.TestCase):
     def test_inventory_lists_exact_case_ids_by_group_without_dispatch(self):
         for group, platform, expected in (
             ("native", "Windows MSVC", ["APP-01", "APP-02", "EXT-06", "NATIVE-INPUT-01",
-                                        "native-library-quicksave", "native-diagnostic-quicksave"]),
-            ("browser", "Chromium", ["disk-write-back", "worker-runtime"]),
+                                        "native-library-quicksave", "native-diagnostic-quicksave",
+                                        "native-game-floppy-01"]),
+            ("browser", "Chromium", ["disk-write-back", "worker-runtime", "browser-game-floppy-01"]),
         ):
             with self.subTest(group=group), contextlib.redirect_stdout(io.StringIO()) as output, \
                  patch.object(verify, "execute_command") as launch:
@@ -116,7 +120,8 @@ class FocusedProfileTests(unittest.TestCase):
                              [f"{case} ({group}, {platform})" for case in expected])
 
     def test_explicit_native_selection_rejects_an_unsupported_host(self):
-        cases = ("APP-01", "NATIVE-INPUT-01", "native-library-quicksave", "native-diagnostic-quicksave")
+        cases = ("APP-01", "NATIVE-INPUT-01", "native-library-quicksave", "native-diagnostic-quicksave",
+                 "native-game-floppy-01")
         for host in ("linux", "darwin"):
             for case in cases:
                 with (self.subTest(host=host, case=case), patch.object(sys, "platform", host),

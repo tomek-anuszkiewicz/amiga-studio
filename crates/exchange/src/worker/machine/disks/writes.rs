@@ -89,6 +89,13 @@ impl MachineOwner {
         #[cfg(all(target_arch = "wasm32", feature = "browser-test-observation"))]
         crate::host_runtime::observe_disk_recording_gates(&batch);
         for snapshot in batch.into_snapshots() {
+            #[cfg(any(
+                all(not(target_arch = "wasm32"), feature = "native-app-tests"),
+                all(target_arch = "wasm32", feature = "browser-test-observation")
+            ))]
+            if let Some(capture) = &mut self.floppy_frame_observation {
+                capture.stage(&snapshot);
+            }
             let drive = snapshot.drive();
             let locator = self.sources.disks[drive]
                 .as_ref()
@@ -140,6 +147,26 @@ impl MachineOwner {
     pub(in crate::worker::machine) fn collect_disk_writes(&mut self) {
         self.stage_disk_writes();
         self.disks.ready.append(&mut self.disks.staged);
+    }
+
+    #[cfg(any(
+        all(not(target_arch = "wasm32"), feature = "native-app-tests"),
+        all(target_arch = "wasm32", feature = "browser-test-observation")
+    ))]
+    pub(in crate::worker::machine) fn has_floppy_recording_work(&self) -> bool {
+        !self.disks.staged.is_empty()
+            || !self.disks.ready.is_empty()
+            || !self.disks.outstanding.is_empty()
+    }
+
+    #[cfg(any(
+        all(not(target_arch = "wasm32"), feature = "native-app-tests"),
+        all(target_arch = "wasm32", feature = "browser-test-observation")
+    ))]
+    pub(in crate::worker::machine) fn observe_ready_floppy_frame_tracks(&mut self) {
+        if let Some(capture) = &mut self.floppy_frame_observation {
+            capture.released(&self.disks.ready);
+        }
     }
 
     pub(crate) fn take_closed_tracks(&mut self) -> Vec<CompletedTrack> {

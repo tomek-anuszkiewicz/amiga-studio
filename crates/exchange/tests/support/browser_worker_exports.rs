@@ -94,6 +94,18 @@ pub fn host_worker_observe_guest_disk_read() -> Result<String, JsValue> {
 }
 
 #[wasm_bindgen]
+pub fn host_worker_start_floppy_frame_observation() -> Result<(), JsValue> {
+    with_web_owner(|owner| owner.worker.start_floppy_frame_observation()).map_err(JsValue::from_str)
+}
+
+#[wasm_bindgen]
+pub fn host_worker_observe_floppy_frame() -> Result<String, JsValue> {
+    with_web_owner(|owner| owner.worker.observe_floppy_frame())
+        .map_err(JsValue::from_str)?
+        .map_err(|error| JsValue::from_str(&error))
+}
+
+#[wasm_bindgen]
 pub fn host_worker_arm_emulation_failure() -> Result<(), JsValue> {
     with_web_owner(|owner| owner.worker.arm_emulation_failure()).map_err(JsValue::from_str)
 }

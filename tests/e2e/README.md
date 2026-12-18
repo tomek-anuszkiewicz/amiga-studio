@@ -20,8 +20,10 @@ python tools/verify/verify.py test e2e run case EXT-06
 | `NATIVE-INPUT-01` | Windows MSVC | [Player Right Arrow](native_player_input/README.md) checks Disk Patrol movement from desktop input. |
 | `native-library-quicksave` | Windows MSVC | [Quick Save](native_quicksave/README.md) restores CPU and RAM after starting from the Library. |
 | `native-diagnostic-quicksave` | Windows MSVC | [Quick Save](native_quicksave/README.md) restores CPU and RAM in a diagnostic session. |
+| `native-game-floppy-01` | Windows MSVC | [Game floppy writes](game_floppy/README.md) checks two same-frame recordings in the mounted files while the game runs. |
 | `disk-write-back` | Browser | [Chromium disk and save workflows](browser_disk_write_back/README.md) check guest writes, reopened ADFs and local restore. |
 | `worker-runtime` | Browser | [Chromium machine worker](browser_worker_runtime/README.md) checks startup and scheduling. |
+| `browser-game-floppy-01` | Browser | [Game floppy writes](game_floppy/README.md) checks the same two recordings in committed IndexedDB images. |
 
 ## Native inputs and evidence
 

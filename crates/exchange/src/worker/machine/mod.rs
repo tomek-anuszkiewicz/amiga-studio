@@ -19,6 +19,12 @@ mod browser;
 #[path = "../../../tests/support/browser_machine_observation.rs"]
 mod browser_machine_observation;
 mod disks;
+#[cfg(any(
+    all(not(target_arch = "wasm32"), feature = "native-app-tests"),
+    all(target_arch = "wasm32", feature = "browser-test-observation")
+))]
+#[path = "../../../tests/support/floppy_frame_observation.rs"]
+mod floppy_frame_observation;
 #[cfg(feature = "fps-benchmark")]
 mod fps;
 #[cfg(all(test, not(target_arch = "wasm32")))]
@@ -109,6 +115,11 @@ pub struct MachineOwner {
     association: SaveAssociation,
     manual_quicksave: Option<ManualQuickSave>,
     disks: PlayerDisks,
+    #[cfg(any(
+        all(not(target_arch = "wasm32"), feature = "native-app-tests"),
+        all(target_arch = "wasm32", feature = "browser-test-observation")
+    ))]
+    floppy_frame_observation: Option<floppy_frame_observation::Observation>,
 }
 
 impl MachineOwner {
@@ -163,6 +174,11 @@ impl MachineOwner {
             association: SaveAssociation::default(),
             manual_quicksave: None,
             disks,
+            #[cfg(any(
+                all(not(target_arch = "wasm32"), feature = "native-app-tests"),
+                all(target_arch = "wasm32", feature = "browser-test-observation")
+            ))]
+            floppy_frame_observation: None,
             #[cfg(not(target_arch = "wasm32"))]
             studio: studio(),
             #[cfg(all(not(target_arch = "wasm32"), feature = "fps-benchmark"))]
@@ -698,6 +714,11 @@ impl MachineOwner {
                         self.pair = InterlacedPair::default();
                         compatible
                     };
+                    #[cfg(any(
+                        all(not(target_arch = "wasm32"), feature = "native-app-tests"),
+                        all(target_arch = "wasm32", feature = "browser-test-observation")
+                    ))]
+                    self.observe_floppy_field(field.interlaced);
                 }
             }
             if !self.machine.running {
@@ -711,6 +732,11 @@ impl MachineOwner {
             {
                 self.collect_drive_activity();
                 self.collect_disk_writes();
+                #[cfg(any(
+                    all(not(target_arch = "wasm32"), feature = "native-app-tests"),
+                    all(target_arch = "wasm32", feature = "browser-test-observation")
+                ))]
+                self.observe_ready_floppy_frame_tracks();
             }
             if self.playback.reset_seen {
                 if self.view_switch_pending() {

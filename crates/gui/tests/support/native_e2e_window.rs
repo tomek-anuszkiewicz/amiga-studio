@@ -63,6 +63,8 @@ enum Request {
     Status,
     Focus,
     StartGame,
+    StartFloppyFrameObservation,
+    FloppyFrameObservation,
     Click {
         label: String,
         contains: bool,
@@ -118,35 +120,43 @@ impl NativeWindow {
     ) -> Result<Self, String> {
         cc.egui_ctx.enable_accesskit();
         cc.egui_ctx.add_plugin(Controls::default());
-        let mut app = EmulatorApp::new(cc);
-        let profile = &mut app.player.catalog.configurations[0];
-        let floppy = matches!(mode, "workbench" | "xcopy-ndos");
-        profile.launch.rom = if floppy {
-            "kickstarts/kickstart.rom"
+        let mut app = if mode == "game-floppy" {
+            EmulatorApp::with_profile_directory(cc, directory.clone())
         } else {
-            "kick.rom"
-        }
-        .into();
-        if floppy {
-            profile.launch.drives = [true, true, true, false];
-        }
-        if mode == "workbench" {
-            profile.controls.ports[1] = gui::player_config::PortBinding {
-                device: DeviceKind::Disconnected,
-                source: gui::player_config::InputSource::None,
-            };
-        }
+            EmulatorApp::new(cc)
+        };
         let library = directory.join("library");
-        let catalog_path = library.join("configurations.json");
-        if !catalog_path.is_file() {
-            let mut catalog =
-                serde_json::to_value(&app.player.catalog).map_err(|error| error.to_string())?;
-            let contents = catalog
-                .as_object_mut()
-                .ok_or("Missing native configuration catalog")?;
-            contents.remove("selected");
-            let catalog = serde_json::to_vec(&catalog).map_err(|error| error.to_string())?;
-            std::fs::write(catalog_path, catalog).map_err(|error| error.to_string())?;
+        if mode == "game-floppy" {
+            app.open_e2e_library(library.clone())?;
+        } else {
+            let profile = &mut app.player.catalog.configurations[0];
+            let floppy = matches!(mode, "workbench" | "xcopy-ndos");
+            profile.launch.rom = if floppy {
+                "kickstarts/kickstart.rom"
+            } else {
+                "kick.rom"
+            }
+            .into();
+            if floppy {
+                profile.launch.drives = [true, true, true, false];
+            }
+            if mode == "workbench" {
+                profile.controls.ports[1] = gui::player_config::PortBinding {
+                    device: DeviceKind::Disconnected,
+                    source: gui::player_config::InputSource::None,
+                };
+            }
+            let catalog_path = library.join("configurations.json");
+            if !catalog_path.is_file() {
+                let mut catalog =
+                    serde_json::to_value(&app.player.catalog).map_err(|error| error.to_string())?;
+                let contents = catalog
+                    .as_object_mut()
+                    .ok_or("Missing native configuration catalog")?;
+                contents.remove("selected");
+                let catalog = serde_json::to_vec(&catalog).map_err(|error| error.to_string())?;
+                std::fs::write(catalog_path, catalog).map_err(|error| error.to_string())?;
+            }
         }
         app.player.native.library = GameLibrary::discover(&library)?;
         app.player.native.library_root = Some(library);
@@ -424,6 +434,20 @@ impl NativeWindow {
                     json!({"width": info.width, "height": info.height, "field": info.field_number}),
                 );
             }
+            Request::StartFloppyFrameObservation => {
+                self.owner(HostCommand::Observe(HostObservation::StartFloppyFrame))?;
+            }
+            Request::FloppyFrameObservation => {
+                if !self.app.host.is_idle() {
+                    return Ok(Value::Null);
+                }
+                let HostValue::FloppyFrame(json) =
+                    self.owner(HostCommand::Observe(HostObservation::FloppyFrame))?
+                else {
+                    return Err("The owner did not return the floppy frame observation".into());
+                };
+                return serde_json::from_str(&json).map_err(|error| error.to_string());
+            }
             Request::DiskSettlement {
                 drive,
                 media_word_offsets,
@@ -629,7 +653,7 @@ pub(super) fn run(
         .filter(|value| {
             matches!(
                 value.as_str(),
-                "library" | "diagnostic" | "workbench" | "xcopy-ndos"
+                "library" | "diagnostic" | "workbench" | "xcopy-ndos" | "game-floppy"
             )
         })
         .ok_or("Expected a native E2E scenario")?;

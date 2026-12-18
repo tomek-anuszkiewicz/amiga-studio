@@ -5,11 +5,18 @@ use crate::commands::{HostObservation, HostValue, InputObservation};
 use config::FLOPPY_DRIVE_COUNT;
 
 impl MachineOwner {
-    pub(super) fn observe(&self, observation: HostObservation) -> Result<HostValue, String> {
+    pub(super) fn observe(&mut self, observation: HostObservation) -> Result<HostValue, String> {
         let machine = &self.machine;
         match observation {
             #[cfg(all(not(target_arch = "wasm32"), feature = "native-app-tests"))]
             HostObservation::DiskSettlement { drive } => self.observe_disk_settlement(drive),
+            #[cfg(all(not(target_arch = "wasm32"), feature = "native-app-tests"))]
+            HostObservation::StartFloppyFrame => {
+                self.start_floppy_frame_observation();
+                Ok(HostValue::Done)
+            }
+            #[cfg(all(not(target_arch = "wasm32"), feature = "native-app-tests"))]
+            HostObservation::FloppyFrame => self.observe_floppy_frame().map(HostValue::FloppyFrame),
             #[cfg(all(
                 not(target_arch = "wasm32"),
                 any(test, feature = "native-test-observation")

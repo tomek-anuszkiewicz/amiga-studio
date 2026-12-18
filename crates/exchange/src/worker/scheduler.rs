@@ -171,6 +171,9 @@ impl WorkerLoop {
                 #[cfg(target_arch = "wasm32")]
                 if let Some(overlapping) = boxes.take_game_overlap() {
                     self.owner.set_game_overlap(overlapping);
+                    #[cfg(feature = "browser-test-observation")]
+                    self.owner
+                        .observe_floppy_frame_continuity(self.owner.status());
                 }
                 if self.last_sent.is_none() {
                     let status = self.owner.status();
@@ -348,6 +351,11 @@ impl WorkerLoop {
                 self.deferred_reply = Some(reply);
                 continue;
             }
+            #[cfg(any(
+                all(not(target_arch = "wasm32"), feature = "native-app-tests"),
+                all(target_arch = "wasm32", feature = "browser-test-observation")
+            ))]
+            self.owner.observe_floppy_frame_continuity(reply.status);
             self.pending_reply = Some(reply);
             if self.mandatory_picture {
                 match self.owner.publish(&ports.pictures.0.video) {
@@ -378,6 +386,11 @@ impl WorkerLoop {
             Err(TryLockError::WouldBlock) => contended = true,
             Err(TryLockError::Poisoned(_)) => return Self::fail(shared),
         }
+        #[cfg(any(
+            all(not(target_arch = "wasm32"), feature = "native-app-tests"),
+            all(target_arch = "wasm32", feature = "browser-test-observation")
+        ))]
+        self.owner.observe_floppy_frame_continuity(status);
         if !waiting_for_raster {
             self.owner.advance(now, &elapsed);
         }
@@ -395,6 +408,11 @@ impl WorkerLoop {
         }
         contended |= ports.pictures.0.video.take_writer_contention();
         let status = self.owner.status();
+        #[cfg(any(
+            all(not(target_arch = "wasm32"), feature = "native-app-tests"),
+            all(target_arch = "wasm32", feature = "browser-test-observation")
+        ))]
+        self.owner.observe_floppy_frame_continuity(status);
         match ports.events.0.mailboxes.try_lock() {
             Ok(mut boxes) => {
                 // Replies become visible after the input generation and activation they promise.
@@ -450,6 +468,15 @@ impl WorkerLoop {
                     boxes
                         .events
                         .push_back(HostEvent::Frontend(FrontendEvent::CompletedTrack(track)));
+                    #[cfg(any(
+                        all(not(target_arch = "wasm32"), feature = "native-app-tests"),
+                        all(target_arch = "wasm32", feature = "browser-test-observation")
+                    ))]
+                    if let Some(HostEvent::Frontend(FrontendEvent::CompletedTrack(track))) =
+                        boxes.events.back()
+                    {
+                        self.owner.observe_floppy_frame_enqueue(status, track);
+                    }
                     notify = true;
                 }
                 for failure in self.owner.take_storage_reports() {

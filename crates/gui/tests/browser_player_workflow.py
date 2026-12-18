@@ -194,7 +194,7 @@ def player_context(browser):
     return context
 
 
-def observe_player_context(context):
+def observe_player_context(context, *, floppy_frame=False):
     def observe_bridge(route):
         response = route.fetch()
         source = response.text()
@@ -220,6 +220,13 @@ def observe_player_context(context):
         }
         adfTransactions.lookup = JSON.parse(await observeMachineOwner(false));
     }
+"""
+        if floppy_frame:
+            # Startup must open both mounted disks before the guest can Run.
+            # Arm once, before either disk read completes in the host adapter.
+            observation += """
+    globalThis.floppyFrameObservationStart ??= startFloppyFrameObservation();
+    await globalThis.floppyFrameObservationStart;
 """
         source = source.replace(marker, marker + observation)
         marker = "export function write_host_track(file, revision, apply, valid) {"
@@ -292,6 +299,8 @@ def observe_player_context(context):
         };
         window.startRecordingGateObservation = () => observeMachineWorker('start-recording-gates');
         window.takeRecordingGates = () => observeMachineWorker('observe-recording-gates').then(JSON.parse);
+        window.startFloppyFrameObservation = () => observeMachineWorker('start-floppy-frame');
+        window.observeFloppyFrame = () => observeMachineWorker('observe-floppy-frame').then(JSON.parse);
         window.workerReport = {outputs: 0, wakes: 0, failures: [], startups: 0, adfMessages: []};
         function recordAdfMessage(direction, message) {
             if ((message?.type === 'adf' && message.operation === 'read') ||
@@ -1022,14 +1031,15 @@ def check_same_game_overlap(context, page, url, errors):
             second.close()
 
 
-def persistent_player_context(chromium, executable, profile, *, launch_options=None, visible=False):
+def persistent_player_context(chromium, executable, profile, *, launch_options=None, visible=False,
+                              floppy_frame=False):
     options = (chromium_options(chromium, executable, visible=visible) if launch_options is None else
                fixed_viewport_launch_options(launch_options))
     context = chromium.launch_persistent_context(
         profile, viewport=VIEWPORT, device_scale_factor=VIEWPORT_DEVICE_SCALE_FACTOR,
         accept_downloads=True, **options,
     )
-    observe_player_context(context)
+    observe_player_context(context, floppy_frame=floppy_frame)
     return context
 
 

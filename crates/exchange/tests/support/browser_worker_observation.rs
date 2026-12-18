@@ -6,6 +6,14 @@ use crate::shared::queues::{CommandWork, WorkerPorts};
 use crate::worker::browser_owner_observation;
 
 impl WorkerLoop {
+    pub(crate) fn start_floppy_frame_observation(&mut self) {
+        self.owner.start_floppy_frame_observation();
+    }
+
+    pub(crate) fn observe_floppy_frame(&self) -> Result<String, String> {
+        self.owner.observe_floppy_frame()
+    }
+
     pub(crate) fn observe_browser_owner(&self, quick_restore: bool) -> Result<String, String> {
         if quick_restore {
             return self
