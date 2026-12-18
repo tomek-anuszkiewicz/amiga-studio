@@ -304,6 +304,11 @@ worker skips the picture. Each message identifies the original mount, disk,
 drive and track. An unfinished field keeps its pending changes until an
 existing collection boundary. Direct callers request collection explicitly.
 
+Collection also replenishes the storage reserved for physical track writes
+and releases the old track storage that those writes retired. This work runs
+outside emulated clock steps and also applies to writable drives with
+recording observation disabled, even when collection yields no message.
+
 Eject and replacement discard the outgoing mount's open and pending
 changes and any of its messages still held by the worker. A message already
 in the host event queue retains its original identity and is subject to the

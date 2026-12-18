@@ -6,7 +6,7 @@ category: "Design"
 subsystem: "m68000"
 status: "active"
 created: 2026-08-31
-updated: 2026-12-08
+updated: 2026-12-18
 related: ["[CPU Motorola M68000.md](../CPU%20Motorola%20M68000.md)", "[CPU Micro-Step State Machine.md](../CPU%20Micro-Step%20State%20Machine.md)", "[CPU Instruction Benchmarking.md](../Performance/CPU%20Instruction%20Benchmarking.md)"]
 tracked_paths:
   - "crates/cpu_tests/tests"
@@ -16,7 +16,7 @@ tracked_paths:
 
 # M68000 SingleStep Verification
 
-Each SingleStep test starts the CPU in a supplied state and runs one M68000
+Each SingleStep JSON vector starts the CPU in a supplied state and runs one M68000
 instruction on an isolated CPU test bus. It compares the resulting processor
 state, total instruction clocks, and the order and timing of memory reads and
 writes with a generated reference record. The repository includes
@@ -66,14 +66,12 @@ defines the record fields and explains what they represent.
 The test sets the CPU's starting state from `initial`, including both prefetch
 words, and fills a flat 16 MiB memory fixture from `initial.ram`. Before each
 vector it clears previously written bytes, the transfer log and the callback
-clock. Untouched bytes read as zero. The sparse fixture has a configurable
-default, initially `$FF`. The handwritten STOP case also uses the flat
-fixture. The driver advances the CPU in Color Clock steps until the
-instruction finishes. Every executed case
-compares the data and address registers, both stack pointers, status register,
-formal final PC and both final prefetch words. Every case also compares
-`length` and timed memory callbacks. The current runner always performs all of
-these comparisons.
+clock. Untouched bytes read as zero. The separate sparse fixture has a
+configurable default, initially `$FF`. For each executed JSON vector, the
+driver advances the CPU in Color Clock steps until the instruction finishes.
+It compares the data and address registers, both stack pointers, status
+register, formal final PC, both final prefetch words, `length` and the timed
+memory callbacks.
 
 For each successful read or write, the transaction comparison checks direction,
 address, size, data, order and callback time. The expected timeline includes
@@ -84,6 +82,9 @@ write after it commits the data. The runner compares the timed operations with
 `transactions` and keeps `final.ram` as reference data outside the assertions.
 A comparison of the fixture's final bytes with `final.ram` would check the
 resulting contents but could miss an earlier read or write at the wrong time.
+
+The handwritten STOP case also uses the flat fixture. It executes
+`STOP #$2000` and checks that the CPU stopped with status register `$2000`.
 
 The [SingleStep override catalog](../../../../crates/cpu_tests/tests/overrides/singlestep/README.md)
 lists reviewed corrections for specific reference records. The upstream JSON

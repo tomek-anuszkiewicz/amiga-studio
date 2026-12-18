@@ -6,7 +6,7 @@ category: "Design"
 subsystem: "general"
 status: "active"
 created: 2026-08-31
-updated: 2026-12-16
+updated: 2026-12-18
 related: ["[General Architecture.md](../General%20Architecture.md)", "[MemoryBus.md](../MemoryBus.md)", "[CPU Motorola M68000.md](../CPU%20Motorola%20M68000.md)", "[Machine Loop.md](../Machine%20Loop.md)", "[Agnus.md](../Agnus.md)", "[RTC.md](../RTC.md)"]
 tracked_paths:
   - "crates/machine_loop/src/state.rs"
@@ -192,12 +192,18 @@ order from DF0 through DF3. A browser load that finds a competing writer for
 a readable, valid disk installs that drive protected and retains the saved
 unchecked request. A read or validation failure rejects the entire load.
 
-Before capturing a manual or quick save, the frontend settles eligible changes
-relevant to source validation. Capture leaves an open gate active.
-For a load, the frontend settles outstanding recordings relevant to the
-request and reads the current committed sources. The settlement applies to
-the dependent command. While storage is pending, CCKs continue at the normal
-cadence when running, and an independent **Pause** reaches its usual stop.
+Before capturing a manual or quick save, the worker waits for the host to
+acknowledge the outcome of outstanding disk updates on current mounts. For
+each recorded change on a track with no open write, the worker also collects
+the track and waits for the host's reply. Collection runs at the normal
+boundary during Run, or during command processing when stopped. Changes on a
+track with an open write stay pending, and capture leaves its gate active.
+[Worker disk settlement](../../../../crates/exchange/src/worker/machine/disks/writes.rs)
+
+For a load, the worker waits for outstanding recordings to settle before
+the host reads the current committed sources. Settlement delays the dependent
+command. While storage is pending, CCKs continue at the normal cadence when
+running, and an independent **Pause** reaches its usual stop.
 A guest write overlapping a load can commit after the host has prepared
 the source for that disk. This includes a write that starts after the player
 chooses **Quick load** while preparation is pending. The restored drive can

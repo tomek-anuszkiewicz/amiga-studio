@@ -101,8 +101,10 @@ package the game. Both `browser build` and `browser run` rebuild the base
 when it is unavailable. The completed site's `.amiga-web-build` record
 identifies the base, the served Wasm, the game and its media. These records
 match across repeated builds from the same inputs. Commands report whether
-they reused the base. For a selected game, `tools/web.py build --receipt`
-also records the preparation times in the requested file outside the site.
+they reused the base. To record preparation times for a Library game, pass its
+directory and a receipt path to
+`python tools/web.py build "path/to/library/game" --receipt "path/to/receipt.json"`.
+Choose a receipt path outside the site directory.
 
 Changing the port changes the browser origin, which the browser identifies
 by the URL scheme, host and port. The Player stores progress separately for

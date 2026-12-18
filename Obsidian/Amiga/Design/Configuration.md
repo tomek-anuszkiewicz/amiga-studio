@@ -6,7 +6,7 @@ category: "Design"
 subsystem: "config"
 status: "active"
 created: 2026-09-05
-updated: 2026-12-05
+updated: 2026-12-18
 related: ["[General Architecture.md](General%20Architecture.md)", "[Physical Memory.md](Physical%20Memory.md)", "[MemoryBus.md](MemoryBus.md)", "[RTC.md](RTC.md)", "[Machine Loop.md](Machine%20Loop.md)"]
 tracked_paths:
   - "crates/config"
@@ -67,7 +67,7 @@ configurations follow the
 The emulator core is independent of the host system and its filesystem. The
 host must supply ROMs and disk images as external byte slices (`&[u8]`).
 
-- **Kickstart ROM Injection** accepts exactly 256 KiB (262144 bytes) in every preset, matching the factory Kickstart 1.2/1.3 configuration. `MemoryState::write_bytes_debug()` rejects every other image length before it changes memory. The debugger and GUI pass along that error. Larger upgraded ROMs are outside the supported configuration.
+- **Kickstart ROM Injection** accepts exactly 256 KiB (262144 bytes) in every preset, matching the factory Kickstart 1.2/1.3 configuration. When installing the image into a live machine, `MachineBus::write_storage_bytes_debug()` checks the length before writing it. The debugger and GUI pass along the error for an invalid length. Larger upgraded ROMs are outside the supported configuration.
 - **Floppy ADF Injection** supplies raw byte slices `&[u8]` to the disk drives. The same interface works in native environments and WebAssembly canvas contexts.
 - **Zero Host I/O in Core** keeps `std::fs` operations outside the core emulation engine.
 

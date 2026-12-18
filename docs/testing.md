@@ -71,8 +71,8 @@ explains the timing resolution and which signals the fixture can observe.
 SingleStep uses the [reviewed SingleStep override catalog](../crates/cpu_tests/tests/overrides/singlestep/README.md)
 for approved corrections to exact records, with the originals retained in `ref_src`.
 
-The ordinary CPU crate suite includes tests that use PhysicalMemory and a small
-recording wrapper. The wrapper lets specific transfers through immediately or
+The ordinary CPU crate suite includes tests that wrap `MemoryState` in a
+recording fixture. The fixture lets specific transfers through immediately or
 after one or more refusals. The tests check CCK phases, verify that every retry
 refers to the same transfer, count exactly one success and check the wait cost
 against an independent count of refusals. Focused cases cover the halves of long
@@ -120,9 +120,12 @@ selected tool contracts, the required quality gates and the production browser
 build. After the required checks and reviews pass, the full commit profile
 finishes with a separate timed phase. It runs component benchmarks and
 compares engine and Game frame rates with approved references. Game
-measurements require foreground access to a compatible graphical desktop,
-the verified local Kickstart 1.3 ROM and the reference's graphics backend and
-display scale.
+measurements require a compatible graphical desktop, the verified local
+Kickstart 1.3 ROM and the reference's graphics backend and display scale.
+Native and Browser Game FPS run in normal windows behind the applications in
+use, with keyboard focus and mouse control left with the user. The run
+continues through focus changes, including when another window fully covers
+Browser Game. [Game FPS procedure](../tests/fps/README.md#prepare-the-host)
 
 The separate `milestone` profile scans for potentially unused public Rust
 functions, runs an additional set of tool contract tests, builds the browser
