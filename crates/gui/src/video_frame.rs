@@ -2,8 +2,10 @@
 
 use crate::host_commands::HostStatus;
 use crate::video::FrameInfo;
-use egui::Color32;
+use egui::{Color32, ColorImage};
+use exchange::host_runtime::fatal_emulation_error;
 use serde::{Deserialize, Serialize};
+use std::sync::Arc;
 
 /// Amiga image scale, independent of interface zoom and host DPI.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
@@ -40,15 +42,45 @@ impl VideoFrame {
     }
 }
 
-/// Converts the visible ARGB rows into a host color image.
-pub fn convert_frame(info: FrameInfo, raw: &[u32]) -> egui::ColorImage {
-    let size = [info.width, info.height];
-    let mut pixels = Vec::with_capacity(info.width * info.height);
-    for row in raw.chunks_exact(info.row_stride).take(info.height) {
-        pixels.extend(row[..info.width].iter().map(|pixel| {
-            let [alpha, red, green, blue] = pixel.to_be_bytes();
-            Color32::from_rgba_unmultiplied(red, green, blue, alpha)
-        }));
+/// GUI-owned images shared with the active texture update and native Game capture.
+#[derive(Debug, Default)]
+pub struct VideoImages {
+    images: Option<[Arc<ColorImage>; 3]>,
+}
+
+impl VideoImages {
+    pub(crate) fn convert(&mut self, info: FrameInfo, raw: &[u32]) -> VideoFrame {
+        let size = [info.width, info.height];
+        if self
+            .images
+            .as_ref()
+            .is_some_and(|images| images[0].resolution() != size)
+        {
+            self.images = None;
+        }
+        let images = self.images.get_or_insert_with(|| {
+            std::array::from_fn(|_| Arc::new(ColorImage::filled(size, Color32::BLACK)))
+        });
+        for image in images {
+            if let Some(destination) = Arc::get_mut(image) {
+                convert_frame(info, raw, destination);
+                return VideoFrame {
+                    info,
+                    image: Arc::clone(image).into(),
+                };
+            }
+        }
+        fatal_emulation_error(format_args!("All GUI picture buffers still have readers"))
     }
-    egui::ColorImage::new(size, pixels)
+}
+
+/// Converts the visible ARGB rows into a host color image of the same size.
+fn convert_frame(info: FrameInfo, raw: &[u32], image: &mut ColorImage) {
+    let rows = raw.chunks_exact(info.row_stride);
+    for (source, destination) in rows.zip(image.pixels_mut().chunks_exact_mut(info.width)) {
+        for (pixel, output) in source[..info.width].iter().zip(destination) {
+            let [alpha, red, green, blue] = pixel.to_be_bytes();
+            *output = Color32::from_rgba_unmultiplied(red, green, blue, alpha);
+        }
+    }
 }

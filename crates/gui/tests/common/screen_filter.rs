@@ -12,10 +12,8 @@ pub fn check_filter_changes(
     let info = app.host.presented.unwrap();
     let original = common::snapshot(&mut app);
     let mut raw = original.picture().pixels.into_owned();
-    let frame = video_frame::VideoFrame {
-        info,
-        image: video_frame::convert_frame(info, &raw).into(),
-    };
+    let mut images = video_frame::VideoImages::default();
+    let frame = images.convert(info, &raw);
     let published = ctx.run_test_ui(RawInput::default(), |ui| {
         present(ui.ctx(), &frame, video_frame::ScreenScale::Fit);
     });

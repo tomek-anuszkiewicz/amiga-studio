@@ -2803,7 +2803,14 @@ fn quicksave_restores_studio_edits(
     } else {
         start_diagnostic_fixture(&mut app, [None; 4]);
     }
-    let mut h = session_harness(app);
+    // Fixture commands can draw outside the harness. Consume its uploads as
+    // they arrive so those draws cannot overlap two pending Studio images.
+    let quicksave_harness = |app| {
+        session_harness_builder()
+            .renderer(common::ScreenCaptureRenderer::new([720, 568]))
+            .build_ui_state(|ui, app| app.update_ui(ui), app)
+    };
+    let mut h = quicksave_harness(app);
     common::wait_harness(&mut h, |app| app.host.status.running);
     h.get_by_label("Pause").click_accesskit();
     common::wait_harness(&mut h, |app| !app.host.status.running);
@@ -3087,7 +3094,7 @@ fn quicksave_restores_studio_edits(
         drop(h);
         let mut reopened = game_app(root.path());
         reopened.navigate_player(PlayerScreen::Library);
-        let mut h = session_harness(reopened);
+        let mut h = quicksave_harness(reopened);
         h.get_by_label(&game.manifest.title).click_accesskit();
         common::wait_harness(&mut h, |app| app.player.native.selected_saves.len() == 1);
         assert_eq!(

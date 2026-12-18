@@ -1,9 +1,9 @@
 //! Matches queued pictures to the state and requests accepted by the GUI.
 
 use super::{AppHost, HostEffect};
-use crate::video_frame::{convert_frame, VideoFrame};
+use crate::video_frame::VideoFrame;
 use exchange::commands::{HostCommand, HostReply, HostStatus};
-use exchange::video::{FrameInfo, PictureChoice, VideoExchangeError};
+use exchange::video::{FrameInfo, PictureChoice};
 
 #[derive(Debug, Default)]
 pub(super) struct Pictures {
@@ -141,57 +141,74 @@ impl AppHost {
         }
     }
 
-    pub(crate) fn take_picture(&mut self) -> Result<Option<VideoFrame>, VideoExchangeError> {
+    pub(crate) fn latest_picture(&self) -> Option<&VideoFrame> {
+        self.latest_video
+            .as_ref()
+            .filter(|frame| frame.matches(self.status))
+    }
+
+    pub(crate) fn read_picture(&mut self) -> Result<(), String> {
         if let Some(frame) = self.picture.restored_frame.take() {
-            return Ok(Some(frame));
+            self.latest_video = Some(frame);
+            return Ok(());
         }
         if self.picture.restore_reply.is_some() {
-            return Ok(None);
+            return Ok(());
         }
         let switch_pending = self.switch_pending();
         let Some(frontend) = &mut self.frontend else {
-            return Ok(None);
+            return Ok(());
         };
-        let frame = frontend.pictures.try_select(|info| {
-            self.picture.choose(
-                info,
-                self.status,
-                self.accepted_initial_status,
-                self.generation_barrier.is_some(),
-                switch_pending,
-            )
-        })?;
-        Ok(frame.map(|frame| {
-            if frame.info.request_id.is_some() {
-                self.picture.stopped = None;
-            }
-            VideoFrame {
-                info: frame.info,
-                image: convert_frame(frame.info, frame.pixels()).into(),
-            }
-        }))
+        let frame = frontend
+            .pictures
+            .try_select(|info| {
+                self.picture.choose(
+                    info,
+                    self.status,
+                    self.accepted_initial_status,
+                    self.generation_barrier.is_some(),
+                    switch_pending,
+                )
+            })
+            .map_err(|error| error.to_string())?;
+        let Some(frame) = frame else {
+            return Ok(());
+        };
+        if frame.info.request_id.is_some() {
+            self.picture.stopped = None;
+        }
+        // The selected picture supersedes the latest one. A pending upload or
+        // native capture keeps its own reference to the previous pixels.
+        self.latest_video = None;
+        self.latest_video = Some(self.video_images.convert(frame.info, frame.pixels()));
+        Ok(())
     }
 
     pub(super) fn take_restored_picture(
         &mut self,
         reply: &HostReply,
-    ) -> Result<Option<VideoFrame>, VideoExchangeError> {
+    ) -> Result<Option<VideoFrame>, String> {
         let Some(frontend) = &mut self.frontend else {
             return Ok(None);
         };
-        let result = frontend.pictures.try_select(|info| {
-            let timeline = picture_timeline(info, reply.status);
-            if timeline == PictureChoice::Accept
-                && (info.request_id != Some(reply.id) || info.cck != reply.status.cck)
-            {
-                return PictureChoice::Wait;
-            }
-            timeline
-        })?;
-        Ok(result.map(|frame| VideoFrame {
-            info: frame.info,
-            image: convert_frame(frame.info, frame.pixels()).into(),
-        }))
+        let frame = frontend
+            .pictures
+            .try_select(|info| {
+                let timeline = picture_timeline(info, reply.status);
+                if timeline == PictureChoice::Accept
+                    && (info.request_id != Some(reply.id) || info.cck != reply.status.cck)
+                {
+                    return PictureChoice::Wait;
+                }
+                timeline
+            })
+            .map_err(|error| error.to_string())?;
+        let Some(frame) = frame else {
+            return Ok(None);
+        };
+        // The exact raster is ready for the restore reply's new generation.
+        self.latest_video = None;
+        Ok(Some(self.video_images.convert(frame.info, frame.pixels())))
     }
 }
 

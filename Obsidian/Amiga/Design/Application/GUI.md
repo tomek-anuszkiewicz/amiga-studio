@@ -6,7 +6,7 @@ category: "Design"
 subsystem: "gui"
 status: "active"
 created: 2026-09-05
-updated: 2026-12-15
+updated: 2026-12-18
 related: ["[egui best practices](../../../../.agents/references/egui-best-practices.md)", "[Debugger.md](Debugger.md)", "[General Architecture.md](../General%20Architecture.md)", "[Keyboard.md](../Keyboard.md)", "[Mouse.md](../Mouse.md)", "[Audio.md](../Audio.md)", "[Denise.md](../Denise.md)", "[RTC.md](../RTC.md)"]
 tracked_paths:
   - "crates/gui"
@@ -843,15 +843,29 @@ keeps the raw pixels in shared memory.
 
 On either host, at the earliest available render opportunity the GUI drains
 available messages and releases skipped handles. It chooses the newest
-eligible picture, converts it to a `ColorImage`, releases the raw handle and
-updates the active GPU texture. It converts at most one picture per UI frame,
-even when egui repeats layout. The worker and emulation core leave repaint
-requests and browser wake messages to host integration. Host wakes prompt the
-recipient to service its queues and carry no status or pixels. The native GUI
-uses `request_repaint` when it needs a draw. Browser host integration uses
-worker messages to prompt the corresponding GUI repaint. The browser
-bootstrap supplies the WebAssembly module and shared memory. Worker wakes
-carry no payload.
+eligible picture, converts it, releases the raw handle and updates the active
+GPU texture. It converts at most one picture per UI frame, even when egui
+repeats layout. Before the first conversion for the session's picture size,
+the GUI prepares three reusable color images. It writes the visible rows into
+an image it owns exclusively.
+
+When the GUI has selected an eligible replacement, it releases its reference
+to the previous picture. A queued upload can still retain the previous image.
+There is at most one full upload pending for each view because egui replaces a
+queued full update when a newer one arrives for the same texture. Native Game
+capture retains the same image as its pending Game upload when both exist.
+Studio retains only the texture and its first pixel for filter changes. Thus
+the native views can hold up to two images during conversion. Browser Player
+can hold one through its pending upload.
+If a conversion finds readers on all three images, the GUI thread panics
+with a diagnostic that all GUI picture buffers still have readers.
+
+The worker and emulation core leave repaint requests and browser wake messages
+to host integration. Host wakes prompt the recipient to service its queues
+and carry no status or pixels. The native GUI uses `request_repaint` when it
+needs a draw. Browser host integration uses worker messages to prompt the
+corresponding GUI repaint. The browser bootstrap supplies the WebAssembly
+module and shared memory.
 
 The GUI host layer owns ADF paths, file handles, reservations and browser
 storage keys. It uses `floppy_image` to prepare the tracks and the command
@@ -909,10 +923,12 @@ sending the same UTC sample.
 
 ### Fatal errors and idle scheduling
 
-When the emulator detects a fatal violation of an internal invariant, it
-calls the shared [`config::fatal_emulation_error`](../../../../crates/config/src/fatal.rs) helper.
+The GUI and the emulation worker use the shared
+[`config::fatal_emulation_error`](../../../../crates/config/src/fatal.rs) helper
+for fatal violations of internal invariants. Exhausting the converted-image
+pool raises the panic on the GUI thread, outside the worker's error handling.
 
-On native hosts, one outer unwind boundary covers the complete owner loop,
+On native hosts, one outer unwind boundary covers the complete worker loop,
 including Run, commands, manual steps and replay. It preserves the first
 diagnostic and wakes the GUI. The owner terminates without publishing the
 failed slice. Native builds require `panic=unwind` for this behavior.

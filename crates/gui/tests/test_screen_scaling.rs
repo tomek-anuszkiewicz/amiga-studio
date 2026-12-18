@@ -78,8 +78,10 @@ fn fixed_scales_preserve_physical_pixels_and_clip_in_every_layout() {
                 })
                 .expect("No uploaded texture for the active screen");
             let mut options = initial_upload.options;
+            let id = *id;
+            drop(initial);
             let sampler_update = |output: &common::FrameOutput| {
-                Some(output.textures_delta.set.get(id)?.last()?.options)
+                Some(output.textures_delta.set.get(&id)?.last()?.options)
             };
             ctx.set_zoom_factor(zoom);
             let source_size = vec2(info.width as f32, info.height as f32);
@@ -98,7 +100,7 @@ fn fixed_scales_preserve_physical_pixels_and_clip_in_every_layout() {
                     .shapes
                     .iter()
                     .find_map(|shape| match &shape.shape {
-                        egui::Shape::Mesh(mesh) if mesh.texture_id == *id => {
+                        egui::Shape::Mesh(mesh) if mesh.texture_id == id => {
                             Some((shape, mesh.calc_bounds()))
                         }
                         _ => None,
@@ -134,7 +136,7 @@ fn fixed_scales_preserve_physical_pixels_and_clip_in_every_layout() {
                 .shapes
                 .iter()
                 .find_map(|shape| match &shape.shape {
-                    egui::Shape::Mesh(mesh) if mesh.texture_id == *id => {
+                    egui::Shape::Mesh(mesh) if mesh.texture_id == id => {
                         Some((shape, mesh.calc_bounds()))
                     }
                     _ => None,
@@ -206,6 +208,7 @@ fn switches_replay_the_current_image_only_into_the_incoming_texture() {
     let size = [initial_info.width, initial_info.height];
     let (game_id, game_pixels) = drawn_screen_upload(&output, size);
     assert!(game_pixels.iter().all(|pixel| *pixel == initial));
+    drop(output);
 
     // The new Studio texture receives the same paused picture at the same CCK.
     app.set_view_mode(ViewMode::Developer);
@@ -218,6 +221,7 @@ fn switches_replay_the_current_image_only_into_the_incoming_texture() {
     let (studio_id, studio_pixels) = drawn_screen_upload(&output, size);
     assert_ne!(studio_id, game_id);
     assert_eq!(studio_pixels, game_pixels);
+    drop(output);
 
     // Step a complete field in Studio, then return to the paused machine in Game.
     app.host
@@ -234,6 +238,7 @@ fn switches_replay_the_current_image_only_into_the_incoming_texture() {
     let (stepped_id, stepped_pixels) = drawn_screen_upload(&output, size);
     assert_eq!(stepped_id, studio_id);
     assert_ne!(stepped_pixels, game_pixels);
+    drop(output);
 
     app.set_view_mode(ViewMode::ScreenOnly);
     let output = common::wait(&mut app, &ctx, |app| {
@@ -250,6 +255,7 @@ fn switches_replay_the_current_image_only_into_the_incoming_texture() {
     let (replayed_id, replayed_pixels) = drawn_screen_upload(&output, size);
     assert_eq!(replayed_id, game_id);
     assert_eq!(replayed_pixels, stepped_pixels);
+    drop(output);
 
     // Running Game finishes its current field when it enters Studio. The new
     // stopped publication only updates Studio, including on an already allocated texture.
@@ -262,6 +268,7 @@ fn switches_replay_the_current_image_only_into_the_incoming_texture() {
     });
     assert!(no_texture_updates(&running, studio_id));
     assert_eq!(drawn_screen_upload(&running, size).0, game_id);
+    drop(running);
     let running_game = app.host.presented.unwrap();
     let stopped = switch_running_view(
         &mut app,
@@ -272,6 +279,7 @@ fn switches_replay_the_current_image_only_into_the_incoming_texture() {
         running_game.publication,
     );
     assert_eq!(drawn_screen_upload(&stopped, size).0, studio_id);
+    drop(stopped);
     let stopped_studio = app.host.presented.unwrap();
     assert_eq!(stopped_studio.generation, initial_info.generation);
 
@@ -286,6 +294,7 @@ fn switches_replay_the_current_image_only_into_the_incoming_texture() {
     });
     assert!(no_texture_updates(&running, game_id));
     assert_eq!(drawn_screen_upload(&running, size).0, studio_id);
+    drop(running);
     let running_studio = app.host.presented.unwrap();
     let output = switch_running_view(
         &mut app,

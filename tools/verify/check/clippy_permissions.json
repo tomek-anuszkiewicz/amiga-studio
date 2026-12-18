@@ -78,6 +78,12 @@
     "reason": "Synchronize registration, lookup and release of native file reservations across host threads."
   },
   {
+    "file": "crates/gui/src/video_frame.rs",
+    "lint": "clippy::disallowed_types",
+    "symbol": "std::sync::Arc",
+    "reason": "Share converted GUI images with texture uploads and native capture while allowing reuse with exclusive ownership."
+  },
+  {
     "file": "crates/exchange/tests/support/test_support/adf_trace.rs",
     "lint": "clippy::disallowed_types",
     "symbol": "std::sync::Arc",

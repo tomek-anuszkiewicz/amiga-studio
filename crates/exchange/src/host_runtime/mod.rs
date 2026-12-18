@@ -21,6 +21,7 @@ pub use crate::shared::queues::{AdfObservation, AdfTrace, ExecutionGate, Recordi
 pub use crate::shared::startup::Startup;
 #[cfg(all(test, not(target_arch = "wasm32")))]
 use crate::worker::MachineOwner;
+pub use config::fatal_emulation_error;
 
 /// Run document work from a native background task or a command-line tool.
 #[cfg(not(target_arch = "wasm32"))]

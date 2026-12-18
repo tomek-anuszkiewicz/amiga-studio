@@ -109,6 +109,7 @@ fn reset_changes_generation_and_releases_old_output_without_displaying_it() {
     assert_eq!(app.host.status.generation, initial.generation);
     assert_eq!(app.host.presented, Some(initial));
     assert_eq!(screen.pixels.last(), Some(&INITIAL_COLOR));
+    drop(drawing);
 
     common::settle(&mut app, &context);
     let restored = app.host.presented.unwrap();
@@ -263,6 +264,7 @@ fn app_with_unread_pictures() -> (
     let mut screen = common::ScreenCapture::new([initial.width, initial.height]);
     screen.apply(&drawing);
     assert_eq!(screen.pixels.last(), Some(&INITIAL_COLOR));
+    drop(drawing);
 
     app.host.queue(HostCommand::Run);
     common::settle(&mut app, &context);

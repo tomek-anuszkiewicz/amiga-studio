@@ -259,10 +259,12 @@ fn breakpoint_refreshes_the_first_stopped_frame_and_reset_load_invalidate_data()
     assert_eq!(stopped.memory().read_word_debug(0x3000), 0x2234);
     assert!(texts(&output).contains(&"$00112234".to_string()));
     assert!(app.host.data.as_ref().unwrap().trace.is_empty());
+    drop(output);
     common::command(&mut app, HostCommand::Reset);
     let mut output = render(&mut app, vec![]);
     output.append(common::settle(&mut app, &ctx));
     assert!(texts(&output).contains(&"CCK: 0".to_string()));
+    drop(output);
     common::command(
         &mut app,
         HostCommand::RestorePlayer {
@@ -277,6 +279,7 @@ fn breakpoint_refreshes_the_first_stopped_frame_and_reset_load_invalidate_data()
     let mut output = render(&mut app, vec![]);
     output.append(common::settle(&mut app, &ctx));
     assert!(texts(&output).contains(&"$00112233".to_string()));
+    drop(output);
 
     // Restore a snapshot of a ROM boot, then Run before another paused repaint.
     // The ROM executes a tight loop at its reset vector.
@@ -320,6 +323,7 @@ fn breakpoint_refreshes_the_first_stopped_frame_and_reset_load_invalidate_data()
     assert!(app.host.status.cck > 0);
     assert!(texts(&output).contains(&"CCK: 0".to_string()));
     assert!(!texts(&output).contains(&"$00112233".to_string()));
+    drop(output);
     common::command(&mut app, HostCommand::Pause);
     common::wait(&mut app, &ctx, |app| !app.host.status.running);
     assert_eq!(common::read_cpu(&mut app).instruction_pc(), 0xfc0008);
@@ -349,6 +353,8 @@ fn extra_layout_pass_and_game_only_startup_do_not_inspect_live_values() {
         common::keyboard::inject_taps(ui.ctx(), app.host.status.generation);
         app.update_ui(ui)
     });
+    let before_labels = texts(&before);
+    drop(before);
     app.host.queue(HostCommand::Run);
     let output = ctx.run_test_ui(input.clone(), |ui| {
         app.update_ui(ui);
@@ -357,9 +363,11 @@ fn extra_layout_pass_and_game_only_startup_do_not_inspect_live_values() {
         }
     });
     assert_eq!(output.platform_output.num_completed_passes, 2);
+    let output_labels = texts(&output);
+    drop(output);
     common::wait(&mut app, &ctx, |app| app.host.status.field_number >= 1);
     assert!(app.host.status.field_number >= 1);
-    assert_same_text(texts(&output), texts(&before));
+    assert_same_text(output_labels, before_labels);
 
     let mut game = inspection_app_in_view(ViewMode::ScreenOnly);
     game.host.queue(HostCommand::Run);
@@ -369,6 +377,7 @@ fn extra_layout_pass_and_game_only_startup_do_not_inspect_live_values() {
     });
     let output = ctx.run_test_ui(input, |ui| game.update_ui(ui));
     let labels = texts(&output);
+    drop(output);
     assert!(!labels
         .iter()
         .any(|s| s == "CPU Registers" || s.starts_with("CCK:")));
@@ -412,6 +421,7 @@ fn outgoing_studio_remains_visible_while_its_switch_awaits_the_owner() {
     assert!(labels
         .iter()
         .any(|label| label.starts_with("Switching view")));
+    drop(pending);
 
     app.host.frontend = Some(frontend);
     common::settle(&mut app, &ctx);

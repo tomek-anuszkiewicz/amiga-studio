@@ -217,11 +217,7 @@ impl EmulatorApp {
         self.studio
             .texture
             .set_scale(self.studio.appearance.screen_scale);
-        if let Some(frame) = self
-            .latest_video
-            .as_ref()
-            .filter(|frame| frame.matches(self.host.status))
-        {
+        if let Some(frame) = self.host.latest_picture() {
             self.studio.texture.present(&ctx, frame);
             self.host.presented = Some(frame.info);
         }

@@ -8,7 +8,6 @@ use crate::file_actions::FilePicker;
 use crate::host_commands::HostCommand;
 use crate::layout::{game::GameTexture, help::Help};
 use crate::runtime::AppHost;
-use crate::video_frame::VideoFrame;
 #[cfg(not(target_arch = "wasm32"))]
 use crate::{host_commands::ViewMode, layout::studio::StudioView};
 
@@ -38,7 +37,6 @@ pub struct EmulatorApp {
     pub(crate) game_texture: GameTexture,
     #[cfg(not(target_arch = "wasm32"))]
     pub studio: StudioView,
-    pub(crate) latest_video: Option<VideoFrame>,
     pub player: Box<crate::player::PlayerState>,
     #[cfg(feature = "fps-benchmark")]
     pub(crate) game_fps: Option<Box<crate::session::GameFps>>,
@@ -71,7 +69,6 @@ impl EmulatorApp {
             game_texture: GameTexture::default(),
             #[cfg(not(target_arch = "wasm32"))]
             studio: StudioView::default(),
-            latest_video: None,
             player: Default::default(),
             #[cfg(feature = "fps-benchmark")]
             game_fps: None,

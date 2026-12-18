@@ -66,10 +66,8 @@ impl EmulatorApp {
     }
 
     fn read_video(&mut self) {
-        match self.host.take_picture() {
-            Ok(Some(frame)) => self.latest_video = Some(frame),
-            Ok(None) => {}
-            Err(error) => self.file_error = Some(format!("Could not read machine image: {error}")),
+        if let Err(error) = self.host.read_picture() {
+            self.file_error = Some(format!("Could not read machine image: {error}"));
         }
     }
 }

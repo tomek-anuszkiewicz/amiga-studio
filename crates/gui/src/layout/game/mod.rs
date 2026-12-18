@@ -46,11 +46,7 @@ impl EmulatorApp {
 
         self.game_texture
             .set_scale(self.game_appearance.screen_scale);
-        if let Some(frame) = self
-            .latest_video
-            .as_ref()
-            .filter(|frame| frame.matches(self.host.status))
-        {
+        if let Some(frame) = self.host.latest_picture() {
             self.game_texture.present(&ctx, frame);
             self.host.presented = Some(frame.info);
         }

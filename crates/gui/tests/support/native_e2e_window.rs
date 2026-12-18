@@ -2,7 +2,7 @@
 
 use egui::{
     accesskit::{Node, NodeId, Role},
-    Event, Key, Modifiers, PointerButton, Pos2,
+    Color32, Event, Key, Modifiers, PointerButton, Pos2,
 };
 use exchange::commands::{FrontendEvent, HostCommand, HostObservation, HostValue, StudioCommand};
 use exchange::machine_config::{DeviceKind, MachineConfig};
@@ -109,7 +109,7 @@ struct NativeWindow {
     directory: PathBuf,
     register: EditRegister,
     diagnostic_started: bool,
-    guest_frame: Option<(FrameInfo, egui::ImageData)>,
+    guest_frame: Option<(FrameInfo, Vec<Color32>)>,
 }
 
 impl NativeWindow {
@@ -420,11 +420,10 @@ impl NativeWindow {
                 return Ok(json!({"register": register, "byte": state.memory_byte(RAM)}));
             }
             Request::Frame => {
-                let Some((info, egui::ImageData::Color(image))) = self.guest_frame.as_ref() else {
+                let Some((info, pixels)) = &self.guest_frame else {
                     return Ok(Value::Null);
                 };
-                let rgb: Vec<_> = image
-                    .pixels()
+                let rgb: Vec<_> = pixels
                     .iter()
                     .flat_map(|color| [color.r(), color.g(), color.b()])
                     .collect();
@@ -599,16 +598,23 @@ impl NativeWindow {
 
 impl eframe::App for NativeWindow {
     fn raw_input_hook(&mut self, ctx: &egui::Context, input: &mut egui::RawInput) {
-        if let Some(info) = self.app.host.presented.filter(|frame| frame.complete) {
+        {
             let controls = ctx.plugin::<Controls>();
-            let controls = controls.lock();
-            if let Some(image) = controls
-                .uploads
-                .iter()
-                .find(|image| image.resolution() == [info.width, info.height])
-            {
-                self.guest_frame = Some((info, image.clone()));
+            let mut controls = controls.lock();
+            if let Some(info) = self.app.host.presented.filter(|frame| frame.complete) {
+                if let Some(egui::ImageData::Color(image)) = controls
+                    .uploads
+                    .iter()
+                    .find(|image| image.resolution() == [info.width, info.height])
+                {
+                    // Keep the observed pixels after the renderer releases the upload.
+                    let (stored_info, pixels) =
+                        self.guest_frame.get_or_insert_with(|| (info, Vec::new()));
+                    *stored_info = info;
+                    image.pixels().clone_into(pixels);
+                }
             }
+            controls.uploads.clear();
         }
         if !self.diagnostic_started && self.app.host.runtime.is_some() && self.app.host.is_idle() {
             self.diagnostic_started = true;

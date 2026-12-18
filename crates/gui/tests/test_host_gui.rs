@@ -304,6 +304,7 @@ fn accepting_a_running_restore_draws_its_exact_saved_raster() {
         capture.pixels.last(),
         Some(&egui::Color32::from_rgb(0xaa, 0x63, 0x2e))
     );
+    drop(initial_draw);
 
     app.host.queue(HostCommand::RestorePlayer {
         show_game: false,

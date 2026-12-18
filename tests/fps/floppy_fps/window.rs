@@ -290,7 +290,9 @@ impl Run {
         if self.scene_field.is_some() {
             return;
         }
-        let (Some(marker_field), Some(frame)) = (self.scene_marker_field, &app.latest_video) else {
+        let (Some(marker_field), Some(frame)) =
+            (self.scene_marker_field, app.host.latest_picture())
+        else {
             return;
         };
         if app.host.presented != Some(frame.info)

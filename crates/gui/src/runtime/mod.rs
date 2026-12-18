@@ -4,6 +4,7 @@ use crate::host_input::KeyboardEvent;
 use crate::host_runtime::{HostInputSender, HostRuntimeError, HOST_RETRY_DELAY};
 use crate::input_mapping::GamepadRecording;
 use crate::player::{PlayerEffect, PlayerState};
+use crate::video_frame::{VideoFrame, VideoImages};
 use exchange::commands::{
     FrontendEvent, HostCommand, HostReply, HostStatus, StorageFailure, StorageFailures,
 };
@@ -70,6 +71,8 @@ pub struct AppHost {
     queued: VecDeque<(HostCommand, HostEffect)>,
     pending: HashMap<u64, PendingCommand>,
     picture: picture::Pictures,
+    latest_video: Option<VideoFrame>,
+    video_images: VideoImages,
     #[cfg(not(target_arch = "wasm32"))]
     inspection: studio::InspectionRequests,
     activation_pending: bool,
@@ -169,6 +172,8 @@ impl AppHost {
             queued: VecDeque::new(),
             pending: HashMap::new(),
             picture: Default::default(),
+            latest_video: None,
+            video_images: Default::default(),
             #[cfg(not(target_arch = "wasm32"))]
             inspection: Default::default(),
             activation_pending: false,
