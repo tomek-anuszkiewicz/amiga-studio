@@ -208,6 +208,11 @@ impl AppHost {
         self.queue_effect(command, effect);
     }
 
+    #[cfg(all(not(target_arch = "wasm32"), feature = "fps-benchmark"))]
+    pub(crate) fn has_owner_status(&self) -> bool {
+        self.accepted_initial_status
+    }
+
     pub fn is_idle(&self) -> bool {
         #[cfg(not(target_arch = "wasm32"))]
         if !self.native_input.pending.is_empty() || self.native_input.release_generation.is_some() {
@@ -589,6 +594,8 @@ impl crate::EmulatorApp {
     fn update_host_input(&mut self, ctx: &egui::Context, capture_requested: bool) {
         let mut policy = self.keyboard_policy(ctx);
         let capture = policy.gameplay_active() && (self.player.captured || capture_requested);
+        #[cfg(feature = "fps-benchmark")]
+        let capture = capture && self.game_fps.is_none();
         self.player.captured = self.host.resolve_pointer_capture(ctx, capture);
         if self.player.captured {
             if let Some(error) =

@@ -128,8 +128,8 @@ pub struct Sampler {
 
 impl Sampler {
     #[cfg(not(target_arch = "wasm32"))]
-    pub(in super::super) fn phase(&self) -> super::super::focus::native::Phase {
-        use super::super::focus::native::Phase;
+    pub(in super::super) fn phase(&self) -> super::super::native_input::Phase {
+        use super::super::native_input::Phase;
         if self.start.is_some() {
             Phase::Timing
         } else {

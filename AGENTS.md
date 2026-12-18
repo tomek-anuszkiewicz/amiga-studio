@@ -191,6 +191,15 @@ scan, review or verification pass.
   check results and decisions. Recheck questioned conclusions, say what still
   holds, correct errors and identify what remains unknown.
 
+#### Run Game FPS without taking focus
+
+Run Native and Browser Game FPS in normal windows behind the applications in
+use, with keyboard focus and mouse control left with the user. A fully covered
+Browser Game window stays in its normal window state. An inactive window or a
+focus change is an expected condition. Continue the run without asking the user
+to activate, uncover or move the test window. Use the case's regular checks for
+delivered input, guest progress, timing and other failures.
+
 #### Hand over mouse or keyboard control
 
 - Tell the user before you start or resume controlling the mouse or keyboard.

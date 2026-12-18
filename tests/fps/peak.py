@@ -14,7 +14,7 @@ from tools.repository import REPO_ROOT
 from tools.web import site_build_identity
 from performance_evidence import source_identity
 
-from . import execution, field_trace, observations, reference, selection
+from . import execution, field_trace, game_browser, observations, reference, selection
 from .floppy_fps import suite as floppy
 from .mixed_load_fps import suite as mixed
 from .floppy_fps.browser import engine as floppy_browser_engine, game as floppy_browser_game
@@ -47,35 +47,17 @@ def game_desktop():
         raise RuntimeError("FPS Game needs an interactive display session.")
 
 
-def browser_preflight(executable, *, headless, fullscreen):
+def browser_preflight(executable, *, headless, directory, floppy=False):
     from playwright.sync_api import sync_playwright
 
     if executable is not None and not executable.is_file():
         raise FileNotFoundError(f"{execution.BROWSER_ENV} does not name a readable Chromium executable.")
-    with sync_playwright() as playwright, execution.chromium(
-        playwright, executable, headless=headless,
-    ) as browser:
-        settings = execution.chromium_settings(browser.version, headless=headless)
-        if not headless:
-            page = browser.new_page(no_viewport=True)
-            page.bring_to_front()
-            if not page.evaluate("document.hasFocus() && document.visibilityState === 'visible'"):
-                raise RuntimeError("FPS Game could not acquire a foreground browser page.")
-            if fullscreen:
-                page.evaluate("""
-                    () => document.addEventListener('keydown', () => {
-                        document.documentElement.requestFullscreen().then(
-                            () => window.fpsFullscreen = true,
-                            () => window.fpsFullscreen = false
-                        );
-                    }, {once: true})
-                """)
-                page.keyboard.press("f")
-                page.wait_for_function("window.fpsFullscreen !== undefined", timeout=5_000)
-                if not page.evaluate("window.fpsFullscreen"):
-                    raise RuntimeError("Floppy FPS Game could not enter browser fullscreen.")
-            page.close()
-        return settings
+    with sync_playwright() as playwright:
+        if headless:
+            with execution.chromium(playwright, executable, headless=True) as browser:
+                return execution.chromium_settings(browser.version, headless=True)
+        with game_browser.background_game(playwright.chromium, executable, directory, floppy=floppy) as (_, version):
+            return execution.chromium_settings(version, headless=False)
 
 
 def web_target(case):
@@ -126,10 +108,10 @@ def launch_mode(case):
     if case.platform == "native":
         if case.group == "engine":
             return "native-uncapped"
-        return "native-fullscreen" if case.suite == selection.FLOPPY_FPS else "native-foreground"
+        return execution.NATIVE_GAME_LAUNCH_MODE
     if case.group == "engine":
         return "headless-module-worker"
-    return "foreground-persistent-fullscreen" if case.suite == selection.FLOPPY_FPS else "foreground-webgl"
+    return execution.BROWSER_GAME_LAUNCH_MODE
 
 
 @dataclass(frozen=True)
@@ -219,17 +201,20 @@ class Prepared:
         floppy_case = case.suite == selection.FLOPPY_FPS
         executable = self.settings.browser_executable
         with execution.distribution_server()(setup.artifact) as url, sync_playwright() as playwright:
-            if game and floppy_case:
-                raw, version = floppy_browser_game.browser_floppy_game(
-                    url, playwright.chromium, executable, self.directory,
-                    case.id.lower(), case.workload, setup.adf.read_bytes(),
-                )
+            if game:
+                with game_browser.background_game(
+                    playwright.chromium, executable, self.directory, floppy=floppy_case,
+                ) as (page, version):
+                    if floppy_case:
+                        raw = floppy_browser_game.browser_floppy_game(
+                            url, page, case.id.lower(), case.workload, setup.adf.read_bytes(),
+                        )
+                    else:
+                        raw = mixed_browser_game.browser_game(url, page, case.id.lower())
             else:
-                with execution.chromium(playwright, executable, headless=not game) as browser:
+                with execution.chromium(playwright, executable, headless=True) as browser:
                     version = browser.version
-                    if game:
-                        raw = mixed_browser_game.browser_game(url, browser, case.id.lower())
-                    elif floppy_case:
+                    if floppy_case:
                         raw = floppy_browser_engine.measure(url, browser, case.workload)
                     else:
                         raw = mixed_browser_engine.measure(url, browser)
@@ -263,7 +248,7 @@ class Prepared:
             case.platform == "browser" and case.group == "game" and case.workload == "read"
         )
         pristine = setup.adf.read_bytes() if setup.adf is not None and verify_disk else None
-        peak, runtime = observations.validate(case, raw, pristine)
+        peak, runtime = observations.validate(case, raw, pristine, launch_mode=setup.inputs["launch_mode"])
         if case.platform == "browser":
             if raw.get("browser_version") != setup.inputs["browser"]["version"]:
                 raise ValueError("The browser version changed after FPS preparation.")
@@ -442,14 +427,14 @@ def prepare_case(directory, case, settings, artifacts, native_support, *, traini
         "workload": workload, "sampling": sampling, "protocol": dict(field_trace.PROTOCOL),
     }
     if browser:
-        fullscreen = game and floppy_case
-        inputs["browser"] = artifacts.get(("browser-preflight", case.group, fullscreen), lambda: browser_preflight(
-            settings.browser_executable, headless=not game, fullscreen=fullscreen,
+        floppy_game = game and floppy_case
+        inputs["browser"] = artifacts.get(("browser-preflight", case.group, floppy_game), lambda: browser_preflight(
+            settings.browser_executable, headless=not game, directory=directory, floppy=floppy_game,
         ))
         if game:
             artifact = execution.build_browser_game(directory / case.id, case.id, adf,
                                                     settings.kickstart_bytes, writable=floppy_case)
-            if fullscreen:
+            if floppy_game:
                 inputs["browser"] = {**inputs["browser"], "viewport": execution.FLOPPY_VIEWPORT,
                                      "device_scale_factor": execution.FLOPPY_DEVICE_SCALE}
         else:

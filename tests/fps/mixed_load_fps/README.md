@@ -86,23 +86,24 @@ Use the [common FPS commands and host setup](../README.md) to run this suite
 on the engine or Game. Each native sample starts a fresh Library game from
 its managed copy of `mixed_load_fps.adf`. Each browser sample builds a game
 package with the verified Kickstart and the same ADF in DF0. A fresh Player
-profile starts the package at normal speed. Both routes use the
-normal Faster controls. The displayed game image continues to update at the
-normal presentation rate.
+profile starts the package at normal speed. Both routes open an ordinary
+window without taking focus and use the normal Faster controls to reach
+4×. Game continues to present at the normal rate. The benchmark samples
+emulated fields before presentation.
 
 The regression cases use a single 24-second measurement after warmup.
 The browser engine checks its guest state against the native engine after the
-same 120 fields. The report retains both traces when a focused browser run
+same 120 fields. The report retains both traces when a Browser Engine run
 needs a supporting native observation. Game records the boot progress and
 the field counts at warmup start and both timing boundaries, together with the
 ADF digest, renderer and scale. The browser report identifies the launched
 game and DF0 disk, the storage route and the SHA-256 digest of each
 distribution file.
 
-The approved `MX-FPS-02` reference records native Library boot and
-`MX-FPS-04` records browser package boot. The verifier retains the measured
-peak and reports `unverified` when the launch route or another required
-comparison input differs from its reference.
+The approved `MX-FPS-02` and `MX-FPS-04` references record windowed runs at 4×,
+with native Library boot and browser package boot respectively. If the run's
+launch conditions or other required inputs differ from the reference, `check`
+reports `unverified`.
 [Approved peak references](../../../benchmarks/mixed_load_fps_reference.json)
 
 ## Workload

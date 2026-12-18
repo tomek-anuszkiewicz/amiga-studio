@@ -21,13 +21,12 @@ class FpsObservationTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, key):
                     observations.verify_matching_work(native, bad)
 
-    def test_game_rejects_focus_input_and_the_peak_cap(self):
+    def test_game_rejects_input_and_the_peak_cap(self):
         browser = case("MX-FPS-04")
         raw = mixed_game(120)
         self.assertEqual(observations.validate(browser, raw)[0]["fps"], 120.0)
-        for reason in ("Browser Game lost focus", "Browser Game received input"):
-            with self.subTest(reason=reason), self.assertRaisesRegex(ValueError, reason):
-                observations.validate(browser, {**raw, "error": reason})
+        with self.assertRaisesRegex(ValueError, "Browser Game received input"):
+            observations.validate(browser, {**raw, "error": "Browser Game received input"})
         with self.assertRaisesRegex(ValueError, "190"):
             observations.validate(browser, mixed_game(190))
         native = case("MX-FPS-02")

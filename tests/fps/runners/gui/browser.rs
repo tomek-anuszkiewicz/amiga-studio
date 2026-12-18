@@ -1,14 +1,12 @@
 //! Observe an opt-in benchmark run of the production Player.
 
-use super::{focus, GameFps, Stage};
+use super::{GameFps, Stage};
 use crate::EmulatorApp;
 use exchange::fps::FloppyWorkload;
 use exchange::machine_config::{A500Preset, VideoStandard};
 use js_sys::{Reflect, Uint8Array};
 use sha2::{Digest, Sha256};
-use std::cell::Cell;
-use std::rc::Rc;
-use wasm_bindgen::{closure::Closure, JsCast, JsValue};
+use wasm_bindgen::JsValue;
 
 #[derive(Debug)]
 pub(super) struct RunInput {
@@ -101,7 +99,7 @@ pub(crate) async fn app_creator() -> Result<eframe::AppCreator<'static>, JsValue
     Ok(Box::new(move |cc| {
         let mut app = EmulatorApp::new(cc);
         if let Some(input) = input {
-            attach(&mut app, cc, input)?;
+            attach(&mut app, input)?;
         }
         Ok(Box::new(app))
     }))
@@ -130,14 +128,8 @@ fn input() -> Result<Option<RunInput>, JsValue> {
     Ok(Some(RunInput { game_id, floppy }))
 }
 
-fn attach(
-    app: &mut EmulatorApp,
-    cc: &eframe::CreationContext<'_>,
-    input: RunInput,
-) -> Result<(), String> {
-    let focus = Focus::register(&cc.egui_ctx)
-        .map_err(|error| format!("Could not watch Game focus and fullscreen: {error:?}"))?;
-    let mut run = GameFps::new("Glow WebGL".into(), focus);
+fn attach(app: &mut EmulatorApp, input: RunInput) -> Result<(), String> {
+    let mut run = GameFps::new("Glow WebGL".into());
     run.peak = Reflect::get(&js_sys::global(), &JsValue::from_str("amigaGameFpsPeak"))
         .map_err(|error| format!("Could not read the Game FPS protocol: {error:?}"))?
         .as_bool()
@@ -152,90 +144,4 @@ fn attach(
 
 pub(super) fn publish(name: &str, value: JsValue) {
     let _ = Reflect::set(&js_sys::global(), &JsValue::from_str(name), &value);
-}
-
-/// Remember foreground interruptions between GUI passes.
-#[derive(Debug)]
-pub(super) struct Focus {
-    window: web_sys::Window,
-    document: web_sys::Document,
-    focus_listener: Closure<dyn FnMut(web_sys::Event)>,
-    fullscreen_listener: Closure<dyn FnMut()>,
-    exited_fullscreen: Rc<Cell<bool>>,
-}
-
-impl Focus {
-    fn register(ctx: &egui::Context) -> Result<Self, JsValue> {
-        let window = web_sys::window().ok_or_else(|| JsValue::from_str("No browser window"))?;
-        let document = window
-            .document()
-            .ok_or_else(|| JsValue::from_str("No browser document"))?;
-        let focus_ctx = ctx.clone();
-        let fullscreen_ctx = ctx.clone();
-        let fullscreen_document = document.clone();
-        let mut entered = canvas_is_fullscreen(&document);
-        let exited_fullscreen = Rc::new(Cell::new(false));
-        let exited = Rc::clone(&exited_fullscreen);
-        let focus = Self {
-            window,
-            document,
-            focus_listener: Closure::new(move |event: web_sys::Event| {
-                if event.type_() == "blur" || !exchange::host_runtime::host_window_active() {
-                    focus::record_focus_loss(&focus_ctx);
-                }
-            }),
-            fullscreen_listener: Closure::new(move || {
-                let fullscreen = canvas_is_fullscreen(&fullscreen_document);
-                if entered && !fullscreen {
-                    exited.set(true);
-                }
-                entered |= fullscreen;
-                fullscreen_ctx.request_repaint();
-            }),
-            exited_fullscreen,
-        };
-        focus.window.add_event_listener_with_callback(
-            "blur",
-            focus.focus_listener.as_ref().unchecked_ref(),
-        )?;
-        focus.document.add_event_listener_with_callback(
-            "visibilitychange",
-            focus.focus_listener.as_ref().unchecked_ref(),
-        )?;
-        focus.document.add_event_listener_with_callback(
-            "fullscreenchange",
-            focus.fullscreen_listener.as_ref().unchecked_ref(),
-        )?;
-        Ok(focus)
-    }
-
-    pub(super) fn fullscreen(&self) -> bool {
-        canvas_is_fullscreen(&self.document)
-    }
-
-    pub(super) fn exited_fullscreen(&self) -> bool {
-        self.exited_fullscreen.get()
-    }
-}
-
-impl Drop for Focus {
-    fn drop(&mut self) {
-        let callback = self.focus_listener.as_ref().unchecked_ref();
-        let _ = self
-            .window
-            .remove_event_listener_with_callback("blur", callback);
-        let _ = self
-            .document
-            .remove_event_listener_with_callback("visibilitychange", callback);
-        let _ = self.document.remove_event_listener_with_callback(
-            "fullscreenchange",
-            self.fullscreen_listener.as_ref().unchecked_ref(),
-        );
-    }
-}
-
-fn canvas_is_fullscreen(document: &web_sys::Document) -> bool {
-    document
-        .fullscreen_element()
-        .is_some_and(|element| element.id() == "amiga_canvas")
 }

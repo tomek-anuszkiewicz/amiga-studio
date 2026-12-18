@@ -4,37 +4,15 @@ use crate::progress::{
 };
 use exchange::commands::HostStatus;
 use gui::ScreenScale;
-#[cfg(not(target_arch = "wasm32"))]
-use std::time::Duration;
 
 #[test]
-#[cfg(not(target_arch = "wasm32"))]
-fn native_launch_waits_for_continuous_focus_after_a_startup_loss() {
-    use crate::progress::StartupFocus;
-    let mut focus = StartupFocus::default();
-    let after_ms = Duration::from_millis;
-
-    assert!(!focus.observe(false, after_ms(0)));
-    assert!(!focus.observe(true, after_ms(20)));
-    assert!(!focus.observe(true, after_ms(200)));
-    assert!(!focus.observe(false, after_ms(210)));
-    assert!(!focus.observe(true, after_ms(220)));
-    assert!(!focus.observe(true, after_ms(519)));
-    assert!(focus.observe(true, after_ms(520)));
-}
-
-#[test]
-fn rejects_lost_focus_and_machine_replacement() {
-    assert!(validate_session(Some(GENERATION), GENERATION, true).is_ok());
+fn rejects_machine_replacement() {
+    assert!(validate_session(Some(GENERATION), GENERATION).is_ok());
     assert_eq!(
-        validate_session(Some(GENERATION), GENERATION, false),
-        Err("The Game window lost focus".into())
-    );
-    assert_eq!(
-        validate_session(Some(GENERATION), GENERATION + 1, true),
+        validate_session(Some(GENERATION), GENERATION + 1),
         Err("Machine generation changed during the benchmark".into())
     );
-    assert!(validate_session(Some(GENERATION), GENERATION - 1, true).is_err());
+    assert!(validate_session(Some(GENERATION), GENERATION - 1).is_err());
 }
 
 #[test]

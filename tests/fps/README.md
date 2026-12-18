@@ -20,7 +20,8 @@ Engine cases load the guest program directly and run emulation without a GUI
 or a speed cap. Browser Engine runs in a headless Chromium worker. Game cases
 boot the workload disk through the application and measure at 4× speed.
 Native Game boots from the Library. Browser Game boots a game package in a
-fresh Chromium profile. Floppy Game runs fullscreen on both platforms.
+fresh Chromium profile. All six Game cases open ordinary windows without
+taking focus.
 
 The three drive-state scenarios run in Engine on both platforms without
 sector transfers. A dash marks an unavailable variant.
@@ -52,8 +53,8 @@ Both entry points use the shared code directly in `benchmark/`. Each suite's
 `fixtures/` directory holds its assembly sources, binaries, ADF images and
 ADF builder.
 
-The [GUI runner](runners/gui/session.rs) checks the Game launch, focus, speed
-and display settings, and publishes results. Each native launch imports its
+The [GUI runner](runners/gui/session.rs) checks the Game launch, speed and
+display settings, and publishes results. Each native launch imports its
 own managed DF0 disk into a temporary Library. Each browser Game case builds
 its own package from a temporary Library and starts the production Player
 in a fresh Chromium profile. The
@@ -90,10 +91,18 @@ executable. The default is Playwright Chromium with a Google Chrome fallback.
 $env:AMIGA_FPS_BROWSER_EXECUTABLE = '<path to a Chromium executable>'
 ```
 
-Keep each Game window and browser tab in the foreground through setup and
-sampling. Keep the viewport and scale stable throughout the run. Floppy Game
-also needs fullscreen and writable DF0 at 4×. Browser Floppy Game uses the
-Player's IndexedDB disk storage.
+On Windows, the verifier places the Game window behind other applications.
+Setup and sampling allow the window to start without focus and to lose focus.
+The launch uses no synthetic gesture, mouse capture or prompt to intervene.
+The browser Game test instance uses
+`--disable-backgrounding-occluded-windows` to disable Chromium's policy
+for reducing activity in covered windows.
+
+Keep the tested viewport and scale stable where the case checks them. Real
+input delivered to the Game window during observation can interrupt the run.
+In native Game, the first observed cursor position and repeated positions
+allow the run to continue. Floppy Game writes require writable DF0. Browser
+Floppy Game uses the Player's IndexedDB disk storage.
 
 ## Read the peak FPS report
 
@@ -122,8 +131,9 @@ with the original.
 `measure` records the inputs and raw trace for a reference proposal. `check`
 requires an approved reference with the same protocol, workload, release
 settings and launch environment. It applies the inclusive ±5% band in fields
-per second. `compare` validates the saved observations and calculates the peak
-again using the same acceptance checks.
+per second. `compare` requires saved observations with the same inputs as
+the case it prepares. It calculates the peak again using the same acceptance
+checks.
 
 Ordinary Engine and Game builds use LTO and PGO off on Native and Browser.
 Each reference row records the build settings that a measurement must match.
@@ -144,11 +154,14 @@ retains its approved Wasm timing reference. A change to the supporting native
 build invalidates its saved evidence and requires the guest-work comparison
 to run again.
 
-The approved native Game references record Library boot and the browser
-Game references record package boot. The boot route and other comparison
-inputs must match the reference. An incompatible reference or unavailable
-prerequisite leaves the case `unverified`. A failed workload check or
-out-of-band rate fails the case. Later independent cases still run.
+The approved Game references record windowed Library or package boot at 4×.
+Use `measure` to retain the observed peak and workload evidence. Use `check`
+to compare a new run with the reference. If the run's launch conditions differ
+from the reference, `check` reports `unverified`. The `compare` command also
+requires the saved observations to match the prepared case inputs.
+An unavailable prerequisite also leaves the case `unverified`. A failed
+workload check or out-of-band rate fails the case. Later independent cases
+still run.
 An explicit interruption stops the run and its completed results remain
 in the report.
 

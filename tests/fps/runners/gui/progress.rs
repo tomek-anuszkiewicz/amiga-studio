@@ -3,39 +3,12 @@
 use crate::ScreenScale;
 use exchange::commands::HostStatus;
 use serde::Serialize;
-#[cfg(not(target_arch = "wasm32"))]
-use std::time::Duration;
 
 pub const BOOT_SPEED: f64 = 1.0;
 pub const DOUBLE_SPEED: f64 = 2.0;
 pub const MEASUREMENT_SPEED: f64 = 4.0;
 
-#[cfg(not(target_arch = "wasm32"))]
-#[derive(Debug, Default)]
-pub struct StartupFocus {
-    focused_since: Option<Duration>,
-}
-
-#[cfg(not(target_arch = "wasm32"))]
-impl StartupFocus {
-    pub(super) fn observe(&mut self, focused: bool, now: Duration) -> bool {
-        if !focused {
-            self.focused_since = None;
-            return false;
-        }
-        let since = *self.focused_since.get_or_insert(now);
-        now - since >= Duration::from_millis(300)
-    }
-}
-
-pub fn validate_session(
-    generation: Option<u64>,
-    current_generation: u64,
-    focused: bool,
-) -> Result<(), String> {
-    if !focused {
-        return Err("The Game window lost focus".into());
-    }
+pub fn validate_session(generation: Option<u64>, current_generation: u64) -> Result<(), String> {
     if generation.is_some_and(|generation| generation != current_generation) {
         return Err("Machine generation changed during the benchmark".into());
     }

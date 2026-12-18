@@ -33,7 +33,7 @@ def case_observations(case, rate, pristine=PRISTINE):
                  "index_high": True, "data_high": True}
         raw.update(state_at_start=state, state_at_end=state.copy())
     if group == "game":
-        raw.update(fullscreen=True, workload=workload, scene_field=27,
+        raw.update(window_mode="windowed", workload=workload, scene_field=27,
                    display={"pixels_per_point": 1.0, "screen_scale": "Fit"},
                    renderer="Glow WebGL" if platform == "browser" else "Wgpu")
         if platform == "native":

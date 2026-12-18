@@ -653,7 +653,7 @@ For the configuration and inputs of a selected check, use its command in
 `commit --plan` and the log from the actual invocation.
 
 The [FPS requirements](../../tests/fps/README.md#prepare-the-host) cover ROM,
-browser, renderer and foreground access. The
+browser, renderer and desktop access for windowed Game runs. The
 [component requirements](#component-performance-benchmarks) cover the pinned
 assembler and guest workload. Keep competing checks, builds and benchmarks out
 of the timed batch.

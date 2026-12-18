@@ -107,7 +107,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             }
             #[cfg(feature = "fps-benchmark")]
             if let Some(startup) = game_fps {
-                startup.attach(&mut app, cc);
+                startup.attach(&mut app, cc)?;
             }
             Ok(Box::new(app))
         }),

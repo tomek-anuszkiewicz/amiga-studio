@@ -71,15 +71,20 @@ class FloppyFpsTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "timely"):
             observations.validate(item, bad)
 
-    def test_game_requires_verified_fullscreen_scene_and_rates_below_cap(self):
+    def test_game_requires_verified_window_mode_scene_and_rates_below_cap(self):
         item = case("FL-FPS-02")
         raw = case_observations(item.id, 100)
-        self.assertEqual(observations.validate(item, raw)[0]["fps"], 100.0)
+        launch_mode = execution.NATIVE_GAME_LAUNCH_MODE
+        self.assertEqual(observations.validate(item, raw, launch_mode=launch_mode)[0]["fps"], 100.0)
         with self.assertRaisesRegex(ValueError, "playback limit"):
             observations.validate(item, case_observations(item.id, 190))
-        for change in ({"fullscreen": False}, {"scene_field": 0}, {"workload": "wrong"}):
-            with self.subTest(change=change), self.assertRaisesRegex(ValueError, "fullscreen workload and scene"):
-                observations.validate(item, raw | change)
+        for change in ({"window_mode": "fullscreen"}, {"scene_field": 0}, {"workload": "wrong"}):
+            with self.subTest(change=change), self.assertRaisesRegex(ValueError, "window mode, workload and scene"):
+                observations.validate(item, raw | change, launch_mode=launch_mode)
+        historic = {key: value for key, value in raw.items() if key != "window_mode"} | {"fullscreen": True}
+        self.assertEqual(observations.validate(item, historic, launch_mode="native-fullscreen")[0]["fps"], 100.0)
+        with self.assertRaisesRegex(ValueError, "window mode"):
+            observations.validate(item, historic, launch_mode=launch_mode)
 
     def test_engine_write_uses_the_entire_disk_and_matches_recordings(self):
         item = case("FL-FPS-05")
@@ -131,7 +136,8 @@ class FloppyFpsTests(unittest.TestCase):
               patch.object(execution, "build_settings", return_value={"profile": "release"}),
               patch.object(suite, "wasm_build_settings", return_value={"target": "wasm32"}),
               patch.object(peak, "game_desktop"),
-              patch.object(peak, "browser_preflight", side_effect=lambda _, **settings: settings),
+              patch.object(peak, "browser_preflight",
+                           side_effect=lambda _, *, headless, **__: {"headless": headless}),
               patch.object(peak.floppy_native_engine, "build_example",
                            return_value=native_build_artifact(native_engine)) as build_engine,
               patch.object(execution, "build_game", return_value=native_build_artifact(native_game)) as build_game,
@@ -166,7 +172,7 @@ class FloppyFpsTests(unittest.TestCase):
                     self.assertEqual(setup.inputs["sampling"]["speed"], 4.0)
                 if platform == "browser":
                     self.assertEqual(setup.artifact, dist)
-                    expected = {"headless": group == "engine", "fullscreen": group == "game"}
+                    expected = {"headless": group == "engine"}
                     if group == "game":
                         expected.update(viewport=execution.FLOPPY_VIEWPORT,
                                         device_scale_factor=execution.FLOPPY_DEVICE_SCALE)
@@ -177,8 +183,8 @@ class FloppyFpsTests(unittest.TestCase):
     def test_native_floppy_game_compares_library_peak_and_rejects_manual_reference(self):
         temporary = Path(self.enterContext(tempfile.TemporaryDirectory()))
         cases = {
-            case("FL-FPS-02"): (116.45838697967363, 117),
-            case("FL-FPS-06"): (117.78432512226861, 114),
+            case("FL-FPS-02"): (120.83119881525509, 121),
+            case("FL-FPS-06"): (119.77146406940916, 120),
         }
         records, digest = reference.load(peak.REFERENCE_PATHS[selection.FLOPPY_FPS])
         prepared = prepared_with(cases, temporary, references=records)
@@ -190,6 +196,7 @@ class FloppyFpsTests(unittest.TestCase):
             inputs["artifact"] = native_build_artifact(features=(execution.GAME_FEATURE,))[1]
             record = {**record, "inputs": reference.compatibility(inputs)}
             self.assertEqual(inputs["workload"]["boot_mode"], execution.NATIVE_LIBRARY_BOOT_MODE)
+            self.assertEqual(inputs["launch_mode"], execution.NATIVE_GAME_LAUNCH_MODE)
             self.assertEqual(record["fps"], approved_fps)
             self.assertEqual(record["tolerance"], 0.05)
             adf = temporary / f"{item.id}.adf"

@@ -5,9 +5,10 @@ Each platform runs the same five engine workloads and two Game workloads.
 
 - Each case starts with a fresh copy of its disk image. The test programs
   are built to run from address `$1000` in Amiga Chip RAM.
-- The engine cases run without a window or playback cap. Game uses 4× speed
-  and caps PAL playback at about 200 FPS. A Game sample at 190 FPS or higher
-  fails because the cap can hide differences in emulation speed.
+- The engine cases run without a window or playback cap. Game starts in an
+  ordinary window without taking focus, uses 4× speed and caps PAL
+  playback at about 200 FPS. A Game sample at 190 FPS or higher fails because
+  the cap can hide differences in emulation speed.
 - The read and write workloads show a fixed 16-color title screen with a
   spaceship and stars. The display stays active during transfers. The
   verifier waits for the title screen and the first successful transfer.
@@ -30,11 +31,12 @@ Each platform runs the same five engine workloads and two Game workloads.
   record. The write case requires the full committed image. The read case
   requires the packaged image to match the original byte for byte and the
   changed disk record to be absent.
-- A case passes if it meets its workload checks and its measured FPS is within
-  ±5% of its compatible reference. The verifier reports `unverified` when no
-  compatible reference is available. The command succeeds when every selected
-  case passes. The references for `FL-FPS-02` and `FL-FPS-06` record native
-  Library boot. The browser Game references record package boot.
+- A reference check passes if the case meets its workload checks and its
+  measured FPS is within ±5% of a compatible reference. The check command
+  succeeds when every selected case passes. The approved Game references
+  record windowed runs booted from the native Library or a browser package.
+  A launch mismatch with the approved reference yields an `unverified`
+  comparison.
   [Approved peak references](../../../benchmarks/floppy_fps_reference.json)
 
 For case selection, browser and ROM requirements, and fixture builds,

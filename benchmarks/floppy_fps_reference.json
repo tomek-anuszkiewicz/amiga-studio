@@ -75,13 +75,13 @@
     },
     "FL-FPS-02": {
       "approved": true,
-      "approval": "On 2026-12-17, the engineer approved the peak FPS from the ordinary build calibration.",
+      "approval": "On 2026-12-18, the engineer approved the measured peak for the windowed Game launch.",
       "unit": "fields/s",
-      "fps": 116.45838697967363,
+      "fps": 120.83119881525509,
       "tolerance": 0.05,
       "inputs": {
         "platform": "native",
-        "launch_mode": "native-fullscreen",
+        "launch_mode": "native-windowed",
         "build": {
           "profile": "release",
           "compiler": "rustc 1.100.1 (20ddd0171 2026-11-25)\nbinary: rustc\ncommit-hash: 20ddd01716a87c0fcf06ae4752d85a4abc15bcdf\ncommit-date: 2026-11-25\nrelease: 1.100.1\nLLVM version: 23.1.5",
@@ -148,10 +148,10 @@
       "evidence": [
         {
           "case_id": "FL-FPS-02",
-          "report": ".agent/tmp/release-build-modes/calibration-evidence/performance.json",
-          "sha256": "c134887eb69d1da1fb9ea3b4d40d6fc339a5385d1b6c2730a26f95c46af3f8c9",
+          "report": ".agent/tmp/fps/run-9r1cw6u8/fps.json",
+          "sha256": "d70d8437d14aa7e06c4c120d1d0d48e8ffe21ac9a2d628d3560b3d90f9f0194b",
           "profile_sha256": null,
-          "artifact_sha256": "9675e6bc332793e413586c4998d46da1ddfe57910745e538108779eef5e2d869"
+          "artifact_sha256": "3fa1f0dc0ca2fc7dfdf4bea14cd483b5f8dd65083cf69e082e084af33ab5f5a7"
         }
       ]
     },
@@ -235,13 +235,13 @@
     },
     "FL-FPS-04": {
       "approved": true,
-      "approval": "On 2026-12-17, the engineer approved the peak FPS from the ordinary build calibration.",
+      "approval": "On 2026-12-18, the engineer approved the measured peak for the windowed Game launch.",
       "unit": "fields/s",
-      "fps": 103.76963141825148,
+      "fps": 95.61848225579936,
       "tolerance": 0.05,
       "inputs": {
         "platform": "browser",
-        "launch_mode": "foreground-persistent-fullscreen",
+        "launch_mode": "background-windowed-webgl",
         "build": {
           "profile": "release",
           "compiler": "rustc 1.102.0-nightly (d25cb0721 2026-12-06)\nbinary: rustc\ncommit-hash: d25cb07212941b71917f49611ea55e2472ac2f40\ncommit-date: 2026-12-06\nrelease: 1.102.0-nightly\nLLVM version: 23.1.7",
@@ -287,7 +287,9 @@
             1600,
             1000
           ],
-          "normal_background_throttling": true,
+          "background_timer_throttling": "default",
+          "renderer_backgrounding": "default",
+          "occluded_window_backgrounding": "disabled",
           "viewport": {
             "width": 1280,
             "height": 800
@@ -316,15 +318,15 @@
       "evidence": [
         {
           "case_id": "FL-FPS-04",
-          "report": ".agent/tmp/release-build-modes/calibration-evidence/performance.json",
-          "sha256": "c134887eb69d1da1fb9ea3b4d40d6fc339a5385d1b6c2730a26f95c46af3f8c9",
+          "report": ".agent/tmp/fps/run-9r1cw6u8/fps.json",
+          "sha256": "d70d8437d14aa7e06c4c120d1d0d48e8ffe21ac9a2d628d3560b3d90f9f0194b",
           "profile_sha256": null,
           "artifact_sha256": {
-            ".amiga-web-build": "5f632b4694bb1dc02d279a9cc3569bfed23d7d2d5a7b7e1a60fdb54c1dbce696",
+            ".amiga-web-build": "4439e68a010f4c06fd7924f8caea9e240d3a8054739ef75dd7b86ddbf11e5ee5",
             ".trunk-lock": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
             "index.html": "4af80276993707bd812350f565f65c65190a74c0e8c24a8e61efd52d65a79770",
-            "index.js": "337b491d1721a279da9bdbef131ca6435ec7809d1576c40f8522b71017366918",
-            "index.wasm": "cd2dc5717b5c65b3d285037f6f38c593bab70c34825fb0a3e8f547951c98bbf8",
+            "index.js": "05af9a4c1369adaff8ce5ff4a8173ba1f327998fd8f64370c33e2fd067e2115b",
+            "index.wasm": "9c9889f9056c67decfca71c05f940c74ac1ea31e27204805cf825b3ca8bda978",
             "machine_worker.js": "8050cdc89e8364cb10ac8bb84b0409e33e2cc310726675bf3d930440ae25d593",
             "main.js": "63abf02710c5566589d209360c6fc8387af0628c73301f84e698bde6c6881482",
             "snippets/exchange-1c20f135ccc0e46a/host_bridge.js": "d9f0ad41ecab9ea00af4c90d236abfd66fff34a8eaa0f397ea1eff2057f70750",
@@ -405,13 +407,13 @@
     },
     "FL-FPS-06": {
       "approved": true,
-      "approval": "On 2026-12-17, the engineer approved the peak FPS from the ordinary build calibration.",
+      "approval": "On 2026-12-18, the engineer approved the measured peak for the windowed Game launch.",
       "unit": "fields/s",
-      "fps": 117.78432512226861,
+      "fps": 119.77146406940916,
       "tolerance": 0.05,
       "inputs": {
         "platform": "native",
-        "launch_mode": "native-fullscreen",
+        "launch_mode": "native-windowed",
         "build": {
           "profile": "release",
           "compiler": "rustc 1.100.1 (20ddd0171 2026-11-25)\nbinary: rustc\ncommit-hash: 20ddd01716a87c0fcf06ae4752d85a4abc15bcdf\ncommit-date: 2026-11-25\nrelease: 1.100.1\nLLVM version: 23.1.5",
@@ -478,10 +480,10 @@
       "evidence": [
         {
           "case_id": "FL-FPS-06",
-          "report": ".agent/tmp/release-build-modes/calibration-evidence/performance.json",
-          "sha256": "c134887eb69d1da1fb9ea3b4d40d6fc339a5385d1b6c2730a26f95c46af3f8c9",
+          "report": ".agent/tmp/fps/run-9r1cw6u8/fps.json",
+          "sha256": "d70d8437d14aa7e06c4c120d1d0d48e8ffe21ac9a2d628d3560b3d90f9f0194b",
           "profile_sha256": null,
-          "artifact_sha256": "9675e6bc332793e413586c4998d46da1ddfe57910745e538108779eef5e2d869"
+          "artifact_sha256": "3fa1f0dc0ca2fc7dfdf4bea14cd483b5f8dd65083cf69e082e084af33ab5f5a7"
         }
       ]
     },
@@ -565,13 +567,13 @@
     },
     "FL-FPS-08": {
       "approved": true,
-      "approval": "On 2026-12-17, the engineer approved the peak FPS from the ordinary build calibration.",
+      "approval": "On 2026-12-18, the engineer approved the measured peak for the windowed Game launch.",
       "unit": "fields/s",
-      "fps": 106.27784206318069,
+      "fps": 100.81902984143463,
       "tolerance": 0.05,
       "inputs": {
         "platform": "browser",
-        "launch_mode": "foreground-persistent-fullscreen",
+        "launch_mode": "background-windowed-webgl",
         "build": {
           "profile": "release",
           "compiler": "rustc 1.102.0-nightly (d25cb0721 2026-12-06)\nbinary: rustc\ncommit-hash: d25cb07212941b71917f49611ea55e2472ac2f40\ncommit-date: 2026-12-06\nrelease: 1.102.0-nightly\nLLVM version: 23.1.7",
@@ -617,7 +619,9 @@
             1600,
             1000
           ],
-          "normal_background_throttling": true,
+          "background_timer_throttling": "default",
+          "renderer_backgrounding": "default",
+          "occluded_window_backgrounding": "disabled",
           "viewport": {
             "width": 1280,
             "height": 800
@@ -646,15 +650,15 @@
       "evidence": [
         {
           "case_id": "FL-FPS-08",
-          "report": ".agent/tmp/release-build-modes/calibration-evidence/performance.json",
-          "sha256": "c134887eb69d1da1fb9ea3b4d40d6fc339a5385d1b6c2730a26f95c46af3f8c9",
+          "report": ".agent/tmp/fps/run-9r1cw6u8/fps.json",
+          "sha256": "d70d8437d14aa7e06c4c120d1d0d48e8ffe21ac9a2d628d3560b3d90f9f0194b",
           "profile_sha256": null,
           "artifact_sha256": {
-            ".amiga-web-build": "4662d114b210de3f60ebebfb0be754f018b5d143f470ecb31406e51a6d1ac53b",
+            ".amiga-web-build": "2ce4a519289d7112489204ea51b5a2a9b0c19711f8429174131023a14708216a",
             ".trunk-lock": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
             "index.html": "4af80276993707bd812350f565f65c65190a74c0e8c24a8e61efd52d65a79770",
-            "index.js": "337b491d1721a279da9bdbef131ca6435ec7809d1576c40f8522b71017366918",
-            "index.wasm": "987ebd5f6a3477282e60258209698d81f8cb477c4da84521d0c6c0a3ca6a0b70",
+            "index.js": "05af9a4c1369adaff8ce5ff4a8173ba1f327998fd8f64370c33e2fd067e2115b",
+            "index.wasm": "ebb4ded5e1b0571c6e6b52360b20fac60c42ed6fdd46063c8dc6371ea1d40df4",
             "machine_worker.js": "8050cdc89e8364cb10ac8bb84b0409e33e2cc310726675bf3d930440ae25d593",
             "main.js": "63abf02710c5566589d209360c6fc8387af0628c73301f84e698bde6c6881482",
             "snippets/exchange-1c20f135ccc0e46a/host_bridge.js": "d9f0ad41ecab9ea00af4c90d236abfd66fff34a8eaa0f397ea1eff2057f70750",

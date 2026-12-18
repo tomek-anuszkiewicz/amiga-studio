@@ -97,10 +97,7 @@ impl Run {
 
     pub(in super::super) fn check_startup_timeout(&self, now: Duration) -> Result<(), String> {
         if self.sample.is_none() && now.saturating_sub(self.launched_at) >= MEASUREMENT_TIMEOUT {
-            return Err(
-                "Timed out waiting for fullscreen Game, the floppy scene or its timed sample"
-                    .into(),
-            );
+            return Err("Timed out waiting for Game, the floppy scene or its timed sample".into());
         }
         Ok(())
     }
@@ -328,7 +325,7 @@ impl Run {
             "field_boundaries_ns": self.field_boundaries_ns,
             "renderer": renderer,
             "display": display,
-            "fullscreen": error.is_none(),
+            "window_mode": error.is_none().then_some("windowed"),
             "scene_field": self.scene_field,
             "write_flushed": self.workload == FloppyWorkload::Write && self.finished(),
         })

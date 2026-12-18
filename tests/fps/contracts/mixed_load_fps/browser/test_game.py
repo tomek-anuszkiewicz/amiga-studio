@@ -1,6 +1,5 @@
 """Exercise browser Game boot input routes and rendering checks."""
 
-import ctypes
 import json
 import os
 import sys
@@ -74,79 +73,37 @@ class MixedLoadFpsTests(unittest.TestCase):
     def test_browser_game_checks_webgl_without_querying_adapter_or_refresh_rate(self):
         sample = game_run()
         sample["renderer"] = "Glow WebGL"
-        browser, page = Mock(), Mock()
-        browser.new_page.return_value = page
-        page.evaluate.side_effect = [False, False, json.dumps(sample), 1]
+        page = Mock()
+        page.evaluate.side_effect = [False, json.dumps(sample), 1]
 
         def load(url, **_):
             handlers = dict(call.args for call in page.on.call_args_list)
             handlers["worker"](Mock(url=url + "machine_worker.js"))
 
         page.goto.side_effect = load
-        with patch.object(sys, "platform", "linux"):
-            report = game.browser_game("http://localhost/", browser, "mx-fps-04")
+        report = game.browser_game("http://localhost/", page, "mx-fps-04")
         self.assertEqual(report, {**sample, "browser_device_scale_factor": 1})
-        browser.new_page.assert_called_once_with(no_viewport=True)
         page.route.assert_not_called()
-        page.bring_to_front.assert_called_once_with()
+        page.bring_to_front.assert_not_called()
         page.wait_for_function.assert_called_once()
         wait = page.wait_for_function.call_args.args[0]
-        self.assertIn("window.amigaGameFpsLostFocus", wait)
+        self.assertNotIn("window.amigaGameFpsLostFocus", wait)
         self.assertIn("window.amigaGameFpsInput", wait)
         scripts = [call.args[0] for call in page.add_init_script.call_args_list]
         self.assertIn('window.amigaGameFpsGame = "mx-fps-04"', scripts[0])
         self.assertIn("window.amigaGameFpsPeak = true", scripts[1])
-        self.assertIn("document.hidden", scripts[2])
+        self.assertEqual(len(scripts), 2)
+        self.assertIn("event.isTrusted && window.amigaGameFpsArmed", scripts[1])
         renderer_script = page.evaluate.call_args.args[0]
         self.assertIn("getContext('webgl2')", renderer_script)
         self.assertIn("if (!gl) throw", renderer_script)
         self.assertNotIn("getExtension", renderer_script)
         self.assertNotIn("getParameter", renderer_script)
         self.assertNotIn("requestAnimationFrame", renderer_script)
-        page.close.assert_called_once_with()
 
-    def test_windows_game_rejects_foreground_loss_even_after_focus_returns(self):
-        browser, page, user32 = Mock(), Mock(), Mock()
-        browser.new_page.return_value = page
-        connection = browser.new_browser_cdp_session.return_value
-        connection.send.return_value = {"processInfo": [{"type": "renderer", "id": 9},
-                                                        {"type": "browser", "id": 15}]}
-        user32.GetForegroundWindow.return_value = 41
-        user32.SetWinEventHook.return_value = 6
-        user32.PeekMessageW.return_value = False
-        page_result = False
-
-        def pump(*_):
-            if page_result:
-                callback = user32.SetWinEventHook.call_args.args[3]
-                callback(6, 3, 83, 0, 0, 0, 100)
-                callback(6, 3, 41, 0, 0, 0, 101)
-            return False
-
-        def finish_wait(*_, **__):
-            nonlocal page_result
-            page_result = True
-
-        def load(url, **_):
-            handlers = dict(call.args for call in page.on.call_args_list)
-            handlers["worker"](Mock(url=url + "machine_worker.js"))
-
-        page.goto.side_effect = load
-        page.wait_for_function.side_effect = finish_wait
-        page.evaluate.side_effect = [False, False, json.dumps(game_run()), 1]
-        user32.PeekMessageW.side_effect = pump
-        with (
-            patch.object(sys, "platform", "win32"),
-            patch.object(execution, "windows_game_window", return_value=41) as find_window,
-            patch.object(execution, "request_windows_game_focus") as request_focus,
-            patch.object(ctypes, "windll", Mock(user32=user32), create=True),
-            patch.object(ctypes, "WINFUNCTYPE", return_value=lambda callback: callback, create=True),
-            self.assertRaisesRegex(RuntimeError, "lost Windows foreground focus"),
-        ):
-            game.browser_game("http://localhost/", browser, "mx-fps-04")
-        connection.send.assert_called_once_with("SystemInfo.getProcessInfo")
-        connection.detach.assert_called_once_with()
-        find_window.assert_called_once_with(15)
-        request_focus.assert_called_once_with(41)
-        user32.UnhookWinEvent.assert_called_once_with(6)
-        page.close.assert_called_once_with()
+    def test_browser_game_rejects_delivered_input(self):
+        page = Mock()
+        page.evaluate.return_value = True
+        with self.assertRaisesRegex(RuntimeError, "received input"):
+            game.browser_game("http://localhost/", page, "mx-fps-04")
+        page.evaluate.assert_called_once_with("Boolean(window.amigaGameFpsInput)")

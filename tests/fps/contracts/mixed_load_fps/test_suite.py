@@ -145,7 +145,7 @@ class MixedLoadFpsTests(unittest.TestCase):
             with self.subTest(change=change), self.assertRaises(ValueError):
                 observations.validate(item, raw | change)
 
-    def test_browser_fullscreen_preflight_only_blocks_cases_that_require_it(self):
+    def test_browser_floppy_preflight_only_blocks_cases_using_the_fixed_window_geometry(self):
         root = Path(self.enterContext(tempfile.TemporaryDirectory()))
         dist = root / "dist"
         dist.mkdir()
@@ -155,9 +155,9 @@ class MixedLoadFpsTests(unittest.TestCase):
             case, ("MX-FPS-04", "FL-FPS-04", "FL-FPS-08", "FL-FPS-03"),
         )
 
-        def preflight(_, *, headless, fullscreen):
-            if fullscreen:
-                raise RuntimeError("Fullscreen unavailable")
+        def preflight(_, *, headless, directory, floppy):
+            if floppy:
+                raise RuntimeError("Floppy launch geometry unavailable")
             return {"headless": headless, "version": "fixture-browser"}
 
         with (patch.object(peak, "source_identity", return_value=SOURCE),
@@ -172,11 +172,14 @@ class MixedLoadFpsTests(unittest.TestCase):
                                     calibration=True)
         desktop.assert_called_once()
         self.assertEqual([call.kwargs for call in browser.call_args_list], [
-            {"headless": False, "fullscreen": False}, {"headless": False, "fullscreen": True},
-            {"headless": True, "fullscreen": False},
+            {"headless": False, "directory": root / "run", "floppy": False},
+            {"headless": False, "directory": root / "run", "floppy": True},
+            {"headless": True, "directory": root / "run", "floppy": False},
         ])
         self.assertEqual(set(prepared.setups), {mixed_game_case, floppy_engine})
-        self.assertEqual(prepared.setup_errors, {floppy_read: "Fullscreen unavailable", floppy_write: "Fullscreen unavailable"})
+        self.assertEqual(prepared.setup_errors, {
+            floppy_read: "Floppy launch geometry unavailable", floppy_write: "Floppy launch geometry unavailable",
+        })
 
     def test_mixed_game_requires_compatible_renderer_and_display(self):
         work = case("MX-FPS-02")

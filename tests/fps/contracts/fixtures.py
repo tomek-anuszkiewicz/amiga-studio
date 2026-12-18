@@ -88,7 +88,7 @@ def trace(rate=100, seconds=24, start=80):
 def floppy_game_write(pristine):
     points = trace()
     return {
-        "workload": "write", "fullscreen": True, "scene_field": 24, "write_flushed": True,
+        "workload": "write", "window_mode": "windowed", "scene_field": 24, "write_flushed": True,
         "renderer": "Glow WebGL", "display": {"pixels_per_point": 1.0, "screen_scale": "Fit"},
         "field_boundaries_ns": points,
         "reopened_adf": {

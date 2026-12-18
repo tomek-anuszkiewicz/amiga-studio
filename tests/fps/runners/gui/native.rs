@@ -42,30 +42,33 @@ impl NativeStartup {
             },
             _ => return Err("Game FPS requires ROM, ADF and result paths"),
         };
-        if startup.floppy.is_some() {
-            options.viewport = options.viewport.with_fullscreen(true);
-        }
+        options.viewport = options.viewport.with_fullscreen(false).with_active(false);
         options.persist_window = false;
         options.persistence_path = Some(startup.result_path.with_extension("ron"));
         Ok((options, Some(startup)))
     }
 
-    pub fn attach(self, app: &mut EmulatorApp, cc: &eframe::CreationContext<'_>) {
+    pub fn attach(
+        self,
+        app: &mut EmulatorApp,
+        cc: &eframe::CreationContext<'_>,
+    ) -> Result<(), &'static str> {
+        #[cfg(windows)]
+        cc.winit_window()
+            .ok_or("Missing the native Game FPS window")?
+            // Eframe shows the viewport after its first paint.
+            .set_window_level(winit::window::WindowLevel::AlwaysOnBottom);
         let renderer = cc.wgpu_render_state.as_ref().map_or_else(
             || "Unknown native renderer".into(),
             |state| format!("Wgpu {:?}", state.adapter.get_info().backend),
         );
         let media = Media::prepare(app, &self.result_path, &self.rom, &self.adf);
-        if media.is_ok() {
-            eprintln!(
-                "Waiting for the Game window to gain focus before starting the benchmark session."
-            );
-        }
         let mut run = GameFps::new(media.map(Some), renderer, self.result_path);
         run.peak = self.peak;
         run.floppy = self
             .floppy
             .map(|workload| floppy_window::Run::new(workload, run.clock.elapsed(), self.peak));
-        run.attach(app, &cc.egui_ctx);
+        run.attach(app);
+        Ok(())
     }
 }

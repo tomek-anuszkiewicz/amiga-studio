@@ -6,9 +6,10 @@ pub(crate) mod browser;
 mod floppy {
     pub(super) mod window;
 }
-mod focus;
 #[cfg(not(target_arch = "wasm32"))]
 mod native;
+#[cfg(not(target_arch = "wasm32"))]
+mod native_input;
 #[cfg(not(target_arch = "wasm32"))]
 mod native_library;
 #[cfg(not(target_arch = "wasm32"))]
@@ -25,7 +26,7 @@ mod test_native_interruption;
 use floppy::window as floppy_window;
 pub use floppy_window::stopped_floppy_flushed;
 #[cfg(not(target_arch = "wasm32"))]
-pub(crate) use focus::native::observe_native_event;
+pub(crate) use native_input::observe_native_event;
 
 use crate::player::PlayerScreen;
 use crate::runtime::HostEffect;
@@ -36,13 +37,9 @@ use exchange::commands::{HostCommand, HostObservation, HostReply, HostStatus, Ho
 #[cfg(target_arch = "wasm32")]
 use exchange::fps::validate_writable_df0;
 use exchange::fps::{validate_floppy_playback, FpsCommand, FpsObservation, FpsValue, PeakWorkload};
-#[cfg(not(target_arch = "wasm32"))]
-use focus::native as native_focus;
 use mixed_load_fps::window::{Boot, Progress, Sample, Sampler};
 #[cfg(not(target_arch = "wasm32"))]
 use native_library::Media;
-#[cfg(not(target_arch = "wasm32"))]
-use progress::StartupFocus;
 use progress::{
     validate_running, validate_session, validate_speed, Display, SpeedChange, BOOT_SPEED,
     DOUBLE_SPEED, MEASUREMENT_SPEED,
@@ -52,7 +49,7 @@ use std::time::Duration;
 #[derive(Debug)]
 enum Stage {
     #[cfg(not(target_arch = "wasm32"))]
-    WaitingForFocus,
+    Starting,
     #[cfg(not(target_arch = "wasm32"))]
     Launching(u64),
     #[cfg(target_arch = "wasm32")]
@@ -60,8 +57,6 @@ enum Stage {
         previous: Option<u64>,
         input: browser::RunInput,
     },
-    #[cfg(target_arch = "wasm32")]
-    BrowserWaitingForFocus,
     Boot(Boot),
     SettingSpeed(SpeedChange),
     Sampling(Sampler),
@@ -76,21 +71,11 @@ enum Stage {
 }
 
 impl Stage {
-    fn waiting_for_foreground(&self) -> bool {
-        match self {
-            #[cfg(not(target_arch = "wasm32"))]
-            Self::WaitingForFocus => true,
-            #[cfg(target_arch = "wasm32")]
-            Self::BrowserPackage { .. } | Self::BrowserWaitingForFocus => true,
-            _ => false,
-        }
-    }
-
     #[cfg(not(target_arch = "wasm32"))]
-    fn observed_phase(&self) -> Option<native_focus::Phase> {
+    fn observed_phase(&self) -> Option<native_input::Phase> {
         match self {
             Self::Launching(_) | Self::Boot(_) | Self::SettingSpeed(_) => {
-                Some(native_focus::Phase::GuestStartup)
+                Some(native_input::Phase::GuestStartup)
             }
             Self::Sampling(sampler) => Some(sampler.phase()),
             _ => None,
@@ -103,17 +88,13 @@ pub(crate) struct GameFps {
     #[cfg(not(target_arch = "wasm32"))]
     result_path: std::path::PathBuf,
     #[cfg(target_arch = "wasm32")]
-    browser_focus: browser::Focus,
-    #[cfg(target_arch = "wasm32")]
     browser_boot: Option<browser::PackageBoot>,
     #[cfg(target_arch = "wasm32")]
     autosave_during_timing: bool,
     #[cfg(target_arch = "wasm32")]
     autosave_committed: bool,
     #[cfg(not(target_arch = "wasm32"))]
-    startup_focus: StartupFocus,
-    #[cfg(not(target_arch = "wasm32"))]
-    interruption: Option<native_focus::Interruption>,
+    interruption: Option<native_input::Interruption>,
     #[cfg(not(target_arch = "wasm32"))]
     clock: std::time::Instant,
     renderer: String,
@@ -138,7 +119,6 @@ impl GameFps {
         #[cfg(not(target_arch = "wasm32"))] media: Result<Option<Media>, String>,
         renderer: String,
         #[cfg(not(target_arch = "wasm32"))] result_path: std::path::PathBuf,
-        #[cfg(target_arch = "wasm32")] browser_focus: browser::Focus,
     ) -> Self {
         #[cfg(not(target_arch = "wasm32"))]
         let (media, error) = match media {
@@ -149,22 +129,18 @@ impl GameFps {
             #[cfg(not(target_arch = "wasm32"))]
             result_path,
             #[cfg(target_arch = "wasm32")]
-            browser_focus,
-            #[cfg(target_arch = "wasm32")]
             browser_boot: None,
             #[cfg(target_arch = "wasm32")]
             autosave_during_timing: false,
             #[cfg(target_arch = "wasm32")]
             autosave_committed: false,
             #[cfg(not(target_arch = "wasm32"))]
-            startup_focus: StartupFocus::default(),
-            #[cfg(not(target_arch = "wasm32"))]
             interruption: None,
             #[cfg(not(target_arch = "wasm32"))]
             clock: std::time::Instant::now(),
             renderer,
             #[cfg(not(target_arch = "wasm32"))]
-            stage: Stage::WaitingForFocus,
+            stage: Stage::Starting,
             #[cfg(target_arch = "wasm32")]
             stage: Stage::Finished,
             floppy: None,
@@ -186,13 +162,7 @@ impl GameFps {
         }
     }
 
-    fn attach(
-        self,
-        app: &mut EmulatorApp,
-        #[cfg(not(target_arch = "wasm32"))] ctx: &egui::Context,
-    ) {
-        #[cfg(not(target_arch = "wasm32"))]
-        focus::watch_focus(ctx);
+    fn attach(self, app: &mut EmulatorApp) {
         app.game_fps = Some(Box::new(self));
     }
 
@@ -229,7 +199,7 @@ impl GameFps {
                 .as_ref()
                 .is_some_and(floppy_window::Run::sampling)
         {
-            let result = validate_session(self.generation, status.generation, true)
+            let result = validate_session(self.generation, status.generation)
                 .and_then(|()| validate_floppy_playback(status));
             if let Err(error) = result {
                 self.error.get_or_insert(error);
@@ -237,7 +207,7 @@ impl GameFps {
         }
         if matches!(self.stage, Stage::Sampling(_)) {
             // A command can change speed or pause before the latest status is read.
-            let result = validate_session(self.generation, status.generation, true)
+            let result = validate_session(self.generation, status.generation)
                 .and_then(|()| validate_running(status))
                 .and_then(|()| validate_speed(status.speed, MEASUREMENT_SPEED));
             if let Err(error) = result {
@@ -254,7 +224,7 @@ impl GameFps {
 
     fn record_reply(&mut self, reply: HostReply) -> Result<(), String> {
         let status = reply.status;
-        validate_session(self.generation, status.generation, true)?;
+        validate_session(self.generation, status.generation)?;
         if !self.reply_pending {
             return Err("Unexpected Game FPS command reply".into());
         }
@@ -314,7 +284,7 @@ impl GameFps {
                     #[cfg(not(target_arch = "wasm32"))]
                     if self
                         .interruption
-                        .is_some_and(|event| matches!(event.stage, native_focus::Phase::Timing))
+                        .is_some_and(|event| matches!(event.stage, native_input::Phase::Timing))
                     {
                         Progress::validate_final(self.boot, self.after)?;
                     }
@@ -342,11 +312,6 @@ impl GameFps {
         if app.host.error.is_some() || status.shutdown || status.halted {
             return Err("Machine owner stopped unexpectedly".into());
         }
-        #[cfg(not(target_arch = "wasm32"))]
-        let fullscreen =
-            self.floppy.is_none() || ctx.input(|input| input.viewport().fullscreen == Some(true));
-        #[cfg(target_arch = "wasm32")]
-        let fullscreen = self.browser_focus.fullscreen();
         #[cfg(target_arch = "wasm32")]
         {
             let timing = match self.stage {
@@ -357,23 +322,13 @@ impl GameFps {
             self.autosave_during_timing |= timing && app.player.package_autosave_pending();
             self.autosave_committed |= app.player.browser.rows.iter().any(|row| row.slot == "auto");
         }
-        let waiting_for_foreground = self.stage.waiting_for_foreground();
-        #[cfg(not(target_arch = "wasm32"))]
-        let native_mixed_load = self.floppy.is_none();
+        validate_session(self.generation, status.generation)?;
         if let Some(run) = &self.floppy {
-            #[cfg(target_arch = "wasm32")]
-            if self.browser_focus.exited_fullscreen() {
-                return Err("The floppy Game surface left fullscreen".into());
-            }
-            if !waiting_for_foreground && !fullscreen {
-                return Err("The floppy Game window left fullscreen".into());
-            }
             run.check_startup_timeout(elapsed)?;
         }
         #[cfg(not(target_arch = "wasm32"))]
-        if self.peak && self.floppy.is_some() && !waiting_for_foreground {
-            if let Some(interruption) =
-                native_focus::native_interruption(ctx, native_focus::Phase::Timing)
+        if self.peak && self.floppy.is_some() {
+            if let Some(interruption) = native_input::interruption(ctx, native_input::Phase::Timing)
             {
                 return Err(format!(
                     "Floppy Game interrupted by {:?}",
@@ -381,49 +336,20 @@ impl GameFps {
                 ));
             }
         }
-        let focused = focus::focused(ctx);
         #[cfg(not(target_arch = "wasm32"))]
-        let ready_to_launch = if matches!(self.stage, Stage::WaitingForFocus) {
-            if !focused {
-                // Clear the loss reported by this pass so focus can settle again.
-                focus::watch_focus(ctx);
-            }
-            self.startup_focus.observe(focused && fullscreen, elapsed)
-        } else {
-            validate_session(
-                self.generation,
-                status.generation,
-                waiting_for_foreground || focused || native_mixed_load,
-            )?;
-            false
-        };
-        #[cfg(target_arch = "wasm32")]
-        validate_session(
-            self.generation,
-            status.generation,
-            waiting_for_foreground || focused,
-        )?;
-
-        #[cfg(not(target_arch = "wasm32"))]
-        if native_mixed_load && self.interruption.is_none() {
-            if matches!(self.stage, Stage::WaitingForFocus) {
-                self.interruption = native_focus::Interruption::initial_focus_timeout(elapsed);
-                if self.interrupted() {
-                    self.finish(ctx, None);
-                    return Ok(());
-                }
-            } else if let Some(phase) = self.stage.observed_phase() {
-                self.interruption = native_focus::native_interruption(ctx, phase);
+        if self.floppy.is_none() && self.interruption.is_none() {
+            if let Some(phase) = self.stage.observed_phase() {
+                self.interruption = native_input::interruption(ctx, phase);
             }
         }
         let interrupted = self.interrupted();
         match &mut self.stage {
             #[cfg(not(target_arch = "wasm32"))]
-            Stage::WaitingForFocus if ready_to_launch => {
-                if native_mixed_load || self.peak {
-                    native_focus::watch_native_input(ctx);
+            Stage::Starting if app.host.has_owner_status() && !app.player.busy => {
+                if self.floppy.is_none() || self.peak {
+                    native_input::watch(ctx);
                 }
-                eprintln!("The Game window gained focus. Starting the benchmark session.");
+                eprintln!("Starting the Game benchmark session.");
                 self.media
                     .as_ref()
                     .ok_or("Missing Game FPS media")?
@@ -464,24 +390,14 @@ impl GameFps {
                     let mut run = floppy_window::Run::new(workload, elapsed, self.peak);
                     run.set_disk(&boot.disk_id);
                     self.floppy = Some(run);
-                    browser::publish("amigaFloppyGameReady", wasm_bindgen::JsValue::TRUE);
                 }
                 self.generation = Some(status.generation);
                 self.browser_boot = Some(boot);
-                self.stage = Stage::BrowserWaitingForFocus;
-            }
-            #[cfg(target_arch = "wasm32")]
-            Stage::BrowserWaitingForFocus => {
-                check_running_game(app)?;
-                validate_speed(status.speed, BOOT_SPEED)?;
-                if focused && (self.floppy.is_none() || fullscreen) {
-                    focus::watch_focus(ctx);
-                    browser::publish("amigaGameFpsArmed", wasm_bindgen::JsValue::TRUE);
-                    if self.floppy.is_some() {
-                        self.request_speed(app, BOOT_SPEED, DOUBLE_SPEED);
-                    } else {
-                        self.stage = Stage::Boot(Boot::default());
-                    }
+                browser::publish("amigaGameFpsArmed", wasm_bindgen::JsValue::TRUE);
+                if self.floppy.is_some() {
+                    self.request_speed(app, BOOT_SPEED, DOUBLE_SPEED);
+                } else {
+                    self.stage = Stage::Boot(Boot::default());
                 }
             }
             Stage::Boot(_) => {
@@ -507,6 +423,7 @@ impl GameFps {
                         self.display =
                             Some(Display::current(ctx, app.game_appearance.screen_scale));
                         if self.floppy.is_some() {
+                            check_windowed(ctx)?;
                             self.stage = Stage::Floppy;
                             ctx.request_repaint();
                             return Ok(());
@@ -551,7 +468,7 @@ impl GameFps {
                 }
                 if self.sample.is_some() && !interrupted {
                     #[cfg(not(target_arch = "wasm32"))]
-                    native_focus::stop_watching_native_input(ctx);
+                    native_input::stop_watching(ctx);
                     app.host.queue(HostCommand::Pause);
                     self.stage = Stage::Pausing { early_boot: None };
                     #[cfg(not(target_arch = "wasm32"))]
@@ -570,6 +487,7 @@ impl GameFps {
                 if let Some(command) = run.advance(app, self.reply_pending, elapsed)? {
                     self.request_reply(app, command);
                 } else if run.finished() {
+                    check_windowed(ctx)?;
                     self.finish(ctx, None);
                 }
             }
@@ -599,13 +517,13 @@ impl GameFps {
                 _ => None,
             };
             if let Some(early_boot) = early_boot {
-                native_focus::stop_watching_native_input(ctx);
+                native_input::stop_watching(ctx);
                 app.host.queue(HostCommand::Pause);
                 self.stage = Stage::Pausing { early_boot };
             }
         }
         if !matches!(self.stage, Stage::Sampling(_) | Stage::Finished) {
-            // Setup and final observation can wait for focus or queued commands.
+            // Setup and final observation can wait for queued commands.
             ctx.request_repaint_after(Duration::from_millis(20));
         }
         Ok(())
@@ -621,9 +539,8 @@ impl GameFps {
         self.reply_pending = true;
     }
 
-    fn finish(&mut self, ctx: &egui::Context, error: Option<String>) {
+    fn finish(&mut self, _ctx: &egui::Context, error: Option<String>) {
         self.stage = Stage::Finished;
-        focus::stop_watching_focus(ctx);
         let report = serde_json::json!({
             "error": error,
             "generation": self.generation.unwrap_or_default(),
@@ -637,7 +554,7 @@ impl GameFps {
         });
         #[cfg(not(target_arch = "wasm32"))]
         let report = {
-            native_focus::stop_watching_native_input(ctx);
+            native_input::stop_watching(_ctx);
             let mut report = report;
             if let Some(interruption) = self.interruption {
                 report["interruption"] = serde_json::json!(interruption);
@@ -662,7 +579,7 @@ impl GameFps {
             if let Err(error) = std::fs::write(&self.result_path, report.to_string()) {
                 eprintln!("Could not write Game FPS result: {error}");
             }
-            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+            _ctx.send_viewport_cmd(egui::ViewportCommand::Close);
         }
         #[cfg(target_arch = "wasm32")]
         {
@@ -681,6 +598,19 @@ impl GameFps {
             );
         }
     }
+}
+
+fn check_windowed(_ctx: &egui::Context) -> Result<(), String> {
+    #[cfg(not(target_arch = "wasm32"))]
+    let windowed = _ctx.input(|input| input.viewport().fullscreen == Some(false));
+    #[cfg(target_arch = "wasm32")]
+    let windowed = web_sys::window()
+        .and_then(|window| window.document())
+        .is_some_and(|document| document.fullscreen_element().is_none());
+    if !windowed {
+        return Err("The floppy Game surface was not windowed".into());
+    }
+    Ok(())
 }
 
 fn check_running_game(app: &EmulatorApp) -> Result<(), String> {

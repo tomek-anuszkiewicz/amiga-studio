@@ -10,7 +10,6 @@ import re
 import subprocess
 import sys
 import tempfile
-import time
 
 from kickstarts.kickstart_copy import KICKSTART_PATH, read_kickstart
 from tools.native_pgo import cargo_artifact, cargo_messages, prepare_native_build
@@ -31,6 +30,8 @@ BROWSER_DISK_STORAGE = "indexeddb"
 BROWSER_DF0_ID = "benchmark-df0"
 FLOPPY_VIEWPORT = {"width": 1280, "height": 800}
 FLOPPY_DEVICE_SCALE = 1
+NATIVE_GAME_LAUNCH_MODE = "native-windowed"
+BROWSER_GAME_LAUNCH_MODE = "background-windowed-webgl"
 LOCAL_OVERRIDES_REASON = "FPS reference comparison requires the standard release settings."
 
 
@@ -123,9 +124,15 @@ def build_settings(wasm=False):
 
 
 def chromium_settings(version, *, headless):
-    return {"engine": "Chromium", "version": version,
-            "playwright": importlib.metadata.version("playwright"), "headless": headless,
-            "window_size": [1600, 1000], "normal_background_throttling": True}
+    settings = {"engine": "Chromium", "version": version,
+                "playwright": importlib.metadata.version("playwright"), "headless": headless,
+                "window_size": [1600, 1000]}
+    if headless:
+        settings["normal_background_throttling"] = True
+    else:
+        settings.update(background_timer_throttling="default", renderer_backgrounding="default",
+                        occluded_window_backgrounding="disabled")
+    return settings
 
 
 def chromium_launch_options(chromium, executable, *, headless):
@@ -151,40 +158,6 @@ def positive_number(number):
     return type(number) in (int, float) and math.isfinite(number) and number > 0
 
 
-def windows_game_window(pid):
-    import ctypes
-    from ctypes import wintypes
-
-    user32 = ctypes.windll.user32
-    callback_type = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
-    user32.EnumWindows.argtypes = (callback_type, wintypes.LPARAM)
-    user32.GetWindowThreadProcessId.argtypes = (wintypes.HWND, ctypes.POINTER(wintypes.DWORD))
-    user32.IsWindowVisible.argtypes = (wintypes.HWND,)
-    windows = []
-
-    @callback_type
-    def visible_window(handle, _):
-        owner = wintypes.DWORD()
-        user32.GetWindowThreadProcessId(handle, ctypes.byref(owner))
-        if owner.value == pid and user32.IsWindowVisible(handle):
-            windows.append(handle)
-            return False
-        return True
-
-    user32.EnumWindows(visible_window, 0)
-    return next(iter(windows), None)
-
-
-def request_windows_game_focus(window):
-    import ctypes
-    from ctypes import wintypes
-
-    user32 = ctypes.windll.user32
-    user32.GetForegroundWindow.restype = wintypes.HWND
-    user32.SetForegroundWindow.argtypes = (wintypes.HWND,)
-    return user32.GetForegroundWindow() == window or bool(user32.SetForegroundWindow(window))
-
-
 def native_game(executable, directory, rom, *, adf, extra_env=None, environment=None):
     output = directory / "result.json"
     log = directory / "application.log"
@@ -199,18 +172,7 @@ def native_game(executable, directory, rom, *, adf, extra_env=None, environment=
         [executable], cwd=REPO_ROOT, env=env, stdout=stream, stderr=subprocess.STDOUT,
     ) as process:
         try:
-            deadline = time.monotonic() + SAMPLE_TIMEOUT
-            if sys.platform == "win32":
-                startup_deadline = time.monotonic() + 5
-                while process.poll() is None and time.monotonic() < startup_deadline:
-                    window = windows_game_window(process.pid)
-                    if window is not None:
-                        if not request_windows_game_focus(window):
-                            print("[INFO] Bring the Amiga Studio Game window to the foreground.",
-                                  flush=True)
-                        break
-                    time.sleep(0.05)
-            code = process.wait(timeout=max(0, deadline - time.monotonic()))
+            code = process.wait(timeout=SAMPLE_TIMEOUT)
         except subprocess.TimeoutExpired as error:
             process.kill()
             process.wait()

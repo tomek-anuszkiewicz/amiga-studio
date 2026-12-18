@@ -10,7 +10,7 @@ import unittest
 from unittest.mock import Mock, patch
 
 from contracts.fixtures import case, prepared_with
-from fps import execution, observations, peak
+from fps import execution, game_browser, observations, peak
 from fps.floppy_fps import suite
 from fps.floppy_fps.browser import engine, game
 
@@ -35,6 +35,7 @@ class FloppyFpsTests(unittest.TestCase):
                 "rom_sha256": hashlib.sha256(b"fixture ROM").hexdigest(),
             }
             prepared.setups[item] = peak.CaseSetup(root / "dist", adf, None, inputs)
+            page = Mock()
 
             for change, error in (
                 ({"package_boot": {**raw["package_boot"], "write_access": False}}, "expected package"),
@@ -46,13 +47,15 @@ class FloppyFpsTests(unittest.TestCase):
             ):
                 with (self.subTest(case=case_id, change=change), patch.dict(sys.modules, modules),
                       patch.object(prepared, "verify_inputs"),
-                      patch.object(game, "browser_floppy_game", return_value=(raw | change, "fixture-browser")) as launch,
+                      patch.object(game_browser, "background_game",
+                                   return_value=nullcontext((page, "fixture-browser"))) as background,
+                      patch.object(game, "browser_floppy_game", return_value=raw | change) as launch,
                       patch.object(engine, "measure") as worker,
                       patch.object(execution, "distribution_server",
                                    return_value=lambda _: nullcontext("http://localhost/"))):
                     row = prepared.run_case(item)
-                launch.assert_called_once_with("http://localhost/", playwright.chromium, None, root,
-                                               case_id.lower(), item.workload, PRISTINE)
+                background.assert_called_once_with(playwright.chromium, None, root, floppy=True)
+                launch.assert_called_once_with("http://localhost/", page, case_id.lower(), item.workload, PRISTINE)
                 worker.assert_not_called()
                 if error:
                     self.assertEqual(row["verdict"], "failed")
@@ -67,20 +70,19 @@ class FloppyFpsTests(unittest.TestCase):
                 self.assertEqual(adf.read_bytes(), PRISTINE)
 
     def test_probe_uses_a_fresh_same_origin_document_and_read_only_transaction(self):
-        context = Mock()
-        probe = context.new_page.return_value
+        probe = Mock()
         probe.evaluate.return_value = None
         url = "http://127.0.0.1:48900/"
         disk_id = execution.BROWSER_DF0_ID
-        self.assertIsNone(game.reopen_disk(context, url, "fl-fps-04", disk_id, len(PRISTINE)))
-        context.new_page.assert_called_once_with()
+        self.assertIsNone(game.reopen_disk(probe, url, "fl-fps-04", disk_id, len(PRISTINE)))
+        self.assertEqual(probe.route.call_args.args[0], url + "fps-storage-observation")
         probe.goto.assert_called_once_with(url + "fps-storage-observation")
         script, arguments = probe.evaluate.call_args.args
         self.assertEqual(arguments, {"gameId": "fl-fps-04", "diskId": disk_id, "expectedLength": len(PRISTINE)})
         for expected in ("indexedDB.open('amiga-player', 1)", "db.transaction('disks', 'readonly')",
                          ".get([gameId, diskId])", "transaction.oncomplete", "db.close()"):
             self.assertIn(expected, script)
-        probe.close.assert_called_once_with()
+        probe.bring_to_front.assert_not_called()
 
     def test_full_image_checks_reject_missing_commit_wrong_revision_and_any_changed_byte(self):
         base = hashlib.sha256(PRISTINE).hexdigest()

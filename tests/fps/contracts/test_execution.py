@@ -1,5 +1,7 @@
 """Check the shared FPS build and browser launch operations."""
 
+from io import BytesIO
+import json
 import os
 from pathlib import Path
 import subprocess
@@ -11,7 +13,7 @@ import unittest
 from unittest.mock import Mock, patch
 
 import contracts
-from fps import execution
+from fps import execution, game_browser
 from fps.floppy_fps import suite as floppy_fps
 from worker_processes import WindowsJob
 
@@ -102,6 +104,30 @@ class FpsExecutionTests(unittest.TestCase):
                                          "--disable-renderer-backgrounding"],
                     timeout=90000,
                 )
+
+    def test_browser_game_requests_minimized_inactive_target_on_windows(self):
+        def schema(*names):
+            return BytesIO(json.dumps({"domains": [{"domain": "Target", "commands": [{
+                "name": "createTarget", "parameters": [{"name": name} for name in names],
+            }]}]}).encode())
+
+        with patch.object(game_browser, "urlopen", return_value=schema("focus", "windowState")):
+            self.assertEqual(game_browser.target_options("http://127.0.0.1:8888", windows=True), {
+                "url": "about:blank", "newWindow": True, "windowState": "minimized", "focus": False,
+            })
+        with (patch.object(game_browser, "urlopen", return_value=schema("focus")),
+              self.assertRaisesRegex(RuntimeError, "cannot create a minimized Game window")):
+            game_browser.target_options("http://127.0.0.1:8888", windows=True)
+
+    def test_browser_game_records_occlusion_policy_with_default_background_timers(self):
+        game = execution.chromium_settings("fixture-browser", headless=False)
+        self.assertEqual(game["background_timer_throttling"], "default")
+        self.assertEqual(game["renderer_backgrounding"], "default")
+        self.assertEqual(game["occluded_window_backgrounding"], "disabled")
+        self.assertNotIn("normal_background_throttling", game)
+        engine = execution.chromium_settings("fixture-browser", headless=True)
+        self.assertIs(engine["normal_background_throttling"], True)
+        self.assertNotIn("occluded_window_backgrounding", engine)
 
 
 @unittest.skipUnless(os.name == "nt", "Windows job ownership requires Windows")

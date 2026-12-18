@@ -20,7 +20,7 @@ SETTLING_SECONDS = 1
 BOUNDARY_TOLERANCE_SECONDS = 0.25
 
 
-def validate_sample(case, raw, *, peak_fps):
+def validate_sample(case, raw, *, peak_fps, launch_mode=None):
     sample_seconds = HORIZON_NS // SECOND_NS
     definition = CASES[case]
     name, game = definition.workload, definition.group == "game"
@@ -67,10 +67,15 @@ def validate_sample(case, raw, *, peak_fps):
         if game:
             if peak_fps >= GAME_CAP:
                 raise ValueError(f"Game reached {peak_fps:.3f} FPS, too close to the 4× PAL playback limit")
-            if (raw["fullscreen"] is not True or raw["workload"] != name
+            legacy_fullscreen = ("native-fullscreen" if definition.platform == "native"
+                                 else "foreground-persistent-fullscreen")
+            legacy_report = launch_mode == legacy_fullscreen or launch_mode is None and "window_mode" not in raw
+            confirmed_mode = (raw.get("fullscreen") is True and "window_mode" not in raw if legacy_report
+                              else raw.get("window_mode") == "windowed" and "fullscreen" not in raw)
+            if (not confirmed_mode or raw["workload"] != name
                     or not positive_number(raw["scene_field"]) or not raw["renderer"]
                     or not raw["display"]):
-                raise ValueError("Game did not confirm the requested fullscreen workload and scene")
+                raise ValueError("Game did not confirm the requested window mode, workload and scene")
             if name == "write" and raw["write_flushed"] is not True:
                 raise ValueError("Game did not confirm completed write publication")
         elif name == "write" and raw["writeback"]["scratch_matches"] is not True:

@@ -6,7 +6,7 @@ category: "Design"
 subsystem: "testing"
 status: "active"
 created: 2026-09-14
-updated: 2026-12-17
+updated: 2026-12-18
 related: ["[General Architecture.md](../General%20Architecture.md)", "[CPU SingleStepTests.md](CPU%20SingleStepTests.md)", "[CPU Instruction Benchmarking.md](../Performance/CPU%20Instruction%20Benchmarking.md)", "[Machine Loop.md](../Machine%20Loop.md)", "[Platform Quirks and Invariants Catalog.md](../Platform%20Quirks%20and%20Invariants%20Catalog.md)"]
 tracked_paths:
   - ".config/nextest.toml"
@@ -303,23 +303,29 @@ as supporting evidence.
 For Game, validate the size and SHA-256 of
 `tests/kickstarts/kickstart-1.3.rom` against the
 [tracked fixture manifest](../../../../tests/kickstarts/manifest.json) before
-timing. Boot the expected workload. Keep native Game and browser Game in
-the foreground at 4x and the headless browser engine and native engine uncapped.
-Observe focus, input interruption, renderer, viewport stability, session and
-speed through warmup and timing. Require compatible release toolchain and
-runtime settings, including the browser launch mode, and record a local release
-build override as unverified. Game comparisons include the graphics backend
-and display scale. Reject a Game peak of 190 FPS or higher.
+timing. Boot the expected workload from a fresh native Library or a game
+package in a fresh Chromium profile. Run all six Game cases at 4x in ordinary
+windows without activating them. On Windows place the test window behind
+other applications. Allow the test window to start without focus and to
+lose focus during the run. Launch and run without a synthetic activation
+gesture, mouse capture or a prompt to intervene. Apply the Chromium option
+for covered windows only to the browser Game test instance.
+Run Native Engine uncapped and Browser Engine headless and uncapped.
 
-For native Mixed Load Game, wait for steady foreground focus before starting
-the guest, including when the operating system refuses the activation request.
-After steady focus, a loss of window focus or foreground status or actual
-delivered input interrupts the run. Pointer movement counts when the window
-still has focus. Initial cursor placement and repeated positions allow the
-run to continue. Report an initial focus timeout, delivered input and focus
-loss with the stage observed by Game. A process timeout without a Game
+Check the renderer, applicable viewport geometry and display scale, session,
+and speed through warmup and timing. User input delivered to the Game test
+window can interrupt the run. Report a detected interruption with the stage
+observed by the benchmark where available. A process timeout without a Game
 result leaves the stage unknown. Invalid boot or progress evidence, guest
-faults and changed display settings also prevent acceptance.
+faults and changed display settings prevent acceptance. Reject a Game peak
+of 190 FPS or higher.
+
+Require compatible release toolchain and runtime settings, including the
+launch environment. Game comparisons include the graphics backend and
+display scale. A local release build override leaves timing unverified.
+The approved Game references record windowed launches at 4×.
+Report a reference comparison as unverified if its recorded conditions differ.
+[FPS benchmark guide](../../../../tests/fps/README.md)
 
 After the case's warmup, record the initial field boundary and each completed
 field boundary for one continuous 24-second interval. Use the emulator's or

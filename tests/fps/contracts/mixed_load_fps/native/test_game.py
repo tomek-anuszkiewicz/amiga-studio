@@ -1,4 +1,4 @@
-"""Exercise the native Game launch, foreground request and work validation."""
+"""Exercise the native Game launch and work validation."""
 
 from contextlib import redirect_stdout
 from copy import deepcopy
@@ -18,7 +18,7 @@ from contracts.fixtures import case, prepared_with
 
 
 class MixedLoadFpsTests(unittest.TestCase):
-    def test_native_game_launches_once_with_checked_bytes_and_requests_foreground(self):
+    def test_native_game_launches_once_with_checked_bytes_without_activation(self):
         root = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
         rom = supply_rom(root)
         settings = execution.Settings(rom, None, execution.read_kickstart(root))
@@ -33,13 +33,14 @@ class MixedLoadFpsTests(unittest.TestCase):
         inputs = {**runner.evidence_inputs(game), "workload": {"adf_sha256": execution.sha256(adf)}}
         runner.setups[game] = peak.CaseSetup(root / "fixture.exe", adf, None, inputs)
 
-        def launch(command, *, env, **_):
+        def launch(command, *, env, **options):
             self.assertEqual(command, [str(root / "fixture.exe")])
             boot_rom = Path(env["AMIGA_GAME_FPS_ROM"])
             self.assertNotEqual(boot_rom, rom)
             self.assertEqual(boot_rom.read_bytes(), MATCHING_ROM)
             self.assertEqual(Path(env["AMIGA_GAME_FPS_ADF"]), adf)
             self.assertEqual(env["AMIGA_GAME_FPS_PEAK"], "1")
+            self.assertNotIn("startupinfo", options)
             Path(env["AMIGA_GAME_FPS_RESULT"]).write_text(json.dumps(raw), encoding="utf-8")
             process = MagicMock()
             process.__enter__.return_value = process
@@ -53,32 +54,30 @@ class MixedLoadFpsTests(unittest.TestCase):
         with (patch.object(runner, "verify_inputs"),
               patch.object(execution.sys, "platform", "win32"),
               patch.object(execution.subprocess, "Popen", side_effect=launch) as process,
-              patch.object(execution, "windows_game_window", return_value=1),
-              patch.object(execution, "request_windows_game_focus", return_value=False) as focus,
               redirect_stdout(StringIO()) as console):
             result = runner.run_case(game)
         process.assert_called_once()
-        focus.assert_called_once_with(1)
-        self.assertIn("Bring the Amiga Studio Game window to the foreground", console.getvalue())
+        self.assertEqual(console.getvalue(), "")
         self.assertEqual(result["verdict"], "measured", result["reason"])
         self.assertEqual(result["raw"], raw)
         self.assertEqual(result["peak"], field_trace.peak(raw["field_boundaries_ns"]))
 
-    def test_initial_focus_and_pointer_interruption_keep_the_observed_stage(self):
+    def test_pointer_interruption_keeps_the_observed_stage_and_legacy_focus_is_rejected(self):
         directory = Path(self.enterContext(tempfile.TemporaryDirectory()))
         game = case("MX-FPS-02")
         runner = prepared_with([game], directory)
-        for event, stage, raw in (
-            ("initial_focus_timeout", "initial_focus", {"generation": 0}),
-            ("pointer_moved", "timing", {**game_run(), "boot_mode": execution.NATIVE_LIBRARY_BOOT_MODE}),
+        for event, stage, raw, verdict, reason in (
+            ("initial_focus_timeout", "initial_focus", {"generation": 0}, "failed", "legacy focus interruption"),
+            ("pointer_moved", "timing", {**game_run(), "boot_mode": execution.NATIVE_LIBRARY_BOOT_MODE},
+             "unverified", "pointer_moved during timing"),
         ):
             raw.update(sample=None, interruption={"event": event, "stage": stage})
             with (self.subTest(event=event), patch.object(runner, "verify_inputs"),
                   patch.object(runner, "native_measurement", return_value=raw) as measure):
                 result = runner.run_case(game)
             measure.assert_called_once()
-            self.assertEqual(result["verdict"], "unverified", result["reason"])
-            self.assertIn(f"{event} during {stage}", result["reason"])
+            self.assertEqual(result["verdict"], verdict, result["reason"])
+            self.assertIn(reason, result["reason"])
             self.assertIsNone(result["peak"])
             self.assertEqual(result["raw"]["interruption"], raw["interruption"])
 

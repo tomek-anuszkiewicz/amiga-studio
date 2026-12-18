@@ -10,8 +10,8 @@ use gui::ScreenScale;
 use std::time::{Duration, Instant};
 
 #[cfg(not(target_arch = "wasm32"))]
-#[path = "../focus.rs"]
-mod focus;
+#[path = "../native_input.rs"]
+mod native_input;
 #[path = "../../../mixed_load_fps"]
 mod mixed_load_fps {
     #[allow(dead_code)]
@@ -20,7 +20,7 @@ mod mixed_load_fps {
 #[path = "../progress.rs"]
 mod progress;
 #[cfg(not(target_arch = "wasm32"))]
-mod test_focus;
+mod test_native_input;
 mod test_progress;
 mod test_window;
 
@@ -115,7 +115,7 @@ fn waits_for_advancing_scene_progress_and_warms_up_after_two_faster_replies() {
     let mut boot = Boot::default();
     // Acknowledgement permits observation, but firmware fields and counter changes
     // without the scene signature do not confirm readiness.
-    validate_session(Some(GENERATION), GENERATION, true).unwrap();
+    validate_session(Some(GENERATION), GENERATION).unwrap();
     for firmware_field in 1..=40 {
         let observation = progress(
             firmware_field,

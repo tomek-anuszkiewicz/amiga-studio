@@ -4,7 +4,7 @@ import hashlib
 import math
 
 from . import field_trace
-from .execution import BROWSER_PACKAGE_BOOT_MODE, NATIVE_LIBRARY_BOOT_MODE, positive_number
+from .execution import BROWSER_PACKAGE_BOOT_MODE, NATIVE_GAME_LAUNCH_MODE, NATIVE_LIBRARY_BOOT_MODE, positive_number
 from .floppy_fps import suite as floppy
 from .mixed_load_fps import suite as mixed
 from .selection import FLOPPY_FPS
@@ -29,8 +29,8 @@ def validate_writeback(written, pristine):
         raise ValueError("The write changed the image length or bytes outside the floppy scratch sector.")
 
 
-def validate_floppy(case, raw, peak, pristine):
-    floppy.validate_sample(case.id, raw, peak_fps=peak["fps"])
+def validate_floppy(case, raw, peak, pristine, launch_mode):
+    floppy.validate_sample(case.id, raw, peak_fps=peak["fps"], launch_mode=launch_mode)
     points = raw["field_boundaries_ns"]
     sample = raw["sample"]
     midpoint_field, midpoint_ns = next(point for point in points if point[1] >= field_trace.HALF_NS)
@@ -124,7 +124,7 @@ def validate_mixed_game(raw, peak):
         raise ValueError(f"Game reached {peak['fps']:.3f} FPS, too close to the 4x PAL playback limit.")
 
 
-def validate(case, raw, pristine=None):
+def validate(case, raw, pristine=None, *, launch_mode=None):
     if not isinstance(raw, dict):
         raise ValueError("The FPS runner did not report an observation object.")
     if raw.get("error"):
@@ -135,6 +135,8 @@ def validate(case, raw, pristine=None):
             raise ValueError("Unreadable Game interruption.")
         event, stage = interruption["event"], interruption["stage"]
         if case.suite != FLOPPY_FPS and case.platform == "native" and case.group == "game":
+            if launch_mode == NATIVE_GAME_LAUNCH_MODE and (event == "focus_lost" or stage == "initial_focus"):
+                raise ValueError("A windowed Game report contained a legacy focus interruption.")
             mixed.check_interrupted_game(raw, event, stage)
             if stage != "initial_focus" and raw.get("boot_mode") != NATIVE_LIBRARY_BOOT_MODE:
                 raise ValueError("Interrupted Game did not confirm a Library launch.")
@@ -144,7 +146,7 @@ def validate(case, raw, pristine=None):
 
     peak = field_trace.peak(raw.get("field_boundaries_ns"))
     if case.suite == FLOPPY_FPS:
-        validate_floppy(case, raw, peak, pristine)
+        validate_floppy(case, raw, peak, pristine, launch_mode)
     elif case.group == "game":
         validate_mixed_game(raw, peak)
     else:
